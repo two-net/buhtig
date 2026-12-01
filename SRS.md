@@ -110,6 +110,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
+- **Sharing:** links to dashboards, and summary cards of public ones as images (§4.14).
 - **Data:** GitHub retrieval with caching in PostgreSQL (§4.9).
 - **Motion:** animation throughout the UI (§4.10).
 - **Operation:** one config file, auto-migration, and a health check (§4.11–§4.13).
@@ -206,7 +207,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | BuhTig  owner / repo                   [ github.com/owner/repo ]  (@) |
 | Overview  Activity  Issues 12  Pull requests 3  Contributors 40  ... |
 +-----------------------------------------------------------------------+
-| (av) repo [Public]           Updated 4 min ago [Refresh] [Pin] [GitHub]|
+| (av) repo [Public] Updated 4 min ago [Refresh] [Pin] [Share] [GitHub] |
 +-------------------------------------------------+---------------------+
 | Overview: Stars Forks Watching Issues PRs Release| About, topics,      |
 |           issues and pull requests by state      | license, dates      |
@@ -224,7 +225,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | UI-04 | Page titles shall be "BuhTig" on the home page and "{owner}/{repo} · BuhTig" or "{org} · BuhTig" on dashboards. | Must |
 | UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. | Must |
 | UI-06 | Large numbers shall be shown compactly (e.g., 12.3k) and dates relatively (e.g., "3 days ago"). Exact values shall appear on hover and focus. All numbers and dates shall be formatted for the browser's locale. | Must |
-| UI-07 | Light and dark themes shall follow the operating system's preference. | Should |
+| UI-07 | Light and dark themes shall follow the operating system's preference. Summary cards are offered in either theme, whatever that preference (FR-SHARE-01). | Should |
 | UI-08 | The visitor's home-page footer shall link to the About and Privacy pages and state that BuhTig is not affiliated with GitHub. | Should |
 
 ### 3.2 Software interfaces
@@ -284,7 +285,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | FR-NAV-03 | BuhTig's own pages shall live under the reserved prefix `/-/` (e.g., `/-/settings`, `/-/about`, `/-/privacy`, `/-/health`). This prefix cannot collide with GitHub account names, which never start with a hyphen. | Must |
 | FR-NAV-04 | Canonical URLs shall use names exactly as GitHub returns them. Other letter cases shall redirect to the canonical form. | Should |
 | FR-NAV-05 | When GitHub reports that a repository was renamed or transferred, BuhTig shall follow the redirect and switch the browser to the new canonical URL. | Should |
-| FR-NAV-06 | Dashboards of public resources shall include link-preview metadata (title and short description) so shared links unfurl in chat tools. Previews shall never contain private data. | Could |
+| FR-NAV-06 | Dashboards of public resources shall include link-preview metadata (title, short description, and the dashboard's summary card as their image, FR-SHARE-01) so shared links unfurl in chat tools. Previews shall never contain private data. | Could |
 
 ### 4.3 Repository dashboard
 
@@ -473,6 +474,19 @@ Motion is part of BuhTig's character, but it must feel fast and stay out of the 
 | FR-OPS-04 | At the level set by `log.level`, BuhTig shall log startup (version, access mode, migration result), errors, and one line per request (method, path, status, duration). Logs shall never contain credentials, session identifiers, or OAuth codes. | Must |
 | FR-OPS-05 | On shutdown, BuhTig shall stop accepting requests and let in-flight ones finish, waiting up to 10 seconds. | Should |
 
+### 4.14 Sharing
+
+A summary card is an image of a dashboard's headline figures that people can post in chat tools and on social sites, or put in a README.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-SHARE-01 | Each dashboard of a public resource shall have a summary card of 1200 × 630 pixels at `/-/card/{owner}/{repo}` or `/-/card/{org}`. It shall be in the light theme by default and in the dark one with `?theme=dark`, as SVG by default and as PNG with `?format=png`, for sites that take no SVG. | Could |
+| FR-SHARE-02 | A repository's card shall show BuhTig's wordmark, the repository's name and description, its stars, forks, open issues and open pull requests, its latest release, and its commits per week over the last 52 weeks as a sparkline. An organization's card shall show its name and description, its number of public repositories, their total stars and top language, and its 5 most-starred repositories. A card shall leave out what the shared cache does not hold fresh (FR-SHARE-03), except the resource itself, which it needs. | Could |
+| FR-SHARE-03 | A card shall show only what the shared cache holds younger than `cache.ttl`, as a link preview does (FR-NAV-06, FR-DATA-04). Serving a card shall never call GitHub, so a dashboard that no one opened within `cache.ttl` has no card, nor has one whose data only a PAT fetched. A private resource shall have no card, and in private mode there shall be none. | Could |
+| FR-SHARE-04 | BuhTig shall draw cards itself (CON-06), with fonts it embeds, so that a card looks the same wherever it is shown. Text from GitHub shall be escaped (NFR-SEC-03). Characters that the fonts cannot draw shall be left out rather than shown as boxes, and a description that would lose letters shall be left out whole. Drawing cards shall not keep BuhTig from serving other requests (NFR-CAP-01). | Could |
+| FR-SHARE-05 | A card shall say what it shows in text: as the title of its SVG, and as the alt text of a link preview's image and of the card in the Share dialog (NFR-UX-02). | Could |
+| FR-SHARE-06 | The dashboard header shall have a Share button. It shall open a dialog to copy the dashboard's link and, for a public resource, to see its card in either theme, and to copy it, where the browser allows, or download it as PNG or SVG. | Could |
+
 ---
 
 ## 5. Data requirements
@@ -596,6 +610,7 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-09 | Data for `owner/repo` is cached and GitHub is unreachable. | The dashboard shows the cached data with a notice of its age. |
 | AC-10 | A user enters `gitlab.com/owner/repo`. | The inline message "BuhTig supports github.com URLs only." appears, and the page does not navigate. |
 | AC-11 | Alice removes her PAT. | Her private cache is deleted at once. Her private dashboards now show "Not found or private" with an add-token prompt. |
+| AC-12 | Public mode. A visitor has opened `/owner/repo`. A chat tool then reads the link to `/owner/repo` and the image that it names. | The page names `/-/card/owner/repo?format=png` as its image, a PNG of the repository's figures. GitHub receives no request for either. |
 
 ---
 
@@ -609,7 +624,7 @@ These items are not part of this release; they are candidates for later versions
 - Rendering READMEs or any other Markdown or HTML from GitHub.
 - Data that needs bulk crawling or elevated access, such as star history and traffic (views and clones).
 - Real-time updates through webhooks, notifications, and email.
-- Custom dashboard layouts, comparing resources side by side, and exporting data or images.
+- Custom dashboard layouts, comparing resources side by side, and exporting data. The summary cards of §4.14 are the only images BuhTig exports.
 - An administration UI, teams, and sharing private dashboards with other users.
 - Native mobile apps and a public API.
 - Horizontal scaling, partitioning, external caches, and queues. These are excluded by design (CON-05, CON-06).

@@ -4,7 +4,7 @@ import { Avatar } from '../avatar/avatar';
 import { HeadActions } from '../dashboard/head-actions';
 import { Repository } from '../dashboard/resources';
 import { Icon } from '../icon/icon';
-import { Resource } from '../search/parse';
+import { Resource, dashboardPath } from '../search/parse';
 
 /** What a repository's visibility is called. */
 export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Internal' } as const;
@@ -12,7 +12,8 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
 /**
  * A repository's head (FR-REPO-01): the owner's avatar and the repository's name, badges for
  * its visibility, and for Archived and Template, and for Fork, with a link from Fork to the
- * parent's dashboard. Then when its data was fetched, Refresh and Pin, and its page on GitHub.
+ * parent's dashboard. Then when its data was fetched, Refresh and Pin, Share, with its summary card
+ * if it is public (FR-SHARE-06), and its page on GitHub.
  */
 @Component({
   selector: 'app-repository-head',
@@ -36,6 +37,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
       <app-head-actions
         [resource]="resource()"
         [path]="'/' + shown.name"
+        [card]="card()"
         [fetchedAt]="fetchedAt()"
         (refreshed)="refreshed.emit()"
       />
@@ -51,6 +53,8 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
 })
 export class RepositoryHead {
   readonly repository = input.required<Repository>();
+  /** The repository as the dashboard asked for it, with the names as its URL had them. */
+  readonly asked = input<Resource | undefined>(undefined);
   readonly fetchedAt = input<Date | undefined>(undefined);
   readonly refreshed = output();
 
@@ -61,6 +65,16 @@ export class RepositoryHead {
     owner: this.owner(),
     repo: this.repo(),
   }));
+
+  /**
+   * Where the repository's summary card is, if it is public: under the names the dashboard asked
+   * for, which the server cached it under (FR-SHARE-03).
+   */
+  protected readonly card = computed(() =>
+    this.repository().visibility === 'public'
+      ? dashboardPath(this.asked() ?? this.resource())
+      : undefined,
+  );
 
   protected readonly VISIBILITY = VISIBILITY;
 }

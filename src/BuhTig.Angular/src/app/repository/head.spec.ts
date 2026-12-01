@@ -3,20 +3,23 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { OPEN_ON_GITHUB } from '../dashboard/messages';
+import { OPEN_ON_GITHUB, SHARE } from '../dashboard/messages';
 import { Repository } from '../dashboard/resources';
+import { Resource } from '../search/parse';
 import { RepositoryHead } from './head';
 
 @Component({
   imports: [RepositoryHead],
   template: `<app-repository-head
     [repository]="repository()"
+    [asked]="asked()"
     [fetchedAt]="fetchedAt()"
     (refreshed)="refreshed = refreshed + 1"
   />`,
 })
 class Host {
   readonly repository = signal<Repository>(WIDGET);
+  readonly asked = signal<Resource | undefined>(undefined);
   readonly fetchedAt = signal<Date | undefined>(undefined);
   refreshed = 0;
 }
@@ -124,5 +127,26 @@ describe('RepositoryHead', () => {
     expect(element().querySelector('app-head-actions time')?.getAttribute('datetime')).toBe(
       '2026-10-22T12:00:00.000Z',
     );
+  });
+
+  /** The card that Share offers, once opened, if it offers one. */
+  async function card(): Promise<string | null | undefined> {
+    const share = [...element().querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === SHARE,
+    );
+    share!.click();
+    await fixture.whenStable();
+    return element().querySelector('.share-card img')?.getAttribute('src');
+  }
+
+  it('offers its summary card to share, where the dashboard asked for it (FR-SHARE-06)', async () => {
+    fixture.componentInstance.asked.set({ kind: 'repository', owner: 'acme', repo: 'widget' });
+    await fixture.whenStable();
+    expect(await card()).toBe('/-/card/acme/widget?theme=light');
+  });
+
+  it('offers no summary card of a private repository (FR-SHARE-03)', async () => {
+    await show({ visibility: 'private' });
+    expect(await card()).toBeUndefined();
   });
 });

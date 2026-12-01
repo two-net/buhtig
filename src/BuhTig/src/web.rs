@@ -31,6 +31,7 @@ use crate::access;
 use crate::accounts;
 use crate::auth::{self, Auth};
 use crate::cache::Cache;
+use crate::card::{self, Cards};
 use crate::config::AccessMode;
 use crate::health::{self, Health};
 use crate::navigation::{self, Dashboard};
@@ -73,6 +74,7 @@ pub fn router(
     health: Arc<Health>,
     cache: Arc<Cache>,
     previews: Option<Previews>,
+    cards: Option<Cards>,
     sessions: Arc<Sessions>,
     auth: Arc<Auth>,
     tokens: Arc<Tokens>,
@@ -84,8 +86,17 @@ pub fn router(
         previews: previews.map(Arc::new),
         animations,
     };
+    let cards = cards.map(Arc::new);
     let router = Router::new()
         .route("/-/health", get(health::check))
+        .route(
+            "/-/card/{org}",
+            get(card::organization).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/{owner}/{repo}",
+            get(card::repository).with_state(cards),
+        )
         .route(
             "/-/auth/sign-in",
             get(auth::sign_in).with_state(auth.clone()),

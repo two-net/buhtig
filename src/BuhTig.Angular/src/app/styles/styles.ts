@@ -4,12 +4,17 @@ import { Component, ViewEncapsulation } from '@angular/core';
 // src/styles.css, so that they come with those pages' code rather than with the home page's
 // (NFR-PERF-01). Each page that needs them shows one of these, which shows nothing else.
 
-/** The styles of dashboards: their layout, boxes, widgets, stat cards, charts and lists. */
+/**
+ * The styles of dashboards: their layout, boxes, widgets, stat cards, charts and lists, and the
+ * dialog that shares them.
+ */
 @Component({
   selector: 'app-dashboard-styles',
   template: '',
   styleUrls: [
     './dashboard.css',
+    './dialog.css',
+    './share.css',
     './notice.css',
     './stats.css',
     './charts.css',
@@ -33,7 +38,7 @@ export class HomeStyles {}
 @Component({
   selector: 'app-page-styles',
   template: '',
-  styleUrls: ['./pages.css', './notice.css'],
+  styleUrls: ['./pages.css', './dialog.css', './notice.css'],
   encapsulation: ViewEncapsulation.None,
 })
 export class PageStyles {}

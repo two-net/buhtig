@@ -575,13 +575,54 @@ impl Cache {
         self.shared(dashboard, path, &ChronoUtc::now).await
     }
 
+    /// A resource that may not exist, such as a repository's latest release, as
+    /// [`Cache::fresh_shared`] reads one: `None` if nothing fresh is held, `Some(None)` if
+    /// GitHub found nothing there.
+    pub async fn fresh_shared_optional(
+        &self,
+        dashboard: &str,
+        path: &Path,
+    ) -> Result<Option<Option<Value>>, Error> {
+        let value = self
+            .shared_value(Fetch::Optional(path), dashboard, &ChronoUtc::now)
+            .await?;
+        Ok(value.and_then(value_optional))
+    }
+
+    /// A list, of at most `limit` items with only their `fields`, as
+    /// [`Cache::fresh_shared`] reads one, and as [`Cache::get_list_of`] stores it.
+    pub async fn fresh_shared_list_of(
+        &self,
+        dashboard: &str,
+        path: &Path,
+        limit: usize,
+        fields: &[&str],
+    ) -> Result<Option<List>, Error> {
+        let fetch = Fetch::List {
+            path,
+            limit,
+            fields,
+        };
+        let value = self.shared_value(fetch, dashboard, &ChronoUtc::now).await?;
+        Ok(value.and_then(value_list))
+    }
+
     async fn shared(
         &self,
         dashboard: &str,
         path: &Path,
         clock: &Clock,
     ) -> Result<Option<Value>, Error> {
-        let fetch = Fetch::One(path);
+        self.shared_value(Fetch::One(path), dashboard, clock).await
+    }
+
+    /// What the shared cache holds, fresh, for `fetch`, as it is stored.
+    async fn shared_value(
+        &self,
+        fetch: Fetch<'_>,
+        dashboard: &str,
+        clock: &Clock,
+    ) -> Result<Option<Value>, Error> {
         let entry = self
             .fresh(Scope::Shared, &fetch.key(), fetch, dashboard, clock)
             .await?;

@@ -269,6 +269,30 @@ impl Served {
         }
     }
 
+    /// What BuhTig answers a visitor's `GET path` for an image: its status, its
+    /// `Content-Type` and `Cache-Control`, and its bytes, as they are.
+    async fn image(&self, path: &str) -> Image {
+        let response = self
+            .http
+            .get(format!("{}{path}", self.origin))
+            .send()
+            .await
+            .unwrap();
+        let header = |name| {
+            response
+                .headers()
+                .get(name)
+                .map(|value: &reqwest::header::HeaderValue| value.to_str().unwrap().to_owned())
+        };
+        let (content_type, cache_control) = (header("content-type"), header("cache-control"));
+        Image {
+            status: response.status().as_u16(),
+            content_type,
+            cache_control,
+            bytes: response.bytes().await.unwrap().to_vec(),
+        }
+    }
+
     /// The names of Octo's repositories that BuhTig lists to `viewer`, with their
     /// visibility.
     async fn octos_repositories(&self, viewer: &Viewer) -> Vec<(String, String)> {
@@ -315,6 +339,24 @@ impl Served {
 
     fn psql(&self, sql: &str) -> String {
         cluster().psql(&self.database, sql)
+    }
+}
+
+struct Image {
+    status: u16,
+    content_type: Option<String>,
+    cache_control: Option<String>,
+    bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for Image {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Image")
+            .field("status", &self.status)
+            .field("content_type", &self.content_type)
+            .field("cache_control", &self.cache_control)
+            .field("bytes", &self.bytes.len())
+            .finish()
     }
 }
 
@@ -453,6 +495,84 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
         assert_eq!(served.get(&VISITOR, "/favicon.ico").await.status, 200);
     }
     assert_eq!(served.stub.urls(), Vec::<String>::new());
+}
+
+/// FR-SHARE-01 and FR-SHARE-03: in public mode, a public dashboard that was opened lately
+/// has a card, as an SVG or a PNG, in either theme, which its link preview shows
+/// (FR-NAV-06). It is drawn from the shared cache, without asking GitHub. A dashboard that
+/// no one opened, or a private repository, has none.
+#[tokio::test(flavor = "multi_thread")]
+async fn public_dashboards_have_cards() {
+    let served = serve("public").await;
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/octo/leaky",
+        "/-/api/organizations/octo/repositories",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let read = served.stub.urls();
+
+    for (path, content_type) in [
+        ("/-/card/octo/public", "image/svg+xml"),
+        ("/-/card/octo/public?theme=dark", "image/svg+xml"),
+        ("/-/card/octo/public?theme=dark&format=png", "image/png"),
+        ("/-/card/octo?format=png&v=2", "image/png"),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        assert_eq!(image.content_type.as_deref(), Some(content_type), "{path}");
+        assert_eq!(
+            image.cache_control.as_deref(),
+            Some("public, max-age=300"),
+            "{path}"
+        );
+        match content_type {
+            "image/png" => assert_eq!(&image.bytes[..8], b"\x89PNG\r\n\x1a\n", "{path}"),
+            _ => assert!(image.bytes.starts_with(b"<svg role=\"img\""), "{path}"),
+        }
+    }
+    for (path, status) in [
+        ("/-/card/octo/public?theme=sepia", 400),
+        ("/-/card/octo/public?format=gif", 400),
+        ("/-/card/-octo", 400),
+        ("/-/card/octo/a%20b", 400),
+        ("/-/card/octo/secret", 404),
+        ("/-/card/octo/leaky", 404),
+        ("/-/card/octo/unopened", 404),
+        ("/-/card/hubot", 404),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, status, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+
+    let page = served.get(&VISITOR, "/octo/public").await;
+    assert!(
+        page.body.contains(
+            "<meta property=\"og:image\" \
+             content=\"https://buhtig.example.com/-/card/octo/public?format=png\">"
+        ),
+        "{page:?}"
+    );
+    assert_eq!(served.stub.urls(), read);
+}
+
+/// FR-SHARE-03: in private mode, there are no cards. Visitors are sent to sign in, as from
+/// any other page, and signed-in users get none either.
+#[tokio::test(flavor = "multi_thread")]
+async fn private_mode_has_no_cards() {
+    let served = serve("private").await;
+    let answer = served.get(&VISITOR, "/-/card/octo/public").await;
+    assert_eq!(answer.status, 303, "{answer:?}");
+    let mona = served.mona().await;
+    let public = served.get(&mona, "/-/api/repositories/octo/public").await;
+    assert_eq!(public.status, 200, "{public:?}");
+    for path in ["/-/card/octo/public", "/-/card/octo?format=png"] {
+        assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
+    }
+    let page = served.get(&mona, "/octo/public").await;
+    assert!(!page.body.contains("og:image"), "{page:?}");
 }
 
 /// Table 4-2, second row: in either mode, signed-in users see public dashboards, read with

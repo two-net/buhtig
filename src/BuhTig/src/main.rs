@@ -2,6 +2,7 @@ mod access;
 mod accounts;
 mod auth;
 mod cache;
+mod card;
 mod config;
 mod cookies;
 mod crypto;
@@ -52,6 +53,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::auth::Auth;
 use crate::cache::Cache;
+use crate::card::Cards;
 use crate::config::{AccessMode, Config, LogLevel};
 use crate::crypto::Sealer;
 use crate::health::Health;
@@ -217,9 +219,17 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         &config.cache,
         &config.limits,
     ));
-    // FR-NAV-06. In private mode, visitors see no dashboard (FR-ACC-03), nor a preview.
-    let previews = (config.access.mode == AccessMode::Public)
-        .then(|| Previews::new(cache.clone(), config.server.public_url.clone()));
+    // FR-NAV-06. In private mode, visitors see no dashboard (FR-ACC-03), nor a preview,
+    // nor a card (FR-SHARE-03).
+    let public = config.access.mode == AccessMode::Public;
+    let previews = public.then(|| Previews::new(cache.clone(), config.server.public_url.clone()));
+    let cards = public.then(|| {
+        Cards::new(
+            cache.clone(),
+            config.server.public_url.clone(),
+            config.cache.ttl,
+        )
+    });
     // One for sign-in credentials and PATs alike (DR-03).
     let sealer = Arc::new(Sealer::new(config.security.encryption_key.expose()));
     let sessions = Arc::new(Sessions::new(
@@ -245,6 +255,7 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         Arc::new(Health::new(db.clone())),
         cache,
         previews,
+        cards,
         sessions,
         auth,
         tokens,

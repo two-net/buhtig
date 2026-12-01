@@ -699,6 +699,7 @@ const ICONS = {
   branch: [C(6, 5, 2), C(6, 19, 2), C(18, 7, 2), 'M6 7v10M18 9v1a4 4 0 0 1-4 4H8.5A2.5 2.5 0 0 0 6 16.5'],
   law: ['M12 4v15.5M7 20h10M4.5 8h15M7 8l-3 6.5a3 3 0 0 0 6 0zM17 8l-3 6.5a3 3 0 0 0 6 0z'],
   link: ['M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1'],
+  share: ['M12 14.5V3.5M8 7.5l4-4 4 4M8.5 10.5h-3v9h13v-9h-3'],
   calendar: ['M4 6.5h16v13.5H4zM4 10.5h16M8.5 4v4M15.5 4v4'],
   clock: [C(12, 12, 8.5), 'M12 7.5V12l3 2'],
   lock: ['M6 10.5h12V20H6zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5'],
@@ -1797,8 +1798,17 @@ function repoTabs(full, active) {
   ], active);
 }
 function headActions(kind, full, res) {
-  return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null,
+  return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null, shareButton(),
     h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open on GitHub'));
+}
+// Share copies the dashboard's link. The demo has no server to draw summary cards (FR-SHARE-06).
+function shareButton() {
+  return h('button', {
+    class: 'btn ghost small', type: 'button', onclick: () => {
+      const copied = navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject();
+      copied.then(() => toast('Link copied', 'link'), () => toast("BuhTig couldn't copy the link. Select it and copy it yourself.", 'alert'));
+    },
+  }, icon('share'), 'Share');
 }
 function repoHead(b, res) {
   return h('div', { class: 'repohead' },

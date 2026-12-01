@@ -5,14 +5,14 @@ import { HeadActions } from '../dashboard/head-actions';
 import { Organization } from '../dashboard/resources';
 import { exactDay, exactNumber, exactTime } from '../format/format';
 import { Icon } from '../icon/icon';
-import { Resource } from '../search/parse';
+import { Resource, dashboardPath } from '../search/parse';
 import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
 
 /**
  * An organization's head (FR-ORG-01): its avatar, display name and a badge when GitHub has
  * verified it, its description, how many members the viewer may see, its location and website,
- * and since when it is on GitHub. Then when its data was fetched, Refresh and Pin, and its page
- * on GitHub.
+ * and since when it is on GitHub. Then when its data was fetched, Refresh and Pin, Share, with its
+ * summary card (FR-SHARE-06), and its page on GitHub.
  */
 @Component({
   selector: 'app-organization-head',
@@ -57,6 +57,7 @@ import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
       <app-head-actions
         [resource]="resource()"
         [path]="'/' + shown.login"
+        [card]="card()"
         [fetchedAt]="fetchedAt()"
         (refreshed)="refreshed.emit()"
       />
@@ -68,6 +69,8 @@ export class OrganizationHead {
   private readonly membersLoader = inject(OrganizationData).members();
 
   readonly organization = input.required<Organization>();
+  /** The organization as the dashboard asked for it, with its name as its URL had it. */
+  readonly asked = input<Resource | undefined>(undefined);
   readonly fetchedAt = input<Date | undefined>(undefined);
   readonly refreshed = output();
 
@@ -75,6 +78,12 @@ export class OrganizationHead {
     kind: 'organization',
     org: this.organization().login,
   }));
+
+  /**
+   * Where the organization's summary card is, under the name the dashboard asked for, which the
+   * server cached it under (FR-SHARE-03).
+   */
+  protected readonly card = computed(() => dashboardPath(this.asked() ?? this.resource()));
 
   protected readonly members = computed(() => {
     const state = this.membersLoader.state();

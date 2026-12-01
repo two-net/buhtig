@@ -43,7 +43,7 @@ const MEMBERS: usize = 24;
 /// What is kept of each of an organization's repositories: what its dashboard shows of them
 /// (FR-ORG-02 to FR-ORG-06), so that a large organization's list is small to cache and to
 /// read. `private` and `visibility` tell which are private or internal (FR-ORG-09).
-const REPOSITORY_FIELDS: [&str; 14] = [
+pub(crate) const REPOSITORY_FIELDS: [&str; 14] = [
     "name",
     "full_name",
     "description",
@@ -387,9 +387,7 @@ async fn listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<List, Status
     // By the name GitHub gave, so that the list is cached once whatever case the dashboard
     // was opened in. GitHub lists them all, private and internal ones too, that the
     // credential may see.
-    let path = github::Path::new(["orgs", login, "repos"])
-        .expect("an account name is neither empty nor dots")
-        .query("sort", "pushed");
+    let path = repositories_path(login);
     let list = cache
         .get_list_of(
             &viewer,
@@ -400,6 +398,15 @@ async fn listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<List, Status
         )
         .await;
     data(list).map(|list| list.data)
+}
+
+/// The path of the list of the repositories of the organization `login`, as GitHub spells
+/// it, those pushed to most recently first, that the dashboard reads with
+/// [`REPOSITORY_FIELDS`]. Summary cards read what it cached there (FR-SHARE-02).
+pub(crate) fn repositories_path(login: &str) -> github::Path {
+    github::Path::new(["orgs", login, "repos"])
+        .expect("an account name is neither empty nor dots")
+        .query("sort", "pushed")
 }
 
 /// `POST /-/api/organizations/{org}/refresh`: makes the next requests for the
@@ -437,7 +444,7 @@ async fn read(cache: &Cache, viewer: &Viewer, org: &str) -> Result<Outcome<Value
 }
 
 /// The organization's login, as GitHub spells it, if it can be an account's.
-fn login(organization: &Value) -> Option<&str> {
+pub(crate) fn login(organization: &Value) -> Option<&str> {
     organization
         .get("login")
         .and_then(Value::as_str)
@@ -445,7 +452,7 @@ fn login(organization: &Value) -> Option<&str> {
 }
 
 /// The stat cards' figures, from the organization's repositories.
-fn figures(list: &List) -> Value {
+pub(crate) fn figures(list: &List) -> Value {
     let repositories: Vec<&Value> = list.items.iter().filter(|item| item.is_object()).collect();
     let sum = |key| {
         repositories.iter().fold(0u64, |sum, repository| {
@@ -508,7 +515,7 @@ fn language_chart(list: &List) -> Value {
 }
 
 /// The repositories that the top-repositories chart shows, with their stars.
-fn top(list: &List) -> Value {
+pub(crate) fn top(list: &List) -> Value {
     let mut starred: Vec<(&str, u64)> = list
         .items
         .iter()

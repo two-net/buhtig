@@ -1,0 +1,228 @@
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Toasts } from '../toast/toasts';
+import {
+  CARD_COPIED,
+  CARD_COPY_FAILED,
+  COPY_IMAGE,
+  DARK,
+  DONE,
+  DOWNLOAD_PNG,
+  DOWNLOAD_SVG,
+  LIGHT,
+  LINK_COPIED,
+  LINK_COPY_FAILED,
+  NO_CARD,
+  SHARE,
+  cardAlt,
+  shareHeading,
+} from './messages';
+import { Share } from './share';
+
+@Component({
+  imports: [Share],
+  template: `<app-share [kind]="kind()" [name]="name()" [card]="card()" />`,
+})
+class Host {
+  readonly kind = signal<'repository' | 'organization'>('repository');
+  readonly name = signal('Acme/Widget');
+  readonly card = signal<string | undefined>('/acme/widget');
+}
+
+describe('Share', () => {
+  let fixture: ComponentFixture<Host>;
+
+  /** Gives the browser a clipboard, as `clipboard`, or takes it away. */
+  function clipboard(clipboard: Partial<Clipboard> | undefined): void {
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+  }
+
+  async function create(): Promise<void> {
+    fixture = TestBed.createComponent(Host);
+    await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    clipboard(undefined);
+    await create();
+  });
+
+  afterEach(() => {
+    clipboard(undefined);
+    vi.unstubAllGlobals();
+  });
+
+  const element = () => fixture.nativeElement as HTMLElement;
+  const dialog = () => element().querySelector<HTMLElement>('[role="dialog"]');
+  const button = (label: string) =>
+    [...element().querySelectorAll<HTMLElement>('button, a')].find(
+      (button) => button.textContent?.trim() === label,
+    );
+  const image = () => element().querySelector<HTMLImageElement>('.share-card img');
+  const toasts = () =>
+    TestBed.inject(Toasts)
+      .toasts()
+      .map((toast) => [toast.message, toast.icon]);
+
+  async function open(): Promise<void> {
+    button(SHARE)!.click();
+    await fixture.whenStable();
+  }
+
+  async function loaded(event: 'load' | 'error'): Promise<void> {
+    image()!.dispatchEvent(new Event(event));
+    await fixture.whenStable();
+  }
+
+  async function theme(label: string): Promise<void> {
+    const radio = [...element().querySelectorAll<HTMLLabelElement>('.seg label')]
+      .find((option) => option.textContent?.trim() === label)!
+      .querySelector('input')!;
+    radio.click();
+    await fixture.whenStable();
+  }
+
+  it('opens a dialog that shares the dashboard (FR-SHARE-06)', async () => {
+    expect(dialog()).toBeNull();
+    expect(button(SHARE)?.getAttribute('aria-haspopup')).toBe('dialog');
+    await open();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe(shareHeading('Acme/Widget'));
+    const link = dialog()!.querySelector('input')!;
+    expect(link.value).toBe(`${location.origin}${location.pathname}`);
+    expect(link.readOnly).toBe(true);
+    button(DONE)!.click();
+    await fixture.whenStable();
+    expect(dialog()).toBeNull();
+  });
+
+  it('copies the link to the page', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard({ writeText });
+    await open();
+    button('Copy link')!.click();
+    await vi.waitFor(() => expect(toasts()).toEqual([[LINK_COPIED, 'link']]));
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}${location.pathname}`);
+  });
+
+  it('says when the link cannot be copied, so that it is copied by hand (NFR-UX-06)', async () => {
+    clipboard({ writeText: () => Promise.reject(new Error('denied')) });
+    await open();
+    button('Copy link')!.click();
+    await vi.waitFor(() => expect(toasts()).toEqual([[LINK_COPY_FAILED, 'alert']]));
+    // Nor without a clipboard at all, as on a page that is not served securely.
+    clipboard(undefined);
+    button('Copy link')!.click();
+    await vi.waitFor(() => expect(toasts()).toHaveLength(2));
+  });
+
+  it("shows the card in the operating system's theme, and offers it in either (FR-SHARE-01)", async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+    }));
+    await create();
+    await open();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+    expect(image()?.alt).toBe(cardAlt('repository', 'Acme/Widget'));
+    // A placeholder until it has loaded, and nothing to do with it yet.
+    expect(image()?.parentElement?.classList).toContain('skel');
+    expect(button(DOWNLOAD_PNG)).toBeUndefined();
+    await loaded('load');
+    expect(image()?.parentElement?.classList).not.toContain('skel');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      ['/-/card/acme/widget?theme=dark&format=png', 'Acme-Widget-dark.png'],
+      ['/-/card/acme/widget?theme=dark', 'Acme-Widget-dark.svg'],
+    ]);
+
+    await theme(LIGHT);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
+    expect(image()?.parentElement?.classList).toContain('skel');
+    await loaded('load');
+    expect(button(DOWNLOAD_PNG)?.getAttribute('download')).toBe('Acme-Widget-light.png');
+  });
+
+  it("names an organization's card after it", async () => {
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    await open();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme?theme=light');
+    expect(image()?.alt).toBe(cardAlt('organization', 'Acme'));
+    await loaded('load');
+    expect(button(DOWNLOAD_SVG)?.getAttribute('download')).toBe('Acme-light.svg');
+  });
+
+  it('offers no card when there is none to offer, as of a private repository', async () => {
+    fixture.componentInstance.card.set(undefined);
+    await open();
+    expect(image()).toBeNull();
+    expect(dialog()?.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(dialog()?.textContent).not.toContain(NO_CARD);
+  });
+
+  it('says when the server has no card, in either theme (FR-SHARE-03)', async () => {
+    await open();
+    await loaded('error');
+    expect(image()).toBeNull();
+    expect(dialog()?.textContent).toContain(NO_CARD);
+    expect(button(DOWNLOAD_PNG)).toBeUndefined();
+    await theme(DARK);
+    expect(dialog()?.textContent).toContain(NO_CARD);
+    // Asked for anew when the dialog opens again.
+    button(DONE)!.click();
+    await fixture.whenStable();
+    await open();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  /** What `fetch` answers with `status`: the tests' jsdom has no `Response` of its own. */
+  function answer(status: number): Response {
+    const blob = new Blob(['png'], { type: 'image/png' });
+    return { ok: status === 200, status, blob: () => Promise.resolve(blob) } as Response;
+  }
+
+  describe('where the browser can copy images', () => {
+    let write: ReturnType<
+      typeof vi.fn<(items: { items: Record<string, Promise<Blob>> }[]) => Promise<void>>
+    >;
+    let fetched: ReturnType<typeof vi.fn<(url: string) => Promise<Response>>>;
+
+    beforeEach(async () => {
+      class ClipboardItem {
+        constructor(readonly items: Record<string, Promise<Blob>>) {}
+      }
+      vi.stubGlobal('ClipboardItem', ClipboardItem);
+      write = vi.fn((items) => items[0].items['image/png'].then(() => undefined));
+      clipboard({ write } as unknown as Partial<Clipboard>);
+      fetched = vi.fn((_url: string) => Promise.resolve(answer(200)));
+      vi.stubGlobal('fetch', fetched);
+      await create();
+      await open();
+      await loaded('load');
+    });
+
+    it('copies the card as a PNG', async () => {
+      button(COPY_IMAGE)!.click();
+      await vi.waitFor(() => expect(toasts()).toEqual([[CARD_COPIED, 'check']]));
+      expect(fetched).toHaveBeenCalledWith('/-/card/acme/widget?theme=light&format=png');
+      expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it('says when it cannot, so that it is downloaded instead (NFR-UX-06)', async () => {
+      fetched.mockImplementation((_url: string) => Promise.resolve(answer(404)));
+      button(COPY_IMAGE)!.click();
+      await vi.waitFor(() => expect(toasts()).toEqual([[CARD_COPY_FAILED, 'alert']]));
+    });
+  });
+
+  it('offers to copy the card only where the browser can', async () => {
+    await open();
+    await loaded('load');
+    expect(button(COPY_IMAGE)).toBeUndefined();
+    expect(button(DOWNLOAD_PNG)).toBeDefined();
+  });
+});

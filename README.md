@@ -4,7 +4,9 @@ BuhTig turns a GitHub repository or organization URL into an animated dashboard.
 one application plus one PostgreSQL database, configured by one file. What it must do is
 in [SRS.md](SRS.md).
 
-- `src/BuhTig`: the server (Rust). It serves the UI, talks to GitHub and PostgreSQL.
+- `src/BuhTig`: the server (Rust). It serves the UI, talks to GitHub and PostgreSQL, and
+  draws dashboards' summary cards, in fonts it embeds: the wordmark's, and Noto Sans, under
+  the SIL Open Font License (`fonts/`).
 - `src/BuhTig.Angular`: the UI (Angular). It is built into the server, not deployed on
   its own. It looks like GitHub, after its open-source Primer design system, and sets its
   wordmark in Bricolage Grotesque, under the SIL Open Font License (`public/fonts/OFL.txt`).
@@ -30,6 +32,17 @@ An organization's dashboard, of [tokio-rs](https://github.com/tokio-rs):
 The home page, as a visitor sees it:
 
 <img src="docs/screenshots/home.png" alt="BuhTig's home page: the wordmark, the line &quot;Every GitHub repository, at a glance&quot;, a box for a repository or organization URL and a Show dashboard button">
+
+## Sharing
+
+Each public dashboard has a summary card, 1200 × 630, which its links show in chat tools and on
+social sites: `/-/card/{owner}/{repo}` or `/-/card/{org}`, with `?theme=dark` for the dark
+theme and `?format=png` for a PNG rather than an SVG. Share, in the dashboard's header, copies
+the link and the card, or downloads the card.
+
+A card shows only what BuhTig fetched in the last `cache.ttl`, and serving it never calls
+GitHub, so a dashboard that no one opened lately has none. To put a card in a README, download
+it from Share and commit it, rather than linking to it.
 
 ## Build
 

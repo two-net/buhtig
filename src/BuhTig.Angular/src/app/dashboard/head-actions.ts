@@ -5,14 +5,16 @@ import { Resource } from '../search/parse';
 import { OPEN_ON_GITHUB, UPDATED } from './messages';
 import { Pin } from './pin';
 import { Refresh } from './refresh';
+import { Share } from './share';
 
 /**
  * What a dashboard's head offers beside its resource: when its data was fetched (FR-DATA-06),
- * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), and its page on GitHub.
+ * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), Share, with its summary card for
+ * a public resource (FR-SHARE-06), and its page on GitHub.
  */
 @Component({
   selector: 'app-head-actions',
-  imports: [Icon, Pin, Refresh, RelativeTime],
+  imports: [Icon, Pin, Refresh, RelativeTime, Share],
   template: `
     <div class="actions">
       <div class="freshness">
@@ -22,6 +24,7 @@ import { Refresh } from './refresh';
         <app-refresh [resource]="resource()" (refreshed)="refreshed.emit()" />
       </div>
       <app-pin [resource]="resource()" />
+      <app-share [kind]="resource().kind" [name]="path().slice(1)" [card]="card()" />
       <a class="btn sm" [href]="'https://github.com' + path()">
         <app-icon name="external" />{{ OPEN_ON_GITHUB }}
       </a>
@@ -34,6 +37,11 @@ export class HeadActions {
   readonly resource = input.required<Resource>();
   /** The resource's path on GitHub, such as `/owner/repo`. */
   readonly path = input.required<string>();
+  /**
+   * The path of the dashboard whose summary card to offer, with the names as the dashboard asked
+   * for them, or `undefined` if it has none to offer, as of a private repository.
+   */
+  readonly card = input<string | undefined>(undefined);
   readonly fetchedAt = input<Date | undefined>(undefined);
   readonly refreshed = output();
 

@@ -7,6 +7,9 @@
 //! (FR-DATA-04), and no older than what a visitor's dashboard shows (FR-ACC-07), so a
 //! preview never holds private data. Serving the page never waits for GitHub either: a
 //! dashboard that no one has opened within `cache.ttl` has no preview.
+//!
+//! Its image is the dashboard's summary card, as a PNG ([`crate::card`]), which tells what
+//! the same cache holds, so every preview has one.
 
 use std::sync::Arc;
 
@@ -16,6 +19,7 @@ use url::Url;
 
 use crate::accounts::is_account_name;
 use crate::cache::Cache;
+use crate::card;
 use crate::github;
 use crate::navigation::{self, Dashboard};
 use crate::repositories::is_repository_name;
@@ -42,6 +46,11 @@ pub struct Preview {
     description: String,
     /// The URL of the dashboard's tab, with the names as GitHub spells them (FR-NAV-04).
     url: Url,
+    /// The URL of the dashboard's card, as a PNG (FR-SHARE-01), with the names as the
+    /// dashboard's path has them: those that the cache holds the resource under.
+    image: Url,
+    /// What the card shows, in words (FR-SHARE-05).
+    alt: String,
 }
 
 impl Previews {
@@ -58,7 +67,7 @@ impl Previews {
     pub async fn of(&self, path: &str) -> Option<Preview> {
         let (dashboard, tab) = navigation::dashboard_at(path)?;
         let own = dashboard.path();
-        let (name, description, undescribed) = match dashboard {
+        let (name, description, undescribed, alt) = match dashboard {
             Dashboard::Repository { owner, repo } => {
                 let data = self.read(&own, ["repos", owner, repo]).await?;
                 let name = data
@@ -69,7 +78,8 @@ impl Previews {
                             is_account_name(owner) && is_repository_name(repo)
                         })
                     })?;
-                (name.to_owned(), text(&data, "description"), REPOSITORY)
+                let alt = card::repository_preview_alt(name);
+                (name.to_owned(), text(&data, "description"), REPOSITORY, alt)
             }
             Dashboard::Organization { org } => {
                 // What the dashboard reads, or else what the search box read before it
@@ -90,14 +100,18 @@ impl Previews {
                     .get("login")
                     .and_then(Value::as_str)
                     .filter(|login| is_account_name(login))?;
-                (login.to_owned(), text(&data, about), ORGANIZATION)
+                let alt = card::organization_preview_alt(login);
+                (login.to_owned(), text(&data, about), ORGANIZATION, alt)
             }
         };
         let url = self.public_url.join(&tab.path(&format!("/{name}"))).ok()?;
+        let image = card::image_url(&self.public_url, &own)?;
         Some(Preview {
             description: description.unwrap_or_else(|| format!("{undescribed} {name}.")),
             title: name,
             url,
+            image,
+            alt,
         })
     }
 
@@ -120,8 +134,10 @@ impl Previews {
 
 impl Preview {
     /// The `<meta>` tags that chat tools read, Open Graph's and X's, each on a line of its
-    /// own. Their values come from GitHub, so they are escaped (NFR-SEC-03).
+    /// own, X's asking for the image to be shown large. Their values come from GitHub, so
+    /// they are escaped (NFR-SEC-03).
     pub fn tags(&self) -> String {
+        let (width, height) = (card::WIDTH.to_string(), card::HEIGHT.to_string());
         [
             ("name", "description", self.description.as_str()),
             ("property", "og:type", "website"),
@@ -129,7 +145,13 @@ impl Preview {
             ("property", "og:url", self.url.as_str()),
             ("property", "og:title", &self.title),
             ("property", "og:description", &self.description),
-            ("name", "twitter:card", "summary"),
+            ("property", "og:image", self.image.as_str()),
+            ("property", "og:image:type", "image/png"),
+            ("property", "og:image:width", &width),
+            ("property", "og:image:height", &height),
+            ("property", "og:image:alt", &self.alt),
+            ("name", "twitter:card", "summary_large_image"),
+            ("name", "twitter:image:alt", &self.alt),
         ]
         .iter()
         .map(|(attribute, key, value)| {
@@ -152,7 +174,7 @@ fn text(data: &Value, key: &str) -> Option<String> {
 
 /// `text` on one line, with its control characters as spaces, and cut to
 /// [`DESCRIPTION_LENGTH`] characters.
-fn summary(text: &str) -> String {
+pub(crate) fn summary(text: &str) -> String {
     let line = text
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
@@ -167,8 +189,8 @@ fn summary(text: &str) -> String {
     cut
 }
 
-/// `text` as an HTML attribute's value in double quotes.
-fn escape(text: &str) -> String {
+/// `text` as an HTML or XML attribute's value in double quotes, or as text.
+pub(crate) fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -300,11 +322,22 @@ mod tests {
         cache.get(&visitor, dashboard, &path).await.unwrap();
     }
 
-    fn preview(title: &str, description: &str) -> Option<Preview> {
+    /// The preview of the dashboard at `path`, of the resource `title`, whose card is at
+    /// `path`, in the case it was asked for in, which the cache holds it under.
+    fn preview(path: &str, title: &str, description: &str) -> Option<Preview> {
+        let alt = match title.contains('/') {
+            true => card::repository_preview_alt(title),
+            false => card::organization_preview_alt(title),
+        };
         Some(Preview {
             title: title.to_owned(),
             description: description.to_owned(),
             url: Url::parse(&format!("https://buhtig.example.com/{title}")).unwrap(),
+            image: Url::parse(&format!(
+                "https://buhtig.example.com/-/card{path}?format=png"
+            ))
+            .unwrap(),
+            alt,
         })
     }
 
@@ -314,6 +347,8 @@ mod tests {
         let (previews, cache) = previews(&stub, Duration::from_secs(15 * 60)).await;
         view(&cache, "/Acme/Widget", &["repos", "Acme", "Widget"]).await;
         let description = "&lt;b&gt;&quot;Widgets&quot; &amp; &#39;more&#39;&lt;/b&gt; for all";
+        let alt = "Summary card of the GitHub repository Acme/Widget: its stars, forks, open \
+                   issues and pull requests, latest release, and commit activity.";
         assert_eq!(
             previews.of("/Acme/Widget").await.unwrap().tags(),
             format!(
@@ -323,7 +358,14 @@ mod tests {
                  <meta property=\"og:url\" content=\"https://buhtig.example.com/Acme/Widget\">\n\
                  <meta property=\"og:title\" content=\"Acme/Widget\">\n\
                  <meta property=\"og:description\" content=\"{description}\">\n\
-                 <meta name=\"twitter:card\" content=\"summary\">\n"
+                 <meta property=\"og:image\" \
+                 content=\"https://buhtig.example.com/-/card/Acme/Widget?format=png\">\n\
+                 <meta property=\"og:image:type\" content=\"image/png\">\n\
+                 <meta property=\"og:image:width\" content=\"1200\">\n\
+                 <meta property=\"og:image:height\" content=\"630\">\n\
+                 <meta property=\"og:image:alt\" content=\"{alt}\">\n\
+                 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
+                 <meta name=\"twitter:image:alt\" content=\"{alt}\">\n"
             )
         );
     }
@@ -335,7 +377,11 @@ mod tests {
         view(&cache, "/acme/gadget", &["repos", "acme", "gadget"]).await;
         assert_eq!(
             previews.of("/acme/gadget").await,
-            preview("Acme/Widget", "<b>\"Widgets\" & 'more'</b> for all")
+            preview(
+                "/acme/gadget",
+                "Acme/Widget",
+                "<b>\"Widgets\" & 'more'</b> for all"
+            )
         );
     }
 
@@ -348,11 +394,15 @@ mod tests {
         view(&cache, "/plain", &["orgs", "plain"]).await;
         assert_eq!(
             previews.of("/acme").await,
-            preview("Acme", "We make widgets, and more.")
+            preview("/acme", "Acme", "We make widgets, and more.")
         );
         assert_eq!(
             previews.of("/plain").await,
-            preview("Plain", "A dashboard of the GitHub organization Plain.")
+            preview(
+                "/plain",
+                "Plain",
+                "A dashboard of the GitHub organization Plain."
+            )
         );
     }
 
@@ -365,7 +415,7 @@ mod tests {
         view(&cache, "/octocat", &["users", "octocat"]).await;
         assert_eq!(
             previews.of("/acme").await,
-            preview("Acme", "We make widgets.")
+            preview("/acme", "Acme", "We make widgets.")
         );
         assert_eq!(previews.of("/octocat").await, None);
     }
@@ -385,11 +435,11 @@ mod tests {
                 "/Acme/Widget/graphs/contributors",
             ),
         ] {
-            let mut expected = preview("Acme/Widget", widget).unwrap();
+            let mut expected = preview("/acme/gadget", "Acme/Widget", widget).unwrap();
             expected.url = Url::parse(&format!("https://buhtig.example.com{url}")).unwrap();
             assert_eq!(previews.of(path).await, Some(expected), "{path}");
         }
-        let mut people = preview("Acme", "We make widgets, and more.").unwrap();
+        let mut people = preview("/acme", "Acme", "We make widgets, and more.").unwrap();
         people.url = Url::parse("https://buhtig.example.com/orgs/Acme/people").unwrap();
         assert_eq!(previews.of("/orgs/acme/people").await, Some(people));
         // Only a tab's own path is previewed: others lead there first.
@@ -414,6 +464,7 @@ mod tests {
         assert_eq!(
             previews.of("/acme/plain").await,
             preview(
+                "/acme/plain",
                 "Acme/plain",
                 "A dashboard of the GitHub repository Acme/plain."
             )
@@ -421,13 +472,18 @@ mod tests {
         assert_eq!(
             previews.of("/acme/blank").await,
             preview(
+                "/acme/blank",
                 "Acme/blank",
                 "A dashboard of the GitHub repository Acme/blank."
             )
         );
         assert_eq!(
             previews.of("/plain").await,
-            preview("Plain", "A dashboard of the GitHub organization Plain.")
+            preview(
+                "/plain",
+                "Plain",
+                "A dashboard of the GitHub organization Plain."
+            )
         );
     }
 

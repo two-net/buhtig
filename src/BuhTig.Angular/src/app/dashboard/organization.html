@@ -36,6 +36,7 @@
       @if (organization(); as organization) {
         <app-organization-head
           [organization]="organization"
+          [asked]="resource()"
           [fetchedAt]="known?.fetchedAt"
           (refreshed)="refreshing.set(true)"
         />

@@ -26,6 +26,7 @@
       @if (repository(); as repository) {
         <app-repository-head
           [repository]="repository"
+          [asked]="resource()"
           [fetchedAt]="known?.fetchedAt"
           (refreshed)="refreshing.set(true)"
         />

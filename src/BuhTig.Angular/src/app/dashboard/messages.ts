@@ -180,3 +180,39 @@ export const PIN_LIMIT = 'You can pin up to 12 dashboards. Unpin one in Settings
 export const PIN_FAILED = "BuhTig couldn't change your pins. Try again in a moment.";
 
 export const OPEN_ON_GITHUB = 'Open on GitHub';
+
+/** FR-SHARE-06: the button that shares a dashboard, and the dialog it opens. */
+export const SHARE = 'Share';
+export function shareHeading(name: string): string {
+  return `Share ${name}`;
+}
+export const LINK = 'Link';
+export const COPY_LINK = 'Copy link';
+export const LINK_COPIED = 'Link copied';
+export const LINK_COPY_FAILED = "BuhTig couldn't copy the link. Select it and copy it yourself.";
+export const DONE = 'Done';
+
+/** FR-SHARE-01: the dashboard's summary card, in the light or the dark theme. */
+export const CARD = 'Summary card';
+export const CARD_THEME = 'Theme of the summary card';
+export const LIGHT = 'Light';
+export const DARK = 'Dark';
+export const COPY_IMAGE = 'Copy image';
+export const CARD_COPIED = 'Card copied';
+export const CARD_COPY_FAILED = "BuhTig couldn't copy the card. Download it instead.";
+export const DOWNLOAD_PNG = 'Download PNG';
+export const DOWNLOAD_SVG = 'Download SVG';
+
+/** FR-SHARE-03: a dashboard that has no card, such as one fetched with a PAT. */
+export const NO_CARD =
+  'No summary card of this dashboard right now. Cards show only public data that BuhTig ' +
+  'fetched lately without a personal access token, and private instances have none.';
+
+/** FR-SHARE-05: what a card shows, as the server says it in a link preview. */
+export function cardAlt(kind: 'repository' | 'organization', name: string): string {
+  return kind === 'repository'
+    ? `Summary card of the GitHub repository ${name}: its stars, forks, open issues and pull ` +
+        'requests, latest release, and commit activity.'
+    : `Summary card of the GitHub organization ${name}: its public repositories, their stars ` +
+        'and top language, and the most starred of them.';
+}

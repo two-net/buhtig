@@ -9,6 +9,9 @@ base64 = "0.22.1"
 # The client for GitHub's API. Its TLS is the rustls and ring that sqlx already uses,
 # configured in `github::https`, so neither aws-lc-rs nor the host's CA files are needed.
 reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "rustls-no-provider"] }
+# Draws summary cards, as SVG and as PNG, in process (FR-SHARE-04). Text only, from the fonts
+# BuhTig embeds: no system fonts, which the container lacks, and no raster images.
+resvg = { version = "0.49.0", default-features = false, features = ["text"] }
 # Random session IDs, their hashes, and the encryption of stored credentials. TLS already
 # brings it in.
 ring = "0.17.14"
@@ -26,6 +29,8 @@ sea-orm = { version = "=2.0.4", default-features = false, features = [
     "with-json",
 ] }
 semver = "1.0.28"
+# Measures a card's text, and tells what its fonts can draw. resvg already brings it in.
+skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
 tokio = { version = "1.54.0", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 toml = "1.1.6"

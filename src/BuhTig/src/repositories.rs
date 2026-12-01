@@ -139,8 +139,8 @@ pub async fn stats(
         Ok(repository) => repository,
         Err(code) => return status(code),
     };
-    let pulls = search(&repository.name, OPEN_PULLS);
-    let latest = repository.path(&["releases", "latest"]);
+    let pulls = open_pulls(&repository.name);
+    let latest = latest_release(&repository.name);
     let (pulls, latest) = tokio::join!(
         cache.get(&repository.viewer, &repository.dashboard, &pulls),
         cache.get_optional(&repository.viewer, &repository.dashboard, &latest),
@@ -176,7 +176,7 @@ pub async fn commit_activity(
         Ok(repository) => repository,
         Err(code) => return status(code),
     };
-    let path = repository.path(&["stats", "commit_activity"]);
+    let path = activity(&repository.name);
     let activity = cache
         .get(&repository.viewer, &repository.dashboard, &path)
         .await;
@@ -498,11 +498,34 @@ impl Under {
     /// names GitHub gave: so that it is cached once whatever case the dashboard was opened
     /// in, and under the new names of a repository that was renamed or transferred.
     fn path(&self, segments: &[&str]) -> github::Path {
-        let (owner, repo) = self.name.split_once('/').expect("names() checked it");
-        let path = ["repos", owner, repo].into_iter();
-        github::Path::new(path.chain(segments.iter().copied()))
-            .expect("names are neither empty nor dots")
+        path_under(&self.name, segments)
     }
+}
+
+/// The path of what is under the repository `name`, as GitHub spells it `owner/repo`, on
+/// GitHub, such as `["languages"]`. Summary cards read what the dashboard cached there
+/// (FR-SHARE-02).
+pub(crate) fn path_under(name: &str, segments: &[&str]) -> github::Path {
+    let (owner, repo) = name.split_once('/').expect("names() checked it");
+    let path = ["repos", owner, repo].into_iter();
+    github::Path::new(path.chain(segments.iter().copied()))
+        .expect("names are neither empty nor dots")
+}
+
+/// The path of the latest release of the repository `name`, as GitHub spells it, that its
+/// stat cards read as a resource that may not exist.
+pub(crate) fn latest_release(name: &str) -> github::Path {
+    path_under(name, &["releases", "latest"])
+}
+
+/// The path of the commit activity of the repository `name`, as GitHub spells it.
+pub(crate) fn activity(name: &str) -> github::Path {
+    path_under(name, &["stats", "commit_activity"])
+}
+
+/// The search for the open pull requests of the repository `name`, as GitHub spells it.
+pub(crate) fn open_pulls(name: &str) -> github::Path {
+    search(name, OPEN_PULLS)
 }
 
 /// The repository `owner/repo`, read for the viewer as [`summary`] reads it, for what is
@@ -707,14 +730,14 @@ fn figures(repository: &Value, pulls: &Value, latest: Option<&Value>) -> Option<
 
 /// The repository's open issues, without its `open_pulls`, which GitHub counts as open
 /// issues too. `None` if GitHub left its count out.
-fn open_issues(repository: &Value, open_pulls: u64) -> Option<u64> {
+pub(crate) fn open_issues(repository: &Value, open_pulls: u64) -> Option<u64> {
     let open = repository.get("open_issues_count")?.as_u64()?;
     // The two counts may have been fetched at different times.
     Some(open.saturating_sub(open_pulls))
 }
 
 /// The count of what a search found. `None` if GitHub left it out.
-fn total(search: &Value) -> Option<u64> {
+pub(crate) fn total(search: &Value) -> Option<u64> {
     search.get("total_count")?.as_u64()
 }
 
@@ -725,7 +748,7 @@ fn enabled(repository: &Value, feature: &str) -> bool {
 }
 
 /// A release as its stat card shows it, unless it has no tag.
-fn release(release: &Value) -> Option<Value> {
+pub(crate) fn release(release: &Value) -> Option<Value> {
     let tag = text(release, "tag_name")?;
     Some(json!({
         "tag": tag,
