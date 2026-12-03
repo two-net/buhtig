@@ -33,7 +33,7 @@ import { Icon } from '../icon/icon';
 import { emptyWhen } from '../widget/load';
 import { Loaded, Widget } from '../widget/widget';
 import { RepositoryHours } from './hours';
-import { weekOf } from './messages';
+import { commitsLabel, weekOf } from './messages';
 import { RepositoryTopCommitters } from './top-committers';
 
 /**
@@ -166,13 +166,14 @@ export class RepositoryYear {
       [table]="table()"
     >
       <ng-template [appLoaded]="weekdays">
-        <app-bar-chart [bars]="bars()" unit="commits" [summary]="summary()" />
+        <app-bar-chart [bars]="bars()" [unit]="commitsLabel" [summary]="summary()" />
       </ng-template>
     </app-widget>
   `,
 })
 export class RepositoryWeekdays {
   private readonly data = inject(RepositoryData);
+  protected readonly commitsLabel = commitsLabel;
 
   protected readonly weekdays = emptyWhen(
     this.data.highlights(),

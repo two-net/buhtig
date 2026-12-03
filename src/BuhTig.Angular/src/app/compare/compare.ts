@@ -27,7 +27,7 @@ import {
   pushedLast,
 } from '../organization/messages';
 import { ticks } from '../repository/activity';
-import { commitsLabel, languagesDescription, weekOf } from '../repository/messages';
+import { bytesLabel, commitsLabel, languagesDescription, weekOf } from '../repository/messages';
 import { Resource } from '../search/parse';
 import { Loader, both, emptyWhen, load } from '../widget/load';
 import { FAILED } from '../widget/messages';
@@ -142,7 +142,7 @@ const OTHER_COLOR = 'var(--s-other)';
                   </div>
                   @if (side.segments.length > 0) {
                     <app-split-bar
-                      unit="bytes"
+                      [unit]="bytesLabel"
                       [segments]="side.segments"
                       [summary]="side.summary"
                     />
@@ -175,6 +175,7 @@ export class RepositoryComparison {
   protected readonly names = computed(() => names(this.followed.sides));
 
   protected readonly stats = this.pair((owner, repo) => this.resources.stats(owner, repo));
+  protected readonly bytesLabel = bytesLabel;
   protected readonly commitsLabel = commitsLabel;
   protected readonly activity = emptyWhen(
     this.pair((owner, repo) => this.resources.commitActivity(owner, repo)),

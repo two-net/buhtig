@@ -1622,6 +1622,9 @@ function niceMax(m) {
 // What a chart's figures count, named for a count of them, as its tooltip says them after each.
 const commitsUnit = n => (n === 1 ? 'commit' : 'commits');
 const reposUnit = n => (n === 1 ? 'repository' : 'repositories');
+const starsUnit = n => (n === 1 ? 'star' : 'stars');
+const bytesUnit = n => (n === 1 ? 'byte' : 'bytes');
+const moreCommitsUnit = n => (n === 1 ? 'more commit' : 'more commits');
 
 /* Column chart: one series, bars grow from a single baseline */
 function columnChart({ values, tipLabel, ticks = [], fmt = fmtInt, unit, caps = false, summary, height = 180 }) {
@@ -1656,13 +1659,13 @@ function columnChart({ values, tipLabel, ticks = [], fmt = fmtInt, unit, caps = 
 }
 
 /* Horizontal bars: value at the tip, whole row is the hover target */
-function hbarChart({ items, fmt = fmtCompact, unit = '', summary, color = 'var(--s1)' }) {
+function hbarChart({ items, fmt = fmtCompact, unit, summary, color = 'var(--s1)' }) {
   const max = Math.max(1, ...items.map(d => d.value));
   return h('div', { class: 'hbars', role: 'group', 'aria-label': summary }, items.map((d, i) => {
     const bar = h('i', { style: { '--w': (d.value / max).toFixed(4), '--i': i, background: d.color || color } });
     const kids = [h('span', { class: 'lab' }, d.lead || null, h('span', null, d.label)), h('span', { class: 'track' }, bar, h('b', null, fmt(d.value)))];
     const row = d.href ? h('a', { class: 'hbar', href: d.href }, kids) : h('div', { class: 'hbar' }, kids);
-    const tip = e => showTip(bar, tipBody(fmtInt(d.value) + (unit ? ' ' + unit : ''), d.label, d.color || color), e);
+    const tip = e => showTip(bar, tipBody(fmtInt(d.value) + (unit ? ' ' + unit(d.value) : ''), d.label, d.color || color), e);
     row.addEventListener('pointermove', tip); row.addEventListener('pointerleave', hideTip);
     if (d.href) { row.addEventListener('focus', () => tip()); row.addEventListener('blur', hideTip); }
     return row;
@@ -1670,11 +1673,11 @@ function hbarChart({ items, fmt = fmtCompact, unit = '', summary, color = 'var(-
 }
 
 /* Stacked bar (part-to-whole) with a legend that carries every value */
-function stackChart({ segments, unit = '', summary, showPct = true, label }) {
+function stackChart({ segments, unit, summary, showPct = true, label }) {
   const total = segments.reduce((s, d) => s + d.value, 0) || 1;
   const bar = h('div', { class: 'stack', role: 'img', 'aria-label': summary }, segments.filter(d => d.value > 0).map(d => {
     const seg = h('i', { style: { 'flex-grow': d.value, background: d.color } });
-    seg.addEventListener('pointermove', e => showTip(seg, tipBody(fmtInt(d.value) + (unit ? ' ' + unit : '') + ' (' + fmtPct(d.value / total * 100) + ')', d.label, d.color), e));
+    seg.addEventListener('pointermove', e => showTip(seg, tipBody(fmtInt(d.value) + (unit ? ' ' + unit(d.value) : '') + ' (' + fmtPct(d.value / total * 100) + ')', d.label, d.color), e));
     seg.addEventListener('pointerleave', hideTip);
     return seg;
   }));
@@ -1963,7 +1966,7 @@ function languagesBlock(languages, lc) {
   const top = languages.slice(0, 8), rest = languages.slice(8);
   const segs = top.map(l => ({ label: l.name, value: l.bytes, color: lc(l.name) }));
   if (rest.length) segs.push({ label: 'Other', value: rest.reduce((s, l) => s + l.bytes, 0), color: 'var(--s-other)' });
-  return stackChart({ segments: segs, unit: 'bytes', summary: 'Languages by share of code: ' + segs.slice(0, 3).map(s => `${s.label} ${fmtPct(s.value / total * 100)}`).join(', ') + '.' });
+  return stackChart({ segments: segs, unit: bytesUnit, summary: 'Languages by share of code: ' + segs.slice(0, 3).map(s => `${s.label} ${fmtPct(s.value / total * 100)}`).join(', ') + '.' });
 }
 function repoSidebar(b, d, lc, animate) {
   const rel = d.releases[0];
@@ -2117,7 +2120,7 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
     const w = one('Contributors');
     run(() => {
       if (!d.contributors.length) { w.state('people', 'No contributors yet.'); return; }
-      w.show(hbarChart({ unit: 'commits', summary: 'Top contributors by commits', items: d.contributors.map(c => ({ label: c.login, value: c.commits, lead: identicon(c.login, 'round'), href: 'https://github.com/' + c.login })) }), {
+      w.show(hbarChart({ unit: commitsUnit, summary: 'Top contributors by commits', items: d.contributors.map(c => ({ label: c.login, value: c.commits, lead: identicon(c.login, 'round'), href: 'https://github.com/' + c.login })) }), {
         summary: `${d.contributors.length} most active contributors to ${b.defaultBranch}, by commits.`, animate,
         table: () => dataTable(['Contributor', 'Commits'], d.contributors.map(c => ['@' + c.login, fmtInt(c.commits)]), [1]),
       });
@@ -2278,7 +2281,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   const topics = new Map();
   repos.forEach(r => r.topics.forEach(t => topics.set(t, (topics.get(t) || 0) + 1)));
   const langSec = h('section', { class: 'side-sec', 'aria-label': 'Top languages' }, h('h2', null, 'Top languages'),
-    langItems.length ? hbarChart({ items: langItems, unit: 'repositories', fmt: fmtInt, summary: 'Repositories by primary language' }) : h('p', { class: 'muted' }, 'No languages detected'));
+    langItems.length ? hbarChart({ items: langItems, unit: reposUnit, fmt: fmtInt, summary: 'Repositories by primary language' }) : h('p', { class: 'muted' }, 'No languages detected'));
   animateIn(langSec, animate);
   const side = h('aside', { class: 'sidebar', 'aria-label': 'About this organization' },
     h('section', { class: 'side-sec', 'aria-label': 'People' },
@@ -2293,7 +2296,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   run(() => {
     const top = repos.slice().sort((a, b) => b.stars - a.stars).slice(0, 10).filter(r => r.stars > 0);
     if (!top.length) { wTop.state('star', 'No starred repositories yet.'); return; }
-    wTop.show(hbarChart({ unit: 'stars', summary: 'Repositories with the most stars', items: top.map(r => ({ label: r.name, value: r.stars, href: '#/' + r.full })) }), {
+    wTop.show(hbarChart({ unit: starsUnit, summary: 'Repositories with the most stars', items: top.map(r => ({ label: r.name, value: r.stars, href: '#/' + r.full })) }), {
       animate, table: () => dataTable(['Repository', 'Stars'], top.map(r => [r.name, fmtInt(r.stars)]), [1]),
     });
   }, 150, 800);
@@ -2301,7 +2304,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
     const now = Date.now(), buckets = [['Last 7 days', 7], ['Last 30 days', 30], ['Last 12 months', 365], ['Older', Infinity]];
     let prev = 0;
     const items = buckets.map(([label, days]) => { const v = repos.filter(r => { const age = (now - r.pushedAt) / DAY; return age >= prev && age < days; }).length; prev = days; return { label, value: v }; });
-    wPush.show(hbarChart({ unit: 'repositories', fmt: fmtInt, summary: 'Repositories by most recent push', items }), {
+    wPush.show(hbarChart({ unit: reposUnit, fmt: fmtInt, summary: 'Repositories by most recent push', items }), {
       summary: 'When each repository last received a push.', animate,
       table: () => dataTable(['Last push', 'Repositories'], items.map(x => [x.label, fmtInt(x.value)]), [1]),
     });
@@ -2394,7 +2397,7 @@ function punchCard(hours, summary) {
     row.forEach((v, hr) => {
       if (!v) return;
       const dot = svgEl('circle', { cx: left + hr * cw + cw / 2, cy: day * rh + rh / 2, r: (Math.sqrt(v / max) * (cw / 2 - 1)).toFixed(2), style: '--i:' + hr });
-      dot.addEventListener('pointermove', e => showTip(dot, tipBody(fmtInt(v) + ' commits', weekdayName(day) + ', ' + hourRange(hr), 'var(--s1)'), e));
+      dot.addEventListener('pointermove', e => showTip(dot, tipBody(fmtInt(v) + ' ' + commitsUnit(v), weekdayName(day) + ', ' + hourRange(hr), 'var(--s1)'), e));
       dot.addEventListener('pointerleave', hideTip);
       svg.append(dot);
     });
@@ -2423,14 +2426,14 @@ function repoHighlights(wrap, b, d, { run, later, instant, animate }) {
   run(() => {
     if (!y.commits) { wDays.state('code', none); return; }
     const items = y.weekdays.map((v, day) => ({ label: weekdayName(day), value: v }));
-    wDays.show(hbarChart({ items, fmt: fmtInt, unit: 'commits', summary: 'Commits by day of the week' }), {
+    wDays.show(hbarChart({ items, fmt: fmtInt, unit: commitsUnit, summary: 'Commits by day of the week' }), {
       summary: `Most commits on ${weekdayName(y.busiestDay)}s, as GitHub counts them.`, animate,
       table: () => dataTable(['Day', 'Commits'], items.map(x => [x.label, fmtInt(x.value)]), [1]),
     });
   }, 250, 900);
   run(() => {
     if (!y.committers.length) { wWho.state('people', none); return; }
-    wWho.show(hbarChart({ items: y.committers.map(c => ({ label: c.login, value: c.commits, lead: identicon(c.login, 'round'), href: 'https://github.com/' + c.login })), fmt: fmtInt, unit: 'commits', summary: 'Committers with the most commits in the last 52 weeks' }), {
+    wWho.show(hbarChart({ items: y.committers.map(c => ({ label: c.login, value: c.commits, lead: identicon(c.login, 'round'), href: 'https://github.com/' + c.login })), fmt: fmtInt, unit: commitsUnit, summary: 'Committers with the most commits in the last 52 weeks' }), {
       summary: `${fmtInt(y.authors)} authors made ${fmtInt(y.counted)} commits. GitHub counts no merges here.`, animate,
       table: () => dataTable(['Committer', 'Commits'], y.committers.map(c => ['@' + c.login, fmtInt(c.commits)]), [1]),
     });
@@ -2506,13 +2509,13 @@ function orgHighlights(wrap, org, repos, truncated, { run, instant, animate }) {
   }, 300, 1400);
   run(() => {
     if (!y.mostActive.length) { wTop.state('repo', none); return; }
-    wTop.show(hbarChart({ items: y.mostActive.map(c => ({ label: c.r.name, value: c.commits, href: '#/' + c.r.full })), fmt: fmtInt, unit: 'commits', summary: 'Repositories with the most commits in the last 52 weeks' }), {
+    wTop.show(hbarChart({ items: y.mostActive.map(c => ({ label: c.r.name, value: c.commits, href: '#/' + c.r.full })), fmt: fmtInt, unit: commitsUnit, summary: 'Repositories with the most commits in the last 52 weeks' }), {
       animate, table: () => dataTable(['Repository', 'Commits'], y.mostActive.map(c => [c.r.name, fmtInt(c.commits)]), [1]),
     });
   }, 350, 1500);
   run(() => {
     if (!y.growing.length) { wGrow.state('up', 'No repository had more commits in the last 26 weeks than in the 26 before.'); return; }
-    wGrow.show(hbarChart({ items: y.growing.map(c => ({ label: c.r.name, value: c.after - c.before, href: '#/' + c.r.full })), fmt: v => '+' + fmtInt(v), unit: 'more commits', summary: 'Repositories whose commits grew the most' }), {
+    wGrow.show(hbarChart({ items: y.growing.map(c => ({ label: c.r.name, value: c.after - c.before, href: '#/' + c.r.full })), fmt: v => '+' + fmtInt(v), unit: moreCommitsUnit, summary: 'Repositories whose commits grew the most' }), {
       summary: 'Commits in the last 26 weeks, against the 26 before.', animate,
       table: () => dataTable(['Repository', 'First 26 weeks', 'Last 26 weeks', 'Growth'], y.growing.map(c => [c.r.name, fmtInt(c.before), fmtInt(c.after), '+' + fmtInt(c.after - c.before)]), [1, 2, 3]),
     });
@@ -2800,7 +2803,7 @@ async function viewCompare(app, sides, seq) {
     const rest = x.languages.filter(l => !colors.has(l.name)).reduce((s, l) => s + l.bytes, 0);
     if (rest) segs.push({ label: 'Other', value: rest, color: 'var(--s-other)' });
     return h('div', null, h('div', { class: 'sublabel' }, h('span', null, sideKey(i), names[i])),
-      segs.length ? stackChart({ segments: segs, unit: 'bytes', summary: topOf(x, i) + '.' }) : h('p', { class: 'muted' }, 'No languages detected'));
+      segs.length ? stackChart({ segments: segs, unit: bytesUnit, summary: topOf(x, i) + '.' }) : h('p', { class: 'muted' }, 'No languages detected'));
   })), {
     summary: langSummary,
     table: () => dataTable(['Language', names[0], names[1]], ranked.map(n => [n, ...b.map((x, i) => { const l = x.languages.find(y => y.name === n); return l && totalsB[i] ? fmtPct(l.bytes / totalsB[i] * 100) : '–'; })]), [1, 2]),

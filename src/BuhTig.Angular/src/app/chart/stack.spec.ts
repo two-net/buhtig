@@ -1,7 +1,10 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Tip } from '../tip/tip';
+import { Unit } from './columns';
 import { Segment, SplitBar } from './stack';
+
+const bytes: Unit = (count) => (count === 1 ? 'byte' : 'bytes');
 
 @Component({
   imports: [SplitBar],
@@ -9,7 +12,7 @@ import { Segment, SplitBar } from './stack';
     [segments]="segments()"
     [shares]="shares()"
     [label]="label()"
-    unit="bytes"
+    [unit]="unit"
     summary="TypeScript 75%, CSS 25%."
   />`,
 })
@@ -21,6 +24,7 @@ class Host {
   ]);
   readonly shares = signal(true);
   readonly label = signal('');
+  readonly unit = bytes;
 }
 
 describe('SplitBar', () => {
@@ -104,5 +108,15 @@ describe('SplitBar', () => {
     });
     parts()[1].dispatchEvent(new MouseEvent('pointerleave'));
     expect(tip.shown()).toBeUndefined();
+  });
+
+  it('names the unit as the figure takes it, one or more', async () => {
+    fixture.componentInstance.segments.set([
+      { label: 'Shell', value: 1, color: '#89e051' },
+      { label: 'CSS', value: 3, color: '#663399' },
+    ]);
+    await fixture.whenStable();
+    parts()[0].dispatchEvent(new MouseEvent('pointermove'));
+    expect(tip.shown()?.value).toBe('1 byte (25%)');
   });
 });

@@ -12,6 +12,11 @@ export function repositoriesLabel(count: number): string {
   return count === 1 ? 'repository' : 'repositories';
 }
 
+/** "star" or "stars", as a count of them, such as 12, takes. */
+export function starsLabel(count: number): string {
+  return count === 1 ? 'star' : 'stars';
+}
+
 /** A count of repositories in full, such as "312 repositories", as the table and charts say it. */
 export function repositoryCount(count: number): string {
   return `${exactNumber(count)} ${repositoriesLabel(count)}`;

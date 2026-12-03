@@ -13,6 +13,7 @@ import {
   committersDescription,
 } from '../highlights/messages';
 import { Icon } from '../icon/icon';
+import { commitsLabel } from './messages';
 import { emptyWhen } from '../widget/load';
 import { Loaded, Widget } from '../widget/widget';
 
@@ -41,7 +42,7 @@ import { Loaded, Widget } from '../widget/widget';
             <span>{{ TOO_MANY_COMMITTERS }}</span>
           </p>
         } @else {
-          <app-bar-chart [bars]="bars()" unit="commits" [summary]="summary() ?? ''" />
+          <app-bar-chart [bars]="bars()" [unit]="commitsLabel" [summary]="summary() ?? ''" />
           <p class="hl-note"><app-icon name="info" />{{ NO_MERGES }}</p>
           @if (committers.capped) {
             <p class="hl-note"><app-icon name="alert" />{{ CAPPED }}</p>
@@ -53,6 +54,7 @@ import { Loaded, Widget } from '../widget/widget';
 })
 export class RepositoryTopCommitters {
   private readonly data = inject(RepositoryData);
+  protected readonly commitsLabel = commitsLabel;
 
   protected readonly committers = emptyWhen(
     this.data.committers(),

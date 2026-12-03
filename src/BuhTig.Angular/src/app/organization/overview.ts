@@ -40,6 +40,7 @@ import {
   pushedLast,
   repositoriesLabel,
   repositoryCount,
+  starsLabel,
   topRepositoriesDescription,
   truncated,
 } from './messages';
@@ -269,6 +270,7 @@ export class OrganizationOverview {
   // Created per year (FR-ORG-06).
   private readonly years = computed(() => ready(this.createdPerYear.state()) ?? []);
   protected readonly repositoriesLabel = repositoriesLabel;
+  protected readonly starsLabel = starsLabel;
   protected readonly yearColumns = computed(() =>
     this.years().map(({ year, repositories }) => ({ value: repositories, label: createdIn(year) })),
   );

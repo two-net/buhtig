@@ -147,7 +147,7 @@
     <h2 id="languages-heading">Languages</h2>
     @if (languages(); as languages) {
       @if (segments().length > 0) {
-        <app-split-bar [segments]="segments()" unit="bytes" [summary]="languagesSummary()" />
+        <app-split-bar [segments]="segments()" [unit]="bytesLabel" [summary]="languagesSummary()" />
       } @else {
         <p class="muted">{{ NO_CODE }}</p>
       }

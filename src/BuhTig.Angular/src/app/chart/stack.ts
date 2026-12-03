@@ -1,6 +1,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { exactNumber, percent } from '../format/format';
 import { Tip } from '../tip/tip';
+import { Unit } from './columns';
 
 /** One part of a split bar, such as a language: what it is, its figure, and its color. */
 export interface Segment {
@@ -55,8 +56,8 @@ export class SplitBar {
   protected readonly tip = inject(Tip);
 
   readonly segments = input.required<Segment[]>();
-  /** What the figures count, such as "bytes", as the tooltip says them. */
-  readonly unit = input('');
+  /** What the figures count, as the tooltip says them after each, if anything. */
+  readonly unit = input<Unit>();
   /** What the bar shows, in a sentence, as assistive technology reads it. */
   readonly summary = input.required<string>();
   /** Whether the legend gives each part's share, or else its figure. */
@@ -79,7 +80,7 @@ export class SplitBar {
     this.tip.show(
       event.currentTarget as Element,
       {
-        value: `${exactNumber(part.value)}${unit ? ` ${unit}` : ''} (${part.share})`,
+        value: `${exactNumber(part.value)}${unit ? ` ${unit(part.value)}` : ''} (${part.share})`,
         label: part.label,
         color: part.color,
       },

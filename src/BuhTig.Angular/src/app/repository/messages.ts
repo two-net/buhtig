@@ -14,6 +14,11 @@ function commits(count: number): string {
   return `${exactNumber(count)} ${commitsLabel(count)}`;
 }
 
+/** "byte" or "bytes", as a count of them, such as 12, takes. */
+export function bytesLabel(count: number): string {
+  return count === 1 ? 'byte' : 'bytes';
+}
+
 /** FR-REPO-03: one week of the commit-activity chart, such as "Week of Oct 26, 2025". */
 export function weekOf(start: Date): string {
   return `Week of ${weekDate(start)}`;

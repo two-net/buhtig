@@ -1,6 +1,7 @@
 import { Component, ElementRef, computed, inject, input, signal } from '@angular/core';
 import { exactNumber, hourLabel, weekdayName } from '../format/format';
 import { Tip } from '../tip/tip';
+import { Unit } from './columns';
 import { READ_GRID_WITH_KEYS, hourOfWeek } from './messages';
 
 /** How wide and high each hour's cell is, how wide the days' labels, and how high the hours'. */
@@ -82,8 +83,8 @@ export class PunchCard {
 
   /** 7 days, Sunday first, of 24 hours each, from midnight: the figure of each. */
   readonly values = input.required<number[][]>();
-  /** What the figures count, such as "commits", as the tooltip says them. */
-  readonly unit = input('');
+  /** What the figures count, as the tooltip says them after each, if anything. */
+  readonly unit = input<Unit>();
   /** What the card shows, in a sentence, as assistive technology reads it. */
   readonly summary = input.required<string>();
 
@@ -185,7 +186,7 @@ export class PunchCard {
     this.tip.show(
       dot,
       {
-        value: unit ? `${exactNumber(cell.value)} ${unit}` : exactNumber(cell.value),
+        value: unit ? `${exactNumber(cell.value)} ${unit(cell.value)}` : exactNumber(cell.value),
         label: hourOfWeek(cell.day, cell.hour),
         color: 'var(--s1)',
       },

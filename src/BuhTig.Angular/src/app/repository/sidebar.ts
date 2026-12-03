@@ -15,6 +15,7 @@ import {
   NO_DESCRIPTION,
   OTHER,
   TOO_MANY_CONTRIBUTORS,
+  bytesLabel,
   languagesDescription,
   moreReleases,
 } from './messages';
@@ -34,6 +35,7 @@ import {
 })
 export class RepositorySidebar {
   private readonly data = inject(RepositoryData);
+  protected readonly bytesLabel = bytesLabel;
 
   protected readonly repository = this.data.repository;
   private readonly statsLoader = this.data.stats();

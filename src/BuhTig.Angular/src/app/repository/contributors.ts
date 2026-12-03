@@ -9,6 +9,7 @@ import {
   CONTRIBUTORS_HEADERS,
   NO_CONTRIBUTORS,
   TOO_MANY_CONTRIBUTORS,
+  commitsLabel,
   contributorsDescription,
 } from './messages';
 
@@ -36,7 +37,7 @@ import {
               <span>{{ TOO_MANY }}</span>
             </p>
           } @else {
-            <app-bar-chart [bars]="bars()" unit="commits" [summary]="summary() ?? ''" />
+            <app-bar-chart [bars]="bars()" [unit]="commitsLabel" [summary]="summary() ?? ''" />
           }
         </ng-template>
       </app-widget>
@@ -45,6 +46,7 @@ import {
 })
 export class RepositoryContributorsTab {
   private readonly data = inject(RepositoryData);
+  protected readonly commitsLabel = commitsLabel;
 
   protected readonly contributors = emptyWhen(
     this.data.contributors(),

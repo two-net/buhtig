@@ -13,6 +13,7 @@ import {
   hoursDescription,
 } from '../highlights/messages';
 import { Icon } from '../icon/icon';
+import { commitsLabel } from './messages';
 import { emptyWhen } from '../widget/load';
 import { Loaded, Widget } from '../widget/widget';
 
@@ -40,7 +41,11 @@ import { Loaded, Widget } from '../widget/widget';
           </p>
         } @else {
           <p class="hl-note"><app-icon name="clock" />{{ ALL_TIME }}</p>
-          <app-punch-card [values]="hours.hours" unit="commits" [summary]="summary() ?? ''" />
+          <app-punch-card
+            [values]="hours.hours"
+            [unit]="commitsLabel"
+            [summary]="summary() ?? ''"
+          />
         }
       </ng-template>
     </app-widget>
@@ -48,6 +53,7 @@ import { Loaded, Widget } from '../widget/widget';
 })
 export class RepositoryHours {
   private readonly data = inject(RepositoryData);
+  protected readonly commitsLabel = commitsLabel;
 
   protected readonly hours = emptyWhen(
     this.data.hours(),

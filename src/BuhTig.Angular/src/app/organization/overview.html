@@ -26,7 +26,7 @@
       [table]="topTable()"
     >
       <ng-template [appLoaded]="topRepositories">
-        <app-bar-chart [bars]="topBars()" unit="stars" [summary]="topSummary()" />
+        <app-bar-chart [bars]="topBars()" [unit]="starsLabel" [summary]="topSummary()" />
       </ng-template>
     </app-widget>
     <div class="grid-2">
@@ -39,7 +39,11 @@
         [table]="pushTable()"
       >
         <ng-template [appLoaded]="lastPush">
-          <app-bar-chart [bars]="pushBars()" unit="repositories" [summary]="LAST_PUSH_SUMMARY" />
+          <app-bar-chart
+            [bars]="pushBars()"
+            [unit]="repositoriesLabel"
+            [summary]="LAST_PUSH_SUMMARY"
+          />
         </ng-template>
       </app-widget>
       <app-widget
@@ -130,7 +134,7 @@
         @if (languageBars().length > 0) {
           <app-bar-chart
             [bars]="languageBars()"
-            unit="repositories"
+            [unit]="repositoriesLabel"
             [summary]="languagesSummary()"
           />
         } @else {

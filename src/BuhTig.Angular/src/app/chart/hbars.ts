@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Avatar } from '../avatar/avatar';
 import { compactNumber, exactNumber } from '../format/format';
 import { Tip } from '../tip/tip';
+import { Unit } from './columns';
 
 /** One of a chart's bars: what it is of, its figure, and where it leads, if anywhere. */
 export interface Bar {
@@ -87,8 +88,8 @@ export class BarChart {
   protected readonly tip = inject(Tip);
 
   readonly bars = input.required<Bar[]>();
-  /** What the figures count, such as "repositories", as the tooltip says them. */
-  readonly unit = input('');
+  /** What the figures count, as the tooltip says them after each, if anything. */
+  readonly unit = input<Unit>();
   /** What the chart shows, as assistive technology names it. */
   readonly summary = input.required<string>();
 
@@ -112,7 +113,7 @@ export class BarChart {
     this.tip.show(
       target.querySelector('.track i') ?? target,
       {
-        value: unit ? `${exactNumber(bar.value)} ${unit}` : exactNumber(bar.value),
+        value: unit ? `${exactNumber(bar.value)} ${unit(bar.value)}` : exactNumber(bar.value),
         label: bar.label,
         color: bar.color,
       },

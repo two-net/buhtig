@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Tip } from '../tip/tip';
+import { Unit } from './columns';
 import { READ_GRID_WITH_KEYS, hourOfWeek } from './messages';
 import { PunchCard } from './punch-card';
 
@@ -12,13 +13,15 @@ function week(): number[][] {
   return hours;
 }
 
+const commits: Unit = (count) => (count === 1 ? 'commit' : 'commits');
+
 @Component({
   imports: [PunchCard],
   template: `<app-punch-card [values]="values()" [unit]="unit()" summary="Wednesdays are busy." />`,
 })
 class Host {
   readonly values = signal(week());
-  readonly unit = signal('commits');
+  readonly unit = signal<Unit | undefined>(commits);
 }
 
 describe('PunchCard', () => {
@@ -116,9 +119,18 @@ describe('PunchCard', () => {
   });
 
   it('tells a figure without a unit as it is', async () => {
-    fixture.componentInstance.unit.set('');
+    fixture.componentInstance.unit.set(undefined);
     await fixture.whenStable();
     await press('ArrowLeft');
     expect(told()).toBe(`0 · ${hourOfWeek(0, 23)}`);
+  });
+
+  it('names the unit as the figure takes it, one or more', async () => {
+    const hours = week();
+    hours[0][23] = 1;
+    fixture.componentInstance.values.set(hours);
+    await fixture.whenStable();
+    await press('ArrowLeft');
+    expect(told()).toBe(`1 commit · ${hourOfWeek(0, 23)}`);
   });
 });

@@ -3,10 +3,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { compactNumber } from '../format/format';
 import { Tip } from '../tip/tip';
+import { Unit } from './columns';
 import { Bar, BarChart } from './hbars';
 
 @Component({ template: '' })
 class Page {}
+
+const commits: Unit = (count) => (count === 1 ? 'commit' : 'commits');
 
 @Component({
   imports: [BarChart],
@@ -24,7 +27,7 @@ class Host {
     },
     { label: 'Other', value: 0 },
   ]);
-  readonly unit = signal('commits');
+  readonly unit = signal<Unit | undefined>(commits);
 }
 
 describe('BarChart', () => {
@@ -137,9 +140,16 @@ describe('BarChart', () => {
   });
 
   it('tells a figure without a unit as it is', async () => {
-    fixture.componentInstance.unit.set('');
+    fixture.componentInstance.unit.set(undefined);
     await fixture.whenStable();
     rows()[0].dispatchEvent(new MouseEvent('pointermove'));
     expect(told()).toBe('12,345 · acme/widget');
+  });
+
+  it('names the unit as the figure takes it, one or more', async () => {
+    fixture.componentInstance.bars.set([{ label: 'mona', value: 1 }]);
+    await fixture.whenStable();
+    rows()[0].dispatchEvent(new MouseEvent('pointermove'));
+    expect(told()).toBe('1 commit · mona');
   });
 });

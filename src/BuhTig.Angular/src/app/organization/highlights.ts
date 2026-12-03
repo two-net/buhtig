@@ -224,13 +224,14 @@ export class OrganizationWeeks {
       [table]="table()"
     >
       <ng-template [appLoaded]="highlights">
-        <app-bar-chart [bars]="bars()" unit="commits" [summary]="summary() ?? ''" />
+        <app-bar-chart [bars]="bars()" [unit]="commitsLabel" [summary]="summary() ?? ''" />
       </ng-template>
     </app-widget>
   `,
 })
 export class OrganizationMostActive {
   private readonly data = inject(OrganizationData);
+  protected readonly commitsLabel = commitsLabel;
 
   protected readonly highlights = emptyWhen(
     this.data.highlights(),
