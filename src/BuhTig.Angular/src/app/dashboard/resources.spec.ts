@@ -444,6 +444,206 @@ describe('Resources', () => {
     expect(computing.error).toBeInstanceOf(Computing);
   });
 
+  describe('Highlights (FR-HIGH-08)', () => {
+    it('fail with Computing while GitHub computes them, each part apart (FR-REPO-10)', () => {
+      const parts: [Observable<unknown>, string][] = [
+        [resources.highlights('acme', 'widget'), `${WIDGET}/highlights`],
+        [resources.committers('acme', 'widget'), `${WIDGET}/highlights/committers`],
+        [resources.hours('acme', 'widget'), `${WIDGET}/highlights/hours`],
+        [resources.organizationHighlights('acme'), '/-/api/organizations/acme/highlights'],
+      ];
+      for (const [answer, url] of parts) {
+        const seen = outcome(answer);
+        http.expectOne(url).flush(null, { status: 202, statusText: 'Accepted' });
+        expect(seen.error, url).toBeInstanceOf(Computing);
+      }
+    });
+
+    it("give a repository's year in figures, and its releases (FR-HIGH-02, FR-HIGH-04)", () => {
+      const seen = outcome(resources.highlights('acme', 'widget'));
+      http.expectOne(`${WIDGET}/highlights`).flush({
+        from: '2025-10-26',
+        to: '2026-10-18',
+        commits: 1326,
+        active_weeks: 51,
+        busiest_week: { week: '2026-10-18', commits: 51 },
+        weekdays: [1, 2, 3, 4, 5, 6, 1305],
+        busiest_weekday: { day: 6, commits: 1305 },
+        longest_run: { weeks: 51, from: '2025-11-02', to: '2026-10-18' },
+        releases: {
+          count: 3,
+          prereleases: 1,
+          more: false,
+          latest: { tag: 'v2', published_at: '2026-10-01T00:00:00Z', url: 'javascript:alert(1)' },
+        },
+      });
+      expect(seen.value).toEqual({
+        from: new Date('2025-10-26'),
+        to: new Date('2026-10-18'),
+        commits: 1326,
+        activeWeeks: 51,
+        busiestWeek: { start: new Date('2026-10-18'), commits: 51 },
+        weekdays: [1, 2, 3, 4, 5, 6, 1305],
+        busiestWeekday: { day: 6, commits: 1305 },
+        longestRun: { weeks: 51, from: new Date('2025-11-02'), to: new Date('2026-10-18') },
+        releases: {
+          count: 3,
+          prereleases: 1,
+          more: false,
+          latest: { tag: 'v2', publishedAt: new Date('2026-10-01T00:00:00Z'), url: undefined },
+        },
+      });
+    });
+
+    it('leave out of a quiet year what there is none of, or what they cannot read', () => {
+      const seen = outcome(resources.highlights('acme', 'widget'));
+      http.expectOne(`${WIDGET}/highlights`).flush({
+        from: '2025-10-26',
+        to: '2026-10-18',
+        commits: 0,
+        active_weeks: 0,
+        busiest_week: null,
+        weekdays: [0, 0, 0],
+        busiest_weekday: { day: 9, commits: 0 },
+        longest_run: { weeks: 1, from: 'someday', to: '2026-10-18' },
+        releases: { count: 0, prereleases: 0, more: false, latest: null },
+      });
+      const year = seen.value!;
+      expect([year.busiestWeek, year.weekdays, year.busiestWeekday, year.longestRun]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(year.releases.latest).toBeUndefined();
+    });
+
+    it("give the year's top committers, and whether GitHub counts them (FR-HIGH-03)", () => {
+      const seen = outcome(resources.committers('acme', 'widget'));
+      http.expectOne(`${WIDGET}/highlights/committers`).flush({
+        from: '2025-10-26',
+        to: '2026-10-18',
+        committers: [
+          {
+            login: 'alice',
+            avatar_url: 'https://avatars.githubusercontent.com/u/2?v=4',
+            url: 'https://github.com/alice',
+            commits: 12,
+          },
+        ],
+        authors: 23,
+        commits: 812,
+        listed: 100,
+        capped: true,
+        too_large: false,
+      });
+      expect(seen.value).toEqual({
+        committers: [
+          {
+            login: 'alice',
+            avatarUrl: 'https://avatars.githubusercontent.com/u/2?v=4',
+            url: 'https://github.com/alice',
+            commits: 12,
+          },
+        ],
+        authors: 23,
+        commits: 812,
+        capped: true,
+        tooLarge: false,
+      });
+
+      const large = outcome(resources.committers('acme', 'widget'));
+      http.expectOne(`${WIDGET}/highlights/committers`).flush({
+        from: null,
+        to: null,
+        committers: [],
+        authors: null,
+        commits: null,
+        listed: null,
+        capped: false,
+        too_large: true,
+      });
+      expect(large.value).toEqual({
+        committers: [],
+        authors: undefined,
+        commits: undefined,
+        capped: false,
+        tooLarge: true,
+      });
+    });
+
+    it('give the commits of each hour of the week, 7 days of 24 hours whatever (FR-HIGH-05)', () => {
+      const seen = outcome(resources.hours('acme', 'widget'));
+      http.expectOne(`${WIDGET}/highlights/hours`).flush({
+        hours: [[0, 3], [], [0, 0, 'x', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25]],
+        commits: 28,
+        peak: { day: 2, hour: 14, commits: 25 },
+        busiest_day: { day: 2, commits: 25 },
+        busiest_hour: { hour: 24, commits: 25 },
+        too_large: false,
+      });
+      const hours = seen.value!;
+      expect(hours.hours.length).toBe(7);
+      expect(hours.hours.every((day) => day.length === 24)).toBe(true);
+      expect([hours.hours[0][1], hours.hours[2][2], hours.hours[2][14]]).toEqual([3, 0, 25]);
+      expect(hours.peak).toEqual({ day: 2, hour: 14, commits: 25 });
+      expect(hours.busiestDay).toEqual({ day: 2, commits: 25 });
+      expect(hours.busiestHour).toBeUndefined();
+      expect(hours.tooLarge).toBe(false);
+    });
+
+    it("give an organization's year, naming only repositories it can link to (FR-HIGH-07)", () => {
+      const seen = outcome(resources.organizationHighlights('acme'));
+      http.expectOne('/-/api/organizations/acme/highlights').flush({
+        from: '2025-10-26',
+        to: '2026-10-18',
+        compared: 25,
+        of: 112,
+        truncated: true,
+        commits: 5120,
+        active_repositories: 21,
+        weeks: [
+          { week: '2026-10-11', commits: 90 },
+          { week: '2026-10-18', commits: 240 },
+        ],
+        busiest_week: { week: '2026-10-18', commits: 240 },
+        most_active: [
+          { name: 'widget', visibility: 'private', commits: 1200 },
+          { name: '../evil', visibility: 'public', commits: 1000 },
+        ],
+        fastest_growing: [{ name: 'gadget', visibility: 'secret', before: 100, after: 340 }],
+        new_repositories: {
+          count: 4,
+          top: [{ name: 'gizmo', visibility: 'internal', stars: 30 }],
+        },
+      });
+      expect(seen.value).toEqual({
+        from: new Date('2025-10-26'),
+        to: new Date('2026-10-18'),
+        compared: 25,
+        of: 112,
+        truncated: true,
+        commits: 5120,
+        activeRepositories: 21,
+        weeks: [
+          { start: new Date('2026-10-11'), commits: 90 },
+          { start: new Date('2026-10-18'), commits: 240 },
+        ],
+        busiestWeek: { start: new Date('2026-10-18'), commits: 240 },
+        mostActive: [
+          { name: 'widget', path: '/acme/widget', visibility: 'private', commits: 1200 },
+        ],
+        fastestGrowing: [
+          { name: 'gadget', path: '/acme/gadget', visibility: 'public', before: 100, after: 340 },
+        ],
+        newRepositories: {
+          count: 4,
+          top: [{ name: 'gizmo', path: '/acme/gizmo', visibility: 'internal', stars: 30 }],
+        },
+      });
+    });
+  });
+
   it("tells a user's account from an organization's, or that it cannot tell (FR-SRCH-06)", () => {
     const type = (answer: object | null, status = 200) => {
       const seen = outcome(resources.accountType('mona'));

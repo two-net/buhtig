@@ -5,8 +5,8 @@ import { Component, ViewEncapsulation } from '@angular/core';
 // (NFR-PERF-01). Each page that needs them shows one of these, which shows nothing else.
 
 /**
- * The styles of dashboards: their layout, boxes, widgets, stat cards, charts and lists, and the
- * dialog that shares them.
+ * The styles of dashboards: their layout, boxes, widgets, stat cards, charts and lists, the
+ * dialog that shares them, and their Highlights.
  */
 @Component({
   selector: 'app-dashboard-styles',
@@ -20,6 +20,7 @@ import { Component, ViewEncapsulation } from '@angular/core';
     './charts.css',
     './lists.css',
     './sidebar.css',
+    './highlights.css',
   ],
   encapsulation: ViewEncapsulation.None,
 })

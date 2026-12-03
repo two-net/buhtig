@@ -6,7 +6,8 @@
 //! ones too for a token user (FR-ORG-09), and at most `limits.org_repositories` of them, those
 //! pushed to most recently (FR-ORG-08). The table shows each repository's commit activity
 //! too, read for it alone. The members are those that the viewer may see: those who show
-//! their membership publicly, and others too for a token user (FR-ACC-04).
+//! their membership publicly, and others too for a token user (FR-ACC-04). Its highlights
+//! compare the commits of the most-starred of the repositories (FR-HIGH-06, FR-HIGH-07).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -17,14 +18,16 @@ use axum::response::Response;
 use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
 use sea_orm::sea_query::prelude::chrono::{Datelike, TimeDelta};
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use url::Url;
 
 use crate::accounts::is_account_name;
 use crate::cache::{self, Cache, Cached, Outcome, Viewer};
 use crate::github::{self, List};
 use crate::repositories::{
-    data, denied, is_repository_name, link, page, refreshed, respond, stale, status, text, topics,
-    visibility, weeks,
+    Week, activity, activity_weeks, data, date, denied, is_repository_name, link, names, page,
+    period_from, refreshed, respond, stale, status, text, topics, visibility, week_of, weeks,
 };
 
 /// FR-ORG-04: the languages the chart names. The rest are "Other".
@@ -39,6 +42,22 @@ const PERIODS: [i64; 3] = [7, 30, 365];
 
 /// FR-ORG-07: the members whose avatars the members widget shows.
 const MEMBERS: usize = 24;
+
+/// FR-HIGH-06: the most repositories whose commits Highlights compare.
+const COMPARED: usize = 25;
+
+/// The most of their commit activities read at a time, of the database's connections.
+const READS_AT_ONCE: usize = 5;
+
+/// FR-HIGH-07: the weeks of each half of the period, whose commits tell how a repository's
+/// grew.
+const HALF: i64 = 26;
+
+/// FR-HIGH-07: the repositories that Highlights name as the most active, as the fastest
+/// growing, and as the most-starred of those new.
+const MOST_ACTIVE: usize = 5;
+const FASTEST_GROWING: usize = 5;
+const NEW_REPOSITORIES: usize = 3;
 
 /// What is kept of each of an organization's repositories: what its dashboard shows of them
 /// (FR-ORG-02 to FR-ORG-06), so that a large organization's list is small to cache and to
@@ -269,6 +288,306 @@ pub async fn created_per_year(
         Ok(list) => respond(years(&list, ChronoUtc::now())),
         Err(code) => status(code),
     }
+}
+
+/// `/-/api/organizations/{org}/highlights`: the organization's last 52 weeks, as Highlights
+/// sum them up (FR-HIGH-06, FR-HIGH-07),
+///
+/// ```json
+/// {"from": "2025-10-26", "to": "2026-10-18", "compared": 25, "of": 112, "truncated": false,
+///  "commits": 5120, "active_repositories": 21,
+///  "weeks": [{"week": "2025-10-26", "commits": 90}, …],
+///  "busiest_week": {"week": "2026-03-01", "commits": 240} | null,
+///  "most_active": [{"name": "widget", "visibility": "public", "commits": 1200}, …],
+///  "fastest_growing": [{"name": "gadget", "visibility": "public", "before": 100,
+///                       "after": 340}, …],
+///  "new_repositories": {"count": 4, "top": [{"name": "gizmo", "visibility": "public",
+///                                             "stars": 30}, …]}}
+/// ```
+///
+/// Commits are compared over at most 25 of the repositories that [`stats`] figures over:
+/// those with the most stars, and of those with as many the latest pushed to, of the `of`
+/// that are neither archived nor forks, which mirror others' commits, and were pushed to in
+/// the last 52 weeks. `compared` is how many were, without any that GitHub no longer finds.
+/// Each one's commit activity is that of its own dashboard (FR-REPO-03), read for the
+/// organization's, so a visitor's load of it counts once (FR-DATA-10). `truncated` is
+/// [`stats`]'s (FR-ORG-08).
+///
+/// The weeks are the 52 up to the latest that GitHub gave of any repository compared, each
+/// the commits of all of them, and each date the Sunday that a week starts on, in UTC, as in
+/// the repository's [`crate::repositories::highlights`]. `most_active` are the 5 with the
+/// most commits in them, and `fastest_growing` the 5 whose commits grew the most from the
+/// first 26 weeks, `before`, to the last 26, `after`: only those that grew, and of those as
+/// many, the first by name. `new_repositories` are those of all that [`stats`] figures over
+/// created since the period began, and the 3 with the most stars of them. Each `name` is the
+/// repository's alone, and `visibility` is as in [`repositories`] (FR-ORG-09).
+///
+/// Its statuses are those of [`stats`], and 202 while GitHub is still computing the commit
+/// activity of any repository compared, which it is then asked for all at once
+/// (FR-REPO-10). A failure to read one is the status [`data`] tells of it.
+pub async fn highlights(
+    State(cache): State<Arc<Cache>>,
+    viewer: Viewer,
+    Path(org): Path<String>,
+) -> Response {
+    let list = match listed(&cache, viewer.clone(), &org).await {
+        Ok(list) => list,
+        Err(code) => return status(code),
+    };
+    let now = ChronoUtc::now();
+    let (candidates, of) = compared(&list, now);
+    let names: Vec<String> = candidates
+        .iter()
+        .map(|candidate| candidate.full_name.to_owned())
+        .collect();
+    let read = read_activities(&cache, &viewer, &format!("/{org}"), names).await;
+    let mut activities = Vec::new();
+    let mut computing = false;
+    for (candidate, activity) in candidates.into_iter().zip(read) {
+        match activity {
+            Ok(Outcome::Data(activity)) => match activity_weeks(&activity.data) {
+                Some(weeks) => activities.push((candidate, weeks)),
+                None => return status(StatusCode::BAD_GATEWAY),
+            },
+            Ok(Outcome::Computing) => computing = true,
+            // Deleted or hidden since the list was read.
+            Err(cache::Error::GitHub(
+                github::Error::NotFound
+                | github::Error::Forbidden { .. }
+                | github::Error::SsoRequired { .. },
+            )) => {}
+            Err(error) => {
+                return status(
+                    data::<Value>(Err(error))
+                        .err()
+                        .unwrap_or(StatusCode::BAD_GATEWAY),
+                );
+            }
+        }
+    }
+    if computing {
+        return status(StatusCode::ACCEPTED);
+    }
+    let mut body = organization_year(&activities, &list, now);
+    body["of"] = of.into();
+    body["truncated"] = list.truncated.into();
+    respond(body)
+}
+
+/// A repository whose commits [`highlights`] compares.
+#[derive(Debug, PartialEq)]
+struct Candidate<'a> {
+    /// Its name, without the organization's.
+    name: &'a str,
+    /// `owner/repo`, as GitHub spells it.
+    full_name: &'a str,
+    visibility: &'static str,
+    stars: u64,
+    pushed: DateTimeUtc,
+}
+
+/// The repositories of `list` whose commits [`highlights`] compares, in its order, and how
+/// many it could have.
+fn compared(list: &List, now: DateTimeUtc) -> (Vec<Candidate<'_>>, usize) {
+    let since = period_from(week_of(now));
+    let flag = |repository: &Value, key| repository.get(key) == Some(&Value::Bool(true));
+    let mut candidates: Vec<Candidate> = list
+        .items
+        .iter()
+        .filter(|repository| !flag(repository, "archived") && !flag(repository, "fork"))
+        .filter_map(|repository| {
+            let full_name = text(repository, "full_name").filter(|name| names(name).is_some())?;
+            Some(Candidate {
+                name: names(full_name)?.1,
+                full_name,
+                visibility: visibility(repository),
+                stars: repository
+                    .get("stargazers_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+                pushed: time(repository, "pushed_at").filter(|pushed| *pushed >= since)?,
+            })
+        })
+        .collect();
+    let of = candidates.len();
+    candidates.sort_by(|one, other| {
+        other
+            .stars
+            .cmp(&one.stars)
+            .then(other.pushed.cmp(&one.pushed))
+            .then(one.name.cmp(other.name))
+    });
+    candidates.truncate(COMPARED);
+    (candidates, of)
+}
+
+/// The commit activity of each of the repositories `names`, as `owner/repo`, in their
+/// order, read for the dashboard `dashboard`: a few at a time, and all of them, so that
+/// GitHub computes at once any that it has yet to.
+async fn read_activities(
+    cache: &Arc<Cache>,
+    viewer: &Viewer,
+    dashboard: &str,
+    names: Vec<String>,
+) -> Vec<Result<Outcome<Value>, cache::Error>> {
+    let reads = Arc::new(Semaphore::new(READS_AT_ONCE));
+    let mut tasks = JoinSet::new();
+    let count = names.len();
+    for (index, name) in names.into_iter().enumerate() {
+        let (cache, viewer, reads) = (cache.clone(), viewer.clone(), reads.clone());
+        let dashboard = dashboard.to_owned();
+        tasks.spawn(async move {
+            let _read = reads.acquire_owned().await;
+            let activity = cache.get(&viewer, &dashboard, &activity(&name)).await;
+            (index, activity)
+        });
+    }
+    let mut read: Vec<Option<Result<Outcome<Value>, cache::Error>>> =
+        (0..count).map(|_| None).collect();
+    while let Some(done) = tasks.join_next().await {
+        match done {
+            Ok((index, activity)) => read[index] = Some(activity),
+            // Only if a read panicked, which its request then does too.
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
+        }
+    }
+    read.into_iter()
+        .map(|activity| activity.expect("each read is joined"))
+        .collect()
+}
+
+/// What [`highlights`] tells of the `activities` of the repositories it compares, and of
+/// the repositories `list` created in the period, but for `of` and `truncated`. `now` is
+/// only for the period when no repository has weeks.
+fn organization_year(
+    activities: &[(Candidate, Vec<Week>)],
+    list: &List,
+    now: DateTimeUtc,
+) -> Value {
+    let to = activities
+        .iter()
+        .filter_map(|(_, weeks)| weeks.last().map(|week| week.start))
+        .max()
+        .unwrap_or_else(|| week_of(now));
+    let from = period_from(to);
+    let half = to - TimeDelta::weeks(HALF - 1);
+    let mut totals: BTreeMap<DateTimeUtc, u64> = (0..52)
+        .map(|week| (from + TimeDelta::weeks(week), 0))
+        .collect();
+    // Each repository's commits in the period, and in its first and last halves.
+    let mut repositories: Vec<(&Candidate, u64, u64, u64)> = Vec::new();
+    for (candidate, weeks) in activities {
+        let (mut commits, mut before, mut after) = (0u64, 0u64, 0u64);
+        for week in weeks
+            .iter()
+            .filter(|week| week.start >= from && week.start <= to)
+        {
+            // GitHub's weeks start on Sundays, as the period's do.
+            if let Some(total) = totals.get_mut(&week_of(week.start)) {
+                *total = total.saturating_add(week.commits);
+            }
+            commits = commits.saturating_add(week.commits);
+            if week.start >= half {
+                after = after.saturating_add(week.commits);
+            } else {
+                before = before.saturating_add(week.commits);
+            }
+        }
+        repositories.push((candidate, commits, before, after));
+    }
+    let weeks: Vec<Value> = totals
+        .iter()
+        .map(|(start, commits)| json!({ "week": date(*start), "commits": commits }))
+        .collect();
+    // The latest of the busiest, so `>=`.
+    let busiest_week = totals
+        .iter()
+        .filter(|(_, commits)| **commits > 0)
+        .fold(
+            None,
+            |busiest: Option<(&DateTimeUtc, &u64)>, (start, commits)| match busiest {
+                Some((_, most)) if most > commits => busiest,
+                _ => Some((start, commits)),
+            },
+        )
+        .map(|(start, commits)| json!({ "week": date(*start), "commits": commits }));
+    let mut active: Vec<&(&Candidate, u64, u64, u64)> = repositories
+        .iter()
+        .filter(|(_, commits, _, _)| *commits > 0)
+        .collect();
+    active.sort_by(|(one, commits, _, _), (other, other_commits, _, _)| {
+        other_commits.cmp(commits).then(one.name.cmp(other.name))
+    });
+    let most_active: Vec<Value> = active
+        .iter()
+        .take(MOST_ACTIVE)
+        .map(|(candidate, commits, _, _)| {
+            json!({ "name": candidate.name, "visibility": candidate.visibility, "commits": commits })
+        })
+        .collect();
+    let mut grown: Vec<&(&Candidate, u64, u64, u64)> = repositories
+        .iter()
+        .filter(|(_, _, before, after)| after > before)
+        .collect();
+    grown.sort_by(
+        |(one, _, before, after), (other, _, other_before, other_after)| {
+            (other_after - other_before)
+                .cmp(&(after - before))
+                .then(other_after.cmp(after))
+                .then(one.name.cmp(other.name))
+        },
+    );
+    let fastest_growing: Vec<Value> = grown
+        .iter()
+        .take(FASTEST_GROWING)
+        .map(|(candidate, _, before, after)| {
+            json!({
+                "name": candidate.name,
+                "visibility": candidate.visibility,
+                "before": before,
+                "after": after,
+            })
+        })
+        .collect();
+    json!({
+        "from": date(from),
+        "to": date(to),
+        "compared": activities.len(),
+        "commits": totals.values().fold(0u64, |sum, commits| sum.saturating_add(*commits)),
+        "active_repositories": active.len(),
+        "weeks": weeks,
+        "busiest_week": busiest_week,
+        "most_active": most_active,
+        "fastest_growing": fastest_growing,
+        "new_repositories": new_repositories(list, from),
+    })
+}
+
+/// The repositories of `list` created from `from` on, as [`highlights`] tells them.
+fn new_repositories(list: &List, from: DateTimeUtc) -> Value {
+    let mut created: Vec<(&str, &'static str, u64)> = list
+        .items
+        .iter()
+        .filter(|repository| time(repository, "created_at").is_some_and(|at| at >= from))
+        .filter_map(|repository| {
+            let stars = repository
+                .get("stargazers_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            Some((repository_name(repository)?, visibility(repository), stars))
+        })
+        .collect();
+    created.sort_by(|(name, _, stars), (other_name, _, other_stars)| {
+        other_stars.cmp(stars).then(name.cmp(other_name))
+    });
+    let top: Vec<Value> = created
+        .iter()
+        .take(NEW_REPOSITORIES)
+        .map(|(name, visibility, stars)| {
+            json!({ "name": name, "visibility": visibility, "stars": stars })
+        })
+        .collect();
+    json!({ "count": created.len(), "top": top })
 }
 
 /// `/-/api/organizations/{org}/repositories/{repo}/commit-activity`: how many commits the
@@ -721,6 +1040,60 @@ mod tests {
         "odd"
     ]"#;
 
+    /// The time `days` before now, as GitHub writes it.
+    fn days_ago(days: i64) -> String {
+        (ChronoUtc::now() - TimeDelta::days(days)).to_rfc3339_opts(SecondsFormat::Secs, true)
+    }
+
+    /// A public repository of the organization `org`, as GitHub lists it, with `stars`,
+    /// pushed to `pushed` days ago and created `created` days ago.
+    fn repository(
+        org: &str,
+        name: &str,
+        stars: u64,
+        pushed: i64,
+        fork: bool,
+        archived: bool,
+        created: i64,
+    ) -> Value {
+        json!({
+            "name": name, "full_name": format!("{org}/{name}"), "private": false,
+            "visibility": "public", "stargazers_count": stars, "fork": fork,
+            "archived": archived, "pushed_at": days_ago(pushed), "created_at": days_ago(created),
+        })
+    }
+
+    /// The repositories of `lively`, pushed to lately or not, with their stars.
+    fn lively() -> String {
+        json!([
+            repository("lively", "gone", 5, 0, false, false, 3000),
+            repository("lively", "alpha", 50, 1, false, false, 3000),
+            repository("lively", "beta", 50, 2, false, false, 3000),
+            repository("lively", "fresh", 7, 5, false, false, 30),
+            repository("lively", "gamma", 10, 10, false, false, 3000),
+            // Forks and archived repositories are not compared, nor those not pushed to in
+            // the period.
+            repository("lively", "fork", 100, 1, true, false, 10),
+            repository("lively", "old", 90, 1, false, true, 3000),
+            repository("lively", "stale", 80, 400, false, false, 3000),
+        ])
+        .to_string()
+    }
+
+    /// The 52 weeks of commit activity up to this one, with `commits(week)` in each, the
+    /// first week 0.
+    fn weekly(commits: impl Fn(i64) -> u64) -> String {
+        let first = period_from(week_of(ChronoUtc::now()));
+        let weeks: Vec<Value> = (0..52)
+            .map(|week| {
+                let total = commits(week);
+                json!({"week": (first + TimeDelta::weeks(week)).timestamp(), "total": total,
+                       "days": [total, 0, 0, 0, 0, 0, 0]})
+            })
+            .collect();
+        Value::from(weeks).to_string()
+    }
+
     /// A stub GitHub with the organizations `Acme`, `bare`, `odd` and `big`, which has more
     /// repositories than two pages of two and 57 public members, a user `octocat`, and a few
     /// odd answers. Like GitHub, it ignores the case of names in paths.
@@ -753,6 +1126,32 @@ mod tests {
                     answer(500, &[], r#"{"message": "Server Error"}"#)
                 }
                 "/orgs/bare/repos" | "/orgs/bare/public_members" => answer(200, &[], "[]"),
+                "/orgs/lively" | "/orgs/lagging" => {
+                    let login = request.uri().path().trim_start_matches("/orgs/");
+                    answer(200, &[], &json!({"login": login}).to_string())
+                }
+                "/orgs/lively/repos" => answer(200, &[], &lively()),
+                "/repos/lively/alpha/stats/commit_activity" => {
+                    answer(200, &[], &weekly(|week| if week < 26 { 1 } else { 3 }))
+                }
+                "/repos/lively/beta/stats/commit_activity" => {
+                    answer(200, &[], &weekly(|week| if week < 26 { 10 } else { 0 }))
+                }
+                "/repos/lively/gamma/stats/commit_activity" => answer(204, &[], ""),
+                "/repos/lively/fresh/stats/commit_activity" => {
+                    answer(200, &[], &weekly(|week| if week == 51 { 2 } else { 0 }))
+                }
+                "/orgs/lagging/repos" => answer(
+                    200,
+                    &[],
+                    &json!([
+                        repository("lagging", "ready", 2, 1, false, false, 3000),
+                        repository("lagging", "busy", 1, 1, false, false, 3000),
+                    ])
+                    .to_string(),
+                ),
+                "/repos/lagging/ready/stats/commit_activity" => answer(200, &[], &weekly(|_| 1)),
+                "/repos/lagging/busy/stats/commit_activity" => answer(202, &[], "{}"),
                 "/orgs/acme/public_members" => answer(200, &[], ACME_MEMBERS),
                 "/orgs/unlisted/public_members" => {
                     answer(500, &[], r#"{"message": "Server Error"}"#)
@@ -850,10 +1249,11 @@ mod tests {
         LastPush,
         CreatedPerYear,
         Members,
+        Highlights,
     }
 
     /// Every part of a dashboard that is read under its organization.
-    const APIS: [Api; 8] = [
+    const APIS: [Api; 9] = [
         Api::Summary,
         Api::Stats,
         Api::Repositories,
@@ -862,6 +1262,7 @@ mod tests {
         Api::LastPush,
         Api::CreatedPerYear,
         Api::Members,
+        Api::Highlights,
     ];
 
     /// Every part of a dashboard that is read from the organization's repositories.
@@ -891,6 +1292,7 @@ mod tests {
             Api::LastPush => last_push(State(cache.clone()), visitor, name).await,
             Api::CreatedPerYear => created_per_year(State(cache.clone()), visitor, name).await,
             Api::Members => members(State(cache.clone()), visitor, name).await,
+            Api::Highlights => highlights(State(cache.clone()), visitor, name).await,
         };
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let status = response.status();
@@ -1734,6 +2136,192 @@ mod tests {
         );
     }
 
+    #[test]
+    fn highlights_compare_the_most_starred_repositories_pushed_to_lately() {
+        let now: DateTimeUtc = "2026-10-21T12:00:00Z".parse().unwrap();
+        let item = |name: &str, stars: u64, pushed: &str| {
+            json!({"name": name, "full_name": format!("Acme/{name}"), "stargazers_count": stars,
+                   "pushed_at": pushed, "visibility": "public"})
+        };
+        let mut items = vec![
+            item("b", 5, "2026-10-01T00:00:00Z"),
+            // As many stars as `b`, pushed to later.
+            item("c", 5, "2026-10-20T00:00:00Z"),
+            item("a", 9, "2026-01-01T00:00:00Z"),
+            // In the first week of the period, and before it.
+            item("first", 1, "2025-10-26T00:00:00Z"),
+            item("before", 100, "2025-10-25T23:59:59Z"),
+            // Neither forks nor archived repositories, nor any whose push or name GitHub does
+            // not tell.
+            json!({"full_name": "Acme/fork", "fork": true, "stargazers_count": 50,
+                   "pushed_at": "2026-10-20T00:00:00Z"}),
+            json!({"full_name": "Acme/old", "archived": true, "stargazers_count": 50,
+                   "pushed_at": "2026-10-20T00:00:00Z"}),
+            json!({"full_name": "Acme/unpushed", "stargazers_count": 50}),
+            json!({"name": "nameless", "stargazers_count": 50,
+                   "pushed_at": "2026-10-20T00:00:00Z"}),
+            json!({"full_name": "../evil", "stargazers_count": 50,
+                   "pushed_at": "2026-10-20T00:00:00Z"}),
+            json!("odd"),
+        ];
+        // More than are compared.
+        items.extend((0..30).map(|n| item(&format!("r{n:02}"), 0, "2026-10-02T00:00:00Z")));
+        let list = List {
+            items,
+            truncated: false,
+        };
+        let (candidates, of) = compared(&list, now);
+        assert_eq!(of, 34);
+        let names: Vec<&str> = candidates.iter().map(|candidate| candidate.name).collect();
+        assert_eq!(&names[..5], ["a", "c", "b", "first", "r00"]);
+        assert_eq!(names.len(), 25);
+        assert_eq!(candidates[0].full_name, "Acme/a");
+    }
+
+    #[tokio::test]
+    async fn highlights_add_up_the_compared_repositories() {
+        let stub = github();
+        let cache = cache(&stub, 30, 1000).await;
+        let (status, mut body) = ask(&cache, Api::Highlights, "lively").await;
+        assert_eq!(status, StatusCode::OK);
+        let to = week_of(ChronoUtc::now());
+        let from = period_from(to);
+        let week = |week: i64| date(from + TimeDelta::weeks(week));
+        let weeks = body.as_object_mut().unwrap().remove("weeks").unwrap();
+        let weeks = weeks.as_array().unwrap();
+        assert_eq!(weeks.len(), 52);
+        // Alpha's and beta's, and in the last week fresh's.
+        assert_eq!(weeks[0], json!({"week": week(0), "commits": 11}));
+        assert_eq!(weeks[26], json!({"week": week(26), "commits": 3}));
+        assert_eq!(weeks[51], json!({"week": week(51), "commits": 5}));
+        assert_eq!(
+            body,
+            json!({
+                "from": week(0),
+                "to": week(51),
+                // Alpha, beta, fresh and gamma, but not gone, which GitHub no longer finds.
+                "compared": 4,
+                "of": 5,
+                "truncated": false,
+                "commits": 366,
+                "active_repositories": 3,
+                // The latest of the weeks with the most.
+                "busiest_week": {"week": week(25), "commits": 11},
+                "most_active": [
+                    {"name": "beta", "visibility": "public", "commits": 260},
+                    {"name": "alpha", "visibility": "public", "commits": 104},
+                    {"name": "fresh", "visibility": "public", "commits": 2},
+                ],
+                // Not beta, whose commits fell.
+                "fastest_growing": [
+                    {"name": "alpha", "visibility": "public", "before": 26, "after": 78},
+                    {"name": "fresh", "visibility": "public", "before": 0, "after": 2},
+                ],
+                // Of all the repositories, forks too.
+                "new_repositories": {
+                    "count": 2,
+                    "top": [
+                        {"name": "fork", "visibility": "public", "stars": 100},
+                        {"name": "fresh", "visibility": "public", "stars": 7},
+                    ],
+                },
+            })
+        );
+        let mut asked: Vec<String> = stub
+            .urls()
+            .into_iter()
+            .filter(|url| url.contains("/stats/"))
+            .collect();
+        asked.sort();
+        let compared: Vec<String> = ["alpha", "beta", "fresh", "gamma", "gone"]
+            .iter()
+            .map(|repo| format!("https://api.github.com/repos/lively/{repo}/stats/commit_activity"))
+            .collect();
+        assert_eq!(asked, compared);
+    }
+
+    #[test]
+    fn highlights_of_repositories_without_commits_have_none() {
+        let now: DateTimeUtc = "2026-10-21T12:00:00Z".parse().unwrap();
+        let list = List {
+            items: Vec::new(),
+            truncated: false,
+        };
+        let year = organization_year(&[], &list, now);
+        assert_eq!(
+            (
+                &year["from"],
+                &year["to"],
+                &year["commits"],
+                &year["busiest_week"]
+            ),
+            (
+                &json!("2025-10-26"),
+                &json!("2026-10-18"),
+                &json!(0),
+                &Value::Null
+            )
+        );
+        assert_eq!(year["most_active"], json!([]));
+        assert_eq!(year["fastest_growing"], json!([]));
+        assert_eq!(year["new_repositories"], json!({"count": 0, "top": []}));
+    }
+
+    #[tokio::test]
+    async fn highlights_wait_while_github_computes_any_repository() {
+        let stub = github();
+        let cache = cache(&stub, 30, 1000).await;
+        for _ in 0..2 {
+            assert_eq!(
+                ask(&cache, Api::Highlights, "lagging").await,
+                (StatusCode::ACCEPTED, Value::Null)
+            );
+        }
+        // Each time, only what GitHub has yet to compute is asked for again.
+        let asked = stub.urls();
+        let count = |repo: &str| {
+            let url = format!("https://api.github.com/repos/lagging/{repo}/stats/commit_activity");
+            asked.iter().filter(|asked| **asked == url).count()
+        };
+        assert_eq!((count("ready"), count("busy")), (1, 2), "{asked:?}");
+    }
+
+    #[tokio::test]
+    async fn highlights_share_commit_activity_with_rows_and_dashboards() {
+        let stub = github();
+        let cache = cache(&stub, 30, 1000).await;
+        assert_eq!(
+            ask(&cache, Api::Highlights, "lively").await.0,
+            StatusCode::OK
+        );
+        let asked = stub.urls().len();
+        assert_eq!(
+            activity(&cache, &visitor(), "lively", "alpha").await.0,
+            StatusCode::OK
+        );
+        let path = crate::repositories::activity("lively/beta");
+        let read = cache.get(&visitor(), "/lively/beta", &path).await;
+        assert!(matches!(read, Ok(Outcome::Data(_))), "{read:?}");
+        assert_eq!(stub.urls().len(), asked);
+    }
+
+    #[tokio::test]
+    async fn a_visitors_highlights_are_one_load() {
+        let stub = github();
+        // One load an hour.
+        let cache = cache(&stub, 1, 1000).await;
+        assert_eq!(
+            ask(&cache, Api::Highlights, "lively").await.0,
+            StatusCode::OK
+        );
+        assert_eq!(ask(&cache, Api::Stats, "lively").await.0, StatusCode::OK);
+        // Another dashboard is another load.
+        assert_eq!(
+            ask(&cache, Api::Highlights, "lagging").await,
+            (StatusCode::TOO_MANY_REQUESTS, Value::Null)
+        );
+    }
+
     #[tokio::test]
     async fn names_of_rows_that_cannot_be_repositories_are_not_asked_for() {
         let stub = github();
@@ -1876,7 +2464,7 @@ mod tests {
                 StatusCode::BAD_GATEWAY
             );
         }
-        for api in LISTED.into_iter().chain([Api::Members]) {
+        for api in LISTED.into_iter().chain([Api::Members, Api::Highlights]) {
             assert_eq!(
                 ask(&cache, api, "unlisted").await.0,
                 StatusCode::BAD_GATEWAY,

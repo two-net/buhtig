@@ -65,9 +65,10 @@ describe('RepositoryDashboard', () => {
   /** Where the dashboard moved itself to, in place of the URL it was at. */
   const moves = () =>
     navigateByUrl.mock.calls.filter(([, extras]) => extras?.replaceUrl).map(([url]) => `${url}`);
-  /** Whether `request` is for a part of a repository, such as its stats. */
+  /** Whether `request` is for a part of a repository, such as its stats or its Highlights' hours. */
   const isPart = (request: HttpRequest<unknown>) =>
-    request.method === 'GET' && /^\/-\/api\/repositories\/[^/]+\/[^/]+\/[^/]+$/.test(request.url);
+    request.method === 'GET' &&
+    /^\/-\/api\/repositories\/[^/]+\/[^/]+\/[^/]+(\/[^/]+)?$/.test(request.url);
   /** Whether `request` records that a signed-in user viewed a dashboard (FR-PERS-01). */
   const isView = (request: HttpRequest<unknown>) =>
     request.method === 'POST' && request.url.endsWith('/view');
@@ -198,12 +199,14 @@ describe('RepositoryDashboard', () => {
     expect(tabs().map((tab) => [shown(tab), tab.getAttribute('href')])).toEqual([
       ['Overview', '/acme/widget'],
       ['Activity', '/acme/widget/activity'],
+      ['Highlights', '/acme/widget/pulse'],
       ['Issues', '/acme/widget/issues'],
       ['Pull requests', '/acme/widget/pulls'],
       ['Contributors', '/acme/widget/graphs/contributors'],
       ['Releases', '/acme/widget/releases'],
     ]);
     expect(tabs().map((tab) => tab.getAttribute('aria-current'))).toEqual([
+      null,
       null,
       null,
       null,
@@ -226,6 +229,7 @@ describe('RepositoryDashboard', () => {
     expect(tabs().map(shown)).toEqual([
       'Overview',
       'Activity',
+      'Highlights',
       'Issues 12',
       'Pull requests 3',
       'Contributors 345',
@@ -239,7 +243,7 @@ describe('RepositoryDashboard', () => {
       .expectOne('/-/api/repositories/acme/widget/contributors')
       .flush({ contributors: [], too_large: true, count: null });
     await answerParts();
-    expect(tabs().map(shown)[4]).toBe('Contributors');
+    expect(tabs().map(shown)[5]).toBe('Contributors');
   });
 
   it("shows each tab's widgets, and asks only for what they show besides the counts", async () => {
@@ -252,6 +256,13 @@ describe('RepositoryDashboard', () => {
         'languages',
       ],
       '/acme/widget/activity': ['app-repository-activity-tab', 'commit-activity', 'commits'],
+      // Highlights load only on their own tab (FR-HIGH-08).
+      '/acme/widget/pulse': [
+        'app-repository-highlights-tab',
+        'highlights',
+        'highlights/committers',
+        'highlights/hours',
+      ],
       '/acme/widget/issues': ['app-repository-issues-tab', 'issues'],
       '/acme/widget/pulls': ['app-repository-issues-tab', 'issues'],
       '/acme/widget/graphs/contributors': ['app-repository-contributors-tab'],
@@ -305,7 +316,7 @@ describe('RepositoryDashboard', () => {
     await vi.waitFor(() => expect(router.url).toBe('/angular/angular/issues'));
     expect(moves()).toEqual(['/angular/angular/issues']);
     await harness.fixture.whenStable();
-    expect(tabs()[2].getAttribute('href')).toBe('/angular/angular/issues');
+    expect(tabs()[3].getAttribute('href')).toBe('/angular/angular/issues');
     // The same repository, whose parts it has asked for already, and no rename to tell of.
     http.expectNone('/-/api/repositories/angular/angular');
     expect(asked().every((url) => url.startsWith('/-/api/repositories/angular/Angular/'))).toBe(
@@ -341,7 +352,7 @@ describe('RepositoryDashboard', () => {
     await harness.navigateByUrl('/acme/gadget');
     await harness.fixture.whenStable();
     expect(page().querySelector('app-repository-head')).toBeNull();
-    expect(tabs().map(shown)[2]).toBe('Issues');
+    expect(tabs().map(shown)[3]).toBe('Issues');
     http.expectOne('/-/api/repositories/acme/gadget').flush({ name: 'acme/gadget' });
     expect(asked()).toContain('/-/api/repositories/acme/gadget/stats');
   });
@@ -376,7 +387,7 @@ describe('RepositoryDashboard', () => {
     await harness.fixture.whenStable();
     expect(page().querySelector('app-failure')).toBeNull();
     expect(page().querySelector('app-repository-head')).not.toBeNull();
-    expect(tabs()).toHaveLength(6);
+    expect(tabs()).toHaveLength(7);
   });
 
   it("says when BuhTig can't reach its database, or visitors may fetch no more", async () => {

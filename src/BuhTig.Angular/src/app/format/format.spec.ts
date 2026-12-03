@@ -3,12 +3,15 @@ import {
   exactDay,
   exactNumber,
   exactTime,
+  hourLabel,
+  hourRange,
   list,
   monthLabel,
   percent,
   relativeTime,
   timeUntil,
   weekDate,
+  weekdayName,
 } from './format';
 
 /** `text` with plain spaces, as ICU versions differ on which spaces locales use. */
@@ -162,5 +165,20 @@ describe('format', () => {
       '0%',
     ]);
     expect(plain(percent(0.624, 'de-DE'))).toBe('62,4 %');
+  });
+
+  it("names the days of the week from Sunday, and the hours of the day, as GitHub's statistics number them", () => {
+    expect([0, 3, 6].map((day) => weekdayName(day, 'long', 'en-US'))).toEqual([
+      'Sunday',
+      'Wednesday',
+      'Saturday',
+    ]);
+    expect(weekdayName(1, 'short', 'en-US')).toBe('Mon');
+    expect(weekdayName(3, 'long', 'de-DE')).toBe('Mittwoch');
+    expect(plain(hourRange(14, 'en-GB'))).toBe('14:00–15:00');
+    expect(plain(hourRange(23, 'en-GB'))).toBe('23:00–0:00');
+    expect(plain(hourRange(0, 'en-US'))).toBe('12:00 AM–1:00 AM');
+    expect([0, 18].map((hour) => plain(hourLabel(hour, 'en-US')))).toEqual(['12 AM', '6 PM']);
+    expect(plain(hourLabel(18, 'en-GB'))).toBe('18');
   });
 });

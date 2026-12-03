@@ -224,6 +224,26 @@ enum Fetch<'a> {
     },
     /// How many items a list has, such as an organization's members.
     Count(&'a Path),
+    /// One resource, of which only what `shape` keeps is stored and served.
+    Shaped {
+        path: &'a Path,
+        shape: Shape,
+    },
+}
+
+/// What is kept of a resource whose answer is much larger than what is shown of it, such as
+/// the weekly commits of a repository's contributors over all its history, of which only
+/// the last 52 weeks are shown (FR-HIGH-03): so that it is quick to store and to read again
+/// (NFR-PERF-03, NFR-CAP-01).
+#[derive(Clone, Copy)]
+pub struct Shape {
+    /// What the keys of its entries say of it. It must change whenever `keep` does, so that
+    /// nothing kept by an older `keep` is taken for what this one keeps.
+    pub name: &'static str,
+    /// What is kept of GitHub's answer, which is JSON `null` when GitHub has no content. It
+    /// must depend on that answer alone, never on the time or on who asked, so that what
+    /// GitHub confirms unchanged is still what it keeps.
+    pub keep: fn(Value) -> Value,
 }
 
 impl Fetch<'_> {
@@ -231,13 +251,16 @@ impl Fetch<'_> {
     /// `/repos/owner/repo/releases/latest optional` for a resource that may not exist,
     /// `/orgs/org/repos?sort=pushed limit=1000` for a list, with ` fields=name,language`
     /// after it if only those members of each item are kept, or
-    /// `/orgs/org/public_members count` for how many items a list has. A path has no
-    /// spaces, since they are percent-encoded, so the kinds of key cannot meet.
+    /// `/orgs/org/public_members count` for how many items a list has, or
+    /// `/repos/owner/repo/stats/contributors shape=weeks-52` for what a [`Shape`] keeps of a
+    /// resource. A path has no spaces, since they are percent-encoded, so the kinds of key
+    /// cannot meet.
     fn key(&self) -> String {
         match self {
             Fetch::One(path) => path.to_string(),
             Fetch::Optional(path) => format!("{path} optional"),
             Fetch::Count(path) => format!("{path} count"),
+            Fetch::Shaped { path, shape } => format!("{path} shape={}", shape.name),
             Fetch::List {
                 path,
                 limit,
@@ -254,7 +277,7 @@ impl Fetch<'_> {
     /// Whether `data` is what this fetch stores.
     fn holds(&self, data: &Value) -> bool {
         match self {
-            Fetch::One(_) => true,
+            Fetch::One(_) | Fetch::Shaped { .. } => true,
             Fetch::Optional(_) => data.get("found").is_some_and(Value::is_boolean),
             Fetch::List { .. } => {
                 data.get("items").is_some_and(Value::is_array)
@@ -271,7 +294,9 @@ impl Fetch<'_> {
         etag: Option<&str>,
     ) -> Result<Reply<Value>, github::Error> {
         match self {
-            Fetch::One(path) => github.get(credential, path, etag).await,
+            Fetch::One(path) | Fetch::Shaped { path, .. } => {
+                github.get(credential, path, etag).await
+            }
             Fetch::Optional(path) => match github.get(credential, path, etag).await {
                 Err(github::Error::NotFound) => Ok(Reply::Fresh {
                     data: optional_value(None),
@@ -292,8 +317,13 @@ impl Fetch<'_> {
         }
     }
 
-    /// Leaves only the members of each item of a list that it keeps, if it names them.
+    /// Leaves only the members of each item of a list that it keeps, if it names them, or
+    /// what its [`Shape`] keeps.
     fn trim(&self, data: &mut Value) {
+        if let Fetch::Shaped { shape, .. } = self {
+            *data = (shape.keep)(data.take());
+            return;
+        }
         let Fetch::List { fields, .. } = self else {
             return;
         };
@@ -481,6 +511,25 @@ impl Cache {
         path: &Path,
     ) -> Result<Outcome<u64>, Error> {
         self.count(viewer, dashboard, path, &ChronoUtc::now).await
+    }
+
+    /// One resource, for a dashboard, as [`Cache::get`], of which only what `shape` keeps
+    /// is stored and served. Whether GitHub marks it private is still told from all that it
+    /// gave (FR-DATA-04).
+    pub async fn get_shaped(
+        &self,
+        viewer: &Viewer,
+        dashboard: &str,
+        path: &Path,
+        shape: Shape,
+    ) -> Result<Outcome<Value>, Error> {
+        self.lookup(
+            viewer,
+            dashboard,
+            Fetch::Shaped { path, shape },
+            &ChronoUtc::now,
+        )
+        .await
     }
 
     /// Makes the next requests for a dashboard's data ask GitHub, conditionally, however
@@ -1541,6 +1590,24 @@ mod tests {
             now: DateTimeUtc,
         ) -> Result<Outcome<u64>, Error> {
             self.count(viewer, dashboard, path, &move || now).await
+        }
+
+        /// [`Cache::get_shaped`] at `now`.
+        async fn get_shaped_at(
+            &self,
+            viewer: &Viewer,
+            dashboard: &str,
+            path: &Path,
+            shape: Shape,
+            now: DateTimeUtc,
+        ) -> Result<Outcome<Value>, Error> {
+            self.lookup(
+                viewer,
+                dashboard,
+                Fetch::Shaped { path, shape },
+                &move || now,
+            )
+            .await
         }
 
         /// [`Cache::fresh_shared`] at `now`.
@@ -2737,6 +2804,136 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].scope, format!("user:{}", setup.alice));
         assert_eq!(rows[0].data["items"], json!([{"name": "a"}, {"name": "b"}]));
+    }
+
+    /// Keeps the sum of an array of numbers, and nothing of any other answer.
+    const SUM: Shape = Shape {
+        name: "sum",
+        keep: |data| match data {
+            Value::Array(numbers) => {
+                json!({"sum": numbers.iter().filter_map(Value::as_u64).sum::<u64>()})
+            }
+            _ => Value::Null,
+        },
+    };
+
+    #[tokio::test]
+    async fn shaped_resources_are_kept_as_shaped_under_a_key_of_their_own() {
+        let setup = setup().await;
+        setup.answer(|_| answer(200, &[], "[1, 2, 3]"));
+        let numbers = path(&["repos", "owner", "repo", "stats", "numbers"]);
+        let visitor = visitor();
+
+        let shaped = data(
+            setup
+                .cache
+                .get_shaped_at(&visitor, DASHBOARD, &numbers, SUM, at(0))
+                .await,
+        );
+        assert_eq!(shaped.data, json!({"sum": 6}));
+        // From the cache, as it was kept.
+        let again = setup
+            .cache
+            .get_shaped_at(&visitor, DASHBOARD, &numbers, SUM, at(1))
+            .await;
+        assert_eq!(data(again).data, json!({"sum": 6}));
+        assert_eq!(setup.stub.requests().len(), 1);
+
+        // The whole answer is cached apart.
+        let whole = data(setup.get(&visitor, &numbers, at(1)).await);
+        assert_eq!(whole.data, json!([1, 2, 3]));
+        assert_eq!(setup.stub.requests().len(), 2);
+        let rows = setup.rows().await;
+        let kept: Vec<(&str, &Value)> = rows
+            .iter()
+            .map(|row| (row.resource_key.as_str(), &row.data))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (
+                    "/repos/owner/repo/stats/numbers shape=sum",
+                    &json!({"sum": 6})
+                ),
+                ("/repos/owner/repo/stats/numbers", &json!([1, 2, 3])),
+            ]
+        );
+
+        // What GitHub has yet to compute is neither shaped nor cached.
+        setup.answer(|_| answer(202, &[], "{}"));
+        let other = path(&["repos", "owner", "other", "stats", "numbers"]);
+        assert_eq!(
+            setup
+                .cache
+                .get_shaped_at(&visitor, DASHBOARD, &other, SUM, at(1))
+                .await
+                .unwrap(),
+            Outcome::Computing
+        );
+        assert_eq!(setup.rows().await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn shaped_resources_github_confirms_are_served_as_kept() {
+        let setup = setup().await;
+        setup.answer(|request| match header(request, IF_NONE_MATCH) {
+            Some(r#"W/"v1""#) => answer(304, &[], ""),
+            _ => answer(200, &[("etag", r#"W/"v1""#)], "[4, 5]"),
+        });
+        let numbers = path(&["repos", "owner", "repo", "stats", "numbers"]);
+        let visitor = visitor();
+        data(
+            setup
+                .cache
+                .get_shaped_at(&visitor, DASHBOARD, &numbers, SUM, at(0))
+                .await,
+        );
+        // After the TTL, GitHub confirms its answer, and what was kept of it is served.
+        let confirmed = data(
+            setup
+                .cache
+                .get_shaped_at(&visitor, DASHBOARD, &numbers, SUM, at(16))
+                .await,
+        );
+        assert_eq!(
+            (confirmed.data, confirmed.fetched_at),
+            (json!({"sum": 9}), at(16))
+        );
+        let requests = setup.stub.requests();
+        assert_eq!(
+            sent_header(&requests[1].1, IF_NONE_MATCH),
+            Some(r#"W/"v1""#)
+        );
+    }
+
+    #[tokio::test]
+    async fn shaped_resources_marked_private_stay_out_of_the_shared_cache() {
+        let setup = setup().await;
+        setup.answer(|_| answer(200, &[], r#"[1, {"private": true}]"#));
+        let numbers = path(&["repos", "owner", "repo", "stats", "numbers"]);
+        // What marks it is not among what is kept of it, yet it is told.
+        assert_eq!(
+            github_error(
+                setup
+                    .cache
+                    .get_shaped_at(&visitor(), DASHBOARD, &numbers, SUM, at(0))
+                    .await
+            ),
+            github::Error::NotFound
+        );
+        assert!(setup.rows().await.is_empty());
+
+        // Fetched with a PAT, it is cached, shaped, for that user.
+        let shaped = data(
+            setup
+                .cache
+                .get_shaped_at(&setup.alice(), DASHBOARD, &numbers, SUM, at(0))
+                .await,
+        );
+        assert_eq!(shaped.data, json!({"sum": 1}));
+        let rows = setup.rows().await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].scope, format!("user:{}", setup.alice));
     }
 
     #[tokio::test]

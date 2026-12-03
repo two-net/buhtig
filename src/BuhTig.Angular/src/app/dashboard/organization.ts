@@ -16,6 +16,7 @@ import { Glide } from '../motion/glide';
 import { DashboardStyles } from '../styles/styles';
 import { TipHost } from '../tip/tip';
 import { OrganizationHead } from '../organization/head';
+import { OrganizationHighlightsTab } from '../organization/highlights';
 import { OrganizationOverview } from '../organization/overview';
 import { OrganizationPeople } from '../organization/people';
 import { OrganizationRepositoriesTab } from '../organization/repositories';
@@ -31,9 +32,10 @@ import { ORGANIZATION_TABS, OrganizationTab, organizationTabPath } from './tabs'
 import { UserAccount } from './user-account';
 
 /**
- * An organization's dashboard, at `/{org}`, `/orgs/{org}/repositories` and `/orgs/{org}/people`
- * (FR-NAV-01): the header with the search box filled in with the organization (UI-03), and its
- * tabs, Overview, Repositories and People, each with how many it has. Then the organization's
+ * An organization's dashboard, at `/{org}`, `/orgs/{org}/insights`, `/orgs/{org}/repositories`
+ * and `/orgs/{org}/people` (FR-NAV-01): the header with the search box filled in with the
+ * organization (UI-03), and its tabs, Overview, Highlights, Repositories and People, each with
+ * how many it has. Then the organization's
  * head (FR-ORG-01), when its data was fetched (FR-DATA-06), and the tab's widgets. Each part of
  * the organization loads once, as the first tab that shows it asks for it.
  *
@@ -52,6 +54,7 @@ import { UserAccount } from './user-account';
     NotFoundOrPrivate,
     Notices,
     OrganizationHead,
+    OrganizationHighlightsTab,
     OrganizationOverview,
     OrganizationPeople,
     OrganizationRepositoriesTab,
@@ -111,6 +114,7 @@ export class OrganizationDashboard implements OrganizationData {
   readonly lastPush = this.part((org) => this.resources.lastPush(org));
   readonly createdPerYear = this.part((org) => this.resources.createdPerYear(org));
   readonly members = this.part((org) => this.resources.members(org));
+  readonly highlights = this.part((org) => this.resources.organizationHighlights(org));
 
   /** What the tabs count, and the colors of languages, loaded with the dashboard. */
   private readonly counted = {

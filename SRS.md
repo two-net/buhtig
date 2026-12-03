@@ -107,6 +107,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 
 - **Search:** one box that takes a repository or organization URL (§4.1, §4.2).
 - **Dashboards:** animated views of a repository (§4.3) or an organization (§4.4).
+- **Highlights:** a year in review of a repository or an organization, laid out to screenshot and share (§4.15).
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
@@ -205,7 +206,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 ```
 +-----------------------------------------------------------------------+
 | BuhTig  owner / repo                   [ github.com/owner/repo ]  (@) |
-| Overview  Activity  Issues 12  Pull requests 3  Contributors 40  ... |
+| Overview  Activity  Highlights  Issues 12  Pull requests 3  ...      |
 +-----------------------------------------------------------------------+
 | (av) repo [Public] Updated 4 min ago [Refresh] [Pin] [Share] [GitHub] |
 +-------------------------------------------------+---------------------+
@@ -223,7 +224,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | UI-02 | A visitor's home page shall center the BuhTig wordmark, the search box, and a primary "Show dashboard" button, with "Surprise me" (FR-SRCH-10) and repositories to try (FR-SRCH-11) below. A signed-in user's home page shall show the search box with their shortcuts beside it (FR-SRCH-08). The top-right corner shall hold "Sign in" or, when signed in, the user's avatar with a menu (Home, Settings, Sign out) that says whether BuhTig has a personal access token of theirs. | Must |
 | UI-03 | The dashboard header shall show the wordmark (linking home), breadcrumbs of the resource, the search box pre-filled with the current resource, and "Sign in" or the avatar menu. Below it, the dashboard's tabs shall show how many items each has, once known. | Must |
 | UI-04 | Page titles shall be "BuhTig" on the home page and "{owner}/{repo} · BuhTig" or "{org} · BuhTig" on dashboards. | Must |
-| UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. | Must |
+| UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. Highlights are one framed panel instead (FR-HIGH-01). | Must |
 | UI-06 | Large numbers shall be shown compactly (e.g., 12.3k) and dates relatively (e.g., "3 days ago"). Exact values shall appear on hover and focus. All numbers and dates shall be formatted for the browser's locale. | Must |
 | UI-07 | Light and dark themes shall follow the operating system's preference. Summary cards are offered in either theme, whatever that preference (FR-SHARE-01), and badges read on light and dark pages alike (FR-SHARE-07). | Should |
 | UI-08 | The visitor's home-page footer shall link to the About and Privacy pages and state that BuhTig is not affiliated with GitHub. | Should |
@@ -280,8 +281,8 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-NAV-01 | Each dashboard shall have a stable, shareable URL that mirrors its GitHub path: `/{owner}/{repo}` for a repository and `/{org}` for an organization. Each tab shall have the path of the matching page on GitHub: `/{owner}/{repo}/activity`, `/issues`, `/pulls`, `/graphs/contributors` and `/releases`, and `/orgs/{org}/repositories` and `/orgs/{org}/people`. | Must |
-| FR-NAV-02 | Deeper paths under a dashboard URL shall redirect to the tab that shows the same, e.g. `/{owner}/{repo}/pull/42` to `/{owner}/{repo}/pulls`, `/commits` and `/pulse` to `/activity`, and `/tags` to `/releases`, and any other to the overview. Other paths of the form `/orgs/{org}/…` shall redirect to `/{org}`. Replacing `github.com` with BuhTig's host in any GitHub link therefore opens the matching dashboard. | Should |
+| FR-NAV-01 | Each dashboard shall have a stable, shareable URL that mirrors its GitHub path: `/{owner}/{repo}` for a repository and `/{org}` for an organization. Each tab shall have the path of the matching page on GitHub: `/{owner}/{repo}/activity`, `/pulse`, `/issues`, `/pulls`, `/graphs/contributors` and `/releases`, and `/orgs/{org}/insights`, `/orgs/{org}/repositories` and `/orgs/{org}/people`. | Must |
+| FR-NAV-02 | Deeper paths under a dashboard URL shall redirect to the tab that shows the same, e.g. `/{owner}/{repo}/pull/42` to `/{owner}/{repo}/pulls`, `/commits` to `/activity`, `/pulse/monthly` to `/pulse`, and `/tags` to `/releases`, and any other to the overview. `/orgs/{org}/insights/activity` shall redirect to `/orgs/{org}/insights`, and other paths of the form `/orgs/{org}/…` to `/{org}`. Replacing `github.com` with BuhTig's host in any GitHub link therefore opens the matching dashboard. | Should |
 | FR-NAV-03 | BuhTig's own pages shall live under the reserved prefix `/-/` (e.g., `/-/settings`, `/-/about`, `/-/privacy`, `/-/health`). This prefix cannot collide with GitHub account names, which never start with a hyphen. | Must |
 | FR-NAV-04 | Canonical URLs shall use names exactly as GitHub returns them. Other letter cases shall redirect to the canonical form. | Should |
 | FR-NAV-05 | When GitHub reports that a repository was renamed or transferred, BuhTig shall follow the redirect and switch the browser to the new canonical URL. | Should |
@@ -492,6 +493,22 @@ A summary card is an image of a dashboard's headline figures that people can pos
 | FR-SHARE-09 | For a public repository, the Share dialog (FR-SHARE-06) shall show its badge of a figure that the user chooses, and the code that shows it on another site, as Markdown or HTML, with alt text and linked to the dashboard, to copy. | Could |
 | FR-SHARE-10 | `sharing.embeds` shall turn badges off, and in private mode there shall be none. A badge shall be the same for everyone: BuhTig shall read no session for it, set no cookie, and keep no record of who sees it but the request log (NFR-PRIV-01, NFR-PRIV-02). | Could |
 
+### 4.15 Highlights
+
+Highlights are bite-sized figures of a repository's or an organization's last 52 weeks, laid out so that a team can take a screenshot of them and share it. The last 52 weeks are those of GitHub's statistics (FR-REPO-03), each from a Sunday at midnight UTC, not a calendar year.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-HIGH-01 | Each dashboard shall have a Highlights tab, a repository's at `/{owner}/{repo}/pulse` and an organization's at `/orgs/{org}/insights`, the paths of GitHub's own summaries of a period. It shall be one framed panel, headed by the resource's name and the period's dates and footed by BuhTig's name and the dashboard's address, so that a screenshot of it says what it shows and where it is from. | Could |
+| FR-HIGH-02 | A repository's Highlights shall show, over the weeks of its commit-activity chart: its commits, how many weeks had commits, its busiest week, its commits on each day of the week, as GitHub counts them, with the busiest day, and its longest run of weeks in a row with commits. Of weeks or runs with as many commits, they shall show the latest, and of days the first from Sunday. | Could |
+| FR-HIGH-03 | A repository's Highlights shall name the 5 GitHub accounts with the most commits in the period, from GitHub's statistics of its contributors, and say how many authors made how many commits. They shall say that GitHub counts no merges there, and, when GitHub lists 100 authors, that it lists only the 100 with the most commits of all time. When GitHub will not count a repository's commits by author, they shall say so. BuhTig shall keep only the period's weeks of those statistics (NFR-CAP-01). | Could |
+| FR-HIGH-04 | A repository's Highlights shall count the releases published in the period, drafts left out, with how many were prereleases and the latest that was not, from one page of 100 releases, which the releases widget reads too (FR-REPO-08). When the oldest of the 100 is in the period, they shall say that there may be more. | Could |
+| FR-HIGH-05 | A repository's Highlights shall show when its commits were made, by day of the week and hour of the day, from GitHub's punch card, with the peak hour. They shall say that this covers all the repository's history, in each committer's local time, as GitHub counts it. The chart shall show each hour's commits by the size of a dot, not by color (NFR-UX-05). When GitHub will not count them, they shall say so. | Could |
+| FR-HIGH-06 | An organization's Highlights shall compare at most 25 of the repositories that its dashboard reads (FR-ORG-08): of those pushed to in the period that are neither archived nor forks, which mirror others' commits, those with the most stars, and of those with as many the latest pushed to. They shall say how many were compared, of how many. | Could |
+| FR-HIGH-07 | An organization's Highlights shall show the commits of the repositories compared, by week and in all, with the busiest week and how many had commits; the 5 with the most commits; the 5 whose commits grew the most from the period's first 26 weeks to its last 26, with both figures; and how many of all its repositories were created in the period, with the 3 most starred of those. | Could |
+| FR-HIGH-08 | Each part of Highlights shall be a widget of its own (FR-REPO-09), loaded only once the tab is opened. A repository's shall ask GitHub for two more statistics per `cache.ttl`, of its contributors and its punch card, which GitHub may still be computing (FR-REPO-10). An organization's shall read each compared repository's commit activity as the repository's dashboard and the organization's sparklines do, from the same cache (FR-ORG-03): at most 25 requests per `cache.ttl`, which count as one load of the organization's dashboard (FR-DATA-10). While GitHub is still computing any of them, the widget shall wait for all. What a PAT fetched shall stay in its user's private cache (FR-DATA-04). | Could |
+| FR-HIGH-09 | Highlights shall follow the light or dark theme (UI-07), give each chart a text alternative (NFR-UX-04), and move as the rest of the dashboard does (§4.10). They are laid out to be screenshot, not exported as images (§8). | Could |
+
 ---
 
 ## 5. Data requirements
@@ -617,6 +634,8 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-11 | Alice removes her PAT. | Her private cache is deleted at once. Her private dashboards now show "Not found or private" with an add-token prompt. |
 | AC-12 | Public mode. A visitor has opened `/owner/repo`. A chat tool then reads the link to `/owner/repo` and the image that it names. | The page names `/-/card/owner/repo?format=png` as its image, a PNG of the repository's figures. GitHub receives no request for either. |
 | AC-13 | Public mode. A visitor opened `/owner/repo` more than `cache.ttl` ago, and its README shows `/-/badge/owner/repo/stars.svg`. Within `cache.ttl`, GitHub's image proxy fetches the badge 1,000 times, and someone asks for `/-/badge/owner/unopened/stars.svg`. | Every fetch of the badge gets an SVG of the repository's stars, and GitHub receives one request for them. The other badge is not found, and GitHub receives no request for it. |
+| AC-14 | Public mode. A visitor opens `/owner/repo`, and then its Highlights at `/owner/repo/pulse`. | Highlights show the last 52 weeks' commits, top committers, releases and peak hours. For them, GitHub receives two requests more than for the overview: the statistics of the contributors and the punch card. |
+| AC-15 | Public mode. A visitor opens `/orgs/org/insights` of an organization with 100 repositories pushed to in the last 52 weeks, none of them archived or a fork. | Highlights compare the 25 most starred and say so. GitHub receives at most 25 requests for their commit activity, from which the repository table's sparklines are then served, and the visitor's limit counts one load. |
 
 ---
 

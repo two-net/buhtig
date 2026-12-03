@@ -1,8 +1,9 @@
 //! Dashboards' URLs (SRS §4.2). A dashboard's path is its resource's on GitHub:
 //! `/{owner}/{repo}` for a repository and `/{org}` for an organization (FR-NAV-01). Each of
 //! its tabs is a page of its own, at the path of GitHub's page about the same: a
-//! repository's `/{owner}/{repo}/activity`, `/issues`, `/pulls`, `/graphs/contributors` and
-//! `/releases`, and an organization's `/orgs/{org}/repositories` and `/orgs/{org}/people`.
+//! repository's `/{owner}/{repo}/activity`, `/pulse`, `/issues`, `/pulls`,
+//! `/graphs/contributors` and `/releases`, and an organization's `/orgs/{org}/insights`,
+//! `/orgs/{org}/repositories` and `/orgs/{org}/people`.
 //! The dashboard's own path is its overview. The paths of GitHub's other pages about them
 //! lead to the tab that shows the most of what they show, or else to the overview, so that
 //! replacing `github.com` with BuhTig's host in a GitHub link opens the matching page
@@ -38,6 +39,9 @@ pub enum Tab {
     Overview,
     /// A repository's commits and when they came.
     Activity,
+    /// A repository's highlights of the last 52 weeks (FR-HIGH-01), at GitHub's Pulse, its
+    /// summary of a period.
+    Highlights,
     /// A repository's issues.
     Issues,
     /// A repository's pull requests.
@@ -46,6 +50,9 @@ pub enum Tab {
     Contributors,
     /// A repository's releases.
     Releases,
+    /// An organization's highlights of the last 52 weeks (FR-HIGH-01), at GitHub's Insights,
+    /// its summary of a period.
+    OrganizationHighlights,
     /// An organization's repositories.
     Repositories,
     /// An organization's members.
@@ -59,9 +66,11 @@ impl Tab {
     pub fn path(self, dashboard: &str) -> String {
         let beneath = match self {
             Tab::Overview => return dashboard.to_owned(),
+            Tab::OrganizationHighlights => return format!("/orgs{dashboard}/insights"),
             Tab::Repositories => return format!("/orgs{dashboard}/repositories"),
             Tab::People => return format!("/orgs{dashboard}/people"),
             Tab::Activity => "activity",
+            Tab::Highlights => "pulse",
             Tab::Issues => "issues",
             Tab::Pulls => "pulls",
             Tab::Contributors => "graphs/contributors",
@@ -109,11 +118,17 @@ fn page(path: &str) -> Option<(Dashboard<'_>, Tab)> {
         if !is_account_name(org) {
             return None;
         }
-        // Only these two pages are tabs. Any other, such as `teams`, or anything beneath
+        // Only these pages are tabs, and the activity that GitHub's Insights open with. Any
+        // other, such as `teams` or the insights into dependencies, or anything beneath
         // them, leads to the organization's overview.
+        let is = |segment: &str, name: &str| segment.eq_ignore_ascii_case(name);
         let tab = match rest.as_slice() {
-            [tab] if tab.eq_ignore_ascii_case("repositories") => Tab::Repositories,
-            [tab] if tab.eq_ignore_ascii_case("people") => Tab::People,
+            [tab] if is(tab, "insights") => Tab::OrganizationHighlights,
+            [tab, page] if is(tab, "insights") && is(page, "activity") => {
+                Tab::OrganizationHighlights
+            }
+            [tab] if is(tab, "repositories") => Tab::Repositories,
+            [tab] if is(tab, "people") => Tab::People,
             _ => Tab::Overview,
         };
         return Some((Dashboard::Organization { org }, tab));
@@ -147,8 +162,10 @@ fn tab(segments: &[&str]) -> Tab {
             _ => Tab::Activity,
         };
     }
-    if is("activity") || is("commits") || is("commit") || is("pulse") {
+    if is("activity") || is("commits") || is("commit") {
         Tab::Activity
+    } else if is("pulse") {
+        Tab::Highlights
     } else if is("issues") {
         Tab::Issues
     } else if is("pulls") || is("pull") {
@@ -196,8 +213,6 @@ mod tests {
                     "/owner/repo/commits/main",
                     "/owner/repo/commits/main/src/lib.rs",
                     "/owner/repo/commit/a1b2c3d",
-                    "/owner/repo/pulse",
-                    "/owner/repo/pulse/monthly",
                     "/owner/repo/graphs",
                     "/owner/repo/graphs/commit-activity",
                     "/owner/repo/graphs/code-frequency",
@@ -205,6 +220,15 @@ mod tests {
                     "/owner/repo/Activity",
                     "/owner/repo.git/commits",
                 ][..],
+            ),
+            (
+                "/owner/repo/pulse",
+                &[
+                    "/owner/repo/pulse/",
+                    "/owner/repo/pulse/monthly",
+                    "/owner/repo/Pulse",
+                    "/owner/repo.git/pulse",
+                ],
             ),
             (
                 "/owner/repo/issues",
@@ -263,6 +287,8 @@ mod tests {
             "/orgs/acme/projects/1",
             "/orgs/acme/repositories/extra",
             "/orgs/acme/people/alice",
+            "/orgs/acme/insights/dependencies",
+            "/orgs/acme/insights/activity/x",
             "/acme/",
             "//acme",
         ] {
@@ -277,6 +303,11 @@ mod tests {
             ("/orgs/acme/People/", "/orgs/acme/people"),
             ("/Orgs/acme/repositories", "/orgs/acme/repositories"),
             ("/orgs//acme/repositories/", "/orgs/acme/repositories"),
+            ("/orgs/acme/Insights", "/orgs/acme/insights"),
+            ("/orgs/acme/insights/", "/orgs/acme/insights"),
+            // Where GitHub's Insights open.
+            ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
+            ("/orgs/acme/Insights/Activity/", "/orgs/acme/insights"),
         ] {
             assert_eq!(redirect(path).as_deref(), Some(tab), "{path}");
         }
@@ -307,11 +338,13 @@ mod tests {
             "/acme",
             "/owner/repo",
             "/owner/repo/activity",
+            "/owner/repo/pulse",
             "/owner/repo/issues",
             "/owner/repo/pulls",
             "/owner/repo/graphs/contributors",
             "/owner/repo/releases",
             "/Owner/Repo/issues",
+            "/orgs/acme/insights",
             "/orgs/acme/repositories",
             "/orgs/acme/people",
             "/orgs/Acme/people",
@@ -379,6 +412,7 @@ mod tests {
         };
         for (path, tab) in [
             ("/Acme/Widget/activity", Tab::Activity),
+            ("/Acme/Widget/pulse", Tab::Highlights),
             ("/Acme/Widget/issues", Tab::Issues),
             ("/Acme/Widget/pulls", Tab::Pulls),
             ("/Acme/Widget/graphs/contributors", Tab::Contributors),
@@ -388,6 +422,7 @@ mod tests {
             assert_eq!(tab.path("/Acme/Widget"), path);
         }
         for (path, tab) in [
+            ("/orgs/Acme/insights", Tab::OrganizationHighlights),
             ("/orgs/Acme/repositories", Tab::Repositories),
             ("/orgs/Acme/people", Tab::People),
         ] {

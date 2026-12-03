@@ -31,6 +31,7 @@ use url::{Url, form_urlencoded};
 use crate::config::{Config, DatabaseConfig, Secret};
 use crate::crypto::Sealer;
 use crate::github::stub::{Stub, answer, client};
+use crate::repositories::{period_from, week_of};
 use crate::session::{self, Profile, Sessions};
 use crate::test_cluster::cluster;
 use crate::{db, web};
@@ -76,6 +77,27 @@ const REPOSITORY_WIDGETS: [(&str, &str); 7] = [
     ("commits", "repository commits"),
     ("releases", "repository releases"),
 ];
+/// What a repository dashboard's Highlights tab asks for, besides its summary and what its
+/// tabs count.
+const REPOSITORY_HIGHLIGHTS: [(&str, &str); 6] = [
+    ("stats", "repository stats"),
+    ("contributors", "repository contributors"),
+    ("releases", "repository releases"),
+    ("highlights", "repository highlights"),
+    ("highlights/committers", "repository highlights committers"),
+    ("highlights/hours", "repository highlights hours"),
+];
+/// What an organization dashboard's Highlights tab asks for, besides its summary and what
+/// its tabs count.
+const ORGANIZATION_HIGHLIGHTS: [(&str, &str); 4] = [
+    ("stats", "organization stats"),
+    ("languages", "organization languages"),
+    ("members", "organization members"),
+    ("highlights", "organization highlights"),
+];
+/// How many authors GitHub's statistics give of each repository, and over how many weeks.
+const AUTHORS: usize = 100;
+const HISTORY_WEEKS: usize = 260;
 /// What an organization dashboard asks for, besides its summary.
 const ORGANIZATION_WIDGETS: [(&str, &str); 7] = [
     ("stats", "organization stats"),
@@ -271,9 +293,11 @@ async fn warm(origin: &str, cookie: &str) -> Vec<String> {
     let mut calls = Vec::new();
     for repository in 0..REPOSITORIES {
         calls.extend(View::Repository(repository).calls(false));
+        calls.extend(View::RepositoryHighlights(repository).calls(false));
     }
     for (org, _) in ORGANIZATIONS {
         calls.extend(View::Organization(org).calls(false));
+        calls.extend(View::OrganizationHighlights(org).calls(false));
     }
     let failed: Vec<(u16, String, String)> = browser
         .all(calls)
@@ -330,18 +354,39 @@ async fn run(origin: &str, cookies: &[String], assets: &[String]) -> Vec<Sample>
 enum View {
     Home,
     Repository(usize),
+    RepositoryHighlights(usize),
     Organization(&'static str),
+    OrganizationHighlights(&'static str),
 }
 
 impl View {
     /// The home page a fifth of the time, a repository's dashboard half of it, and an
-    /// organization's for the rest, the larger one twice as often.
+    /// organization's for the rest, the larger one twice as often. A fifth of the
+    /// dashboards are opened at their Highlights.
     fn pick(rng: &mut Rng) -> View {
+        let highlights = rng.below(5) == 0;
         match rng.below(10) {
             0..2 => View::Home,
-            2..7 => View::Repository(rng.below(REPOSITORIES as u64) as usize),
-            _ if rng.below(3) < 2 => View::Organization(ORGANIZATIONS[0].0),
-            _ => View::Organization(ORGANIZATIONS[1].0),
+            2..7 => {
+                let repository = rng.below(REPOSITORIES as u64) as usize;
+                if highlights {
+                    View::RepositoryHighlights(repository)
+                } else {
+                    View::Repository(repository)
+                }
+            }
+            _ => {
+                let org = if rng.below(3) < 2 {
+                    ORGANIZATIONS[0].0
+                } else {
+                    ORGANIZATIONS[1].0
+                };
+                if highlights {
+                    View::OrganizationHighlights(org)
+                } else {
+                    View::Organization(org)
+                }
+            }
         }
     }
 
@@ -349,7 +394,9 @@ impl View {
         match self {
             View::Home => "/".to_owned(),
             View::Repository(repository) => format!("/{OWNER}/repo-{repository}"),
+            View::RepositoryHighlights(repository) => format!("/{OWNER}/repo-{repository}/pulse"),
             View::Organization(org) => format!("/{org}"),
+            View::OrganizationHighlights(org) => format!("/orgs/{org}/insights"),
         }
     }
 
@@ -369,6 +416,22 @@ impl View {
                 let base = format!("/-/api/repositories/{OWNER}/repo-{repository}");
                 calls.push(Call::get("repository", base.clone()));
                 for (widget, label) in REPOSITORY_WIDGETS {
+                    calls.push(Call::get(label, format!("{base}/{widget}")));
+                }
+                base
+            }
+            View::RepositoryHighlights(repository) => {
+                let base = format!("/-/api/repositories/{OWNER}/repo-{repository}");
+                calls.push(Call::get("repository", base.clone()));
+                for (widget, label) in REPOSITORY_HIGHLIGHTS {
+                    calls.push(Call::get(label, format!("{base}/{widget}")));
+                }
+                base
+            }
+            View::OrganizationHighlights(org) => {
+                let base = format!("/-/api/organizations/{org}");
+                calls.push(Call::get("organization", base.clone()));
+                for (widget, label) in ORGANIZATION_HIGHLIGHTS {
                     calls.push(Call::get(label, format!("{base}/{widget}")));
                 }
                 base
@@ -712,24 +775,27 @@ fn github(path: &str, query: &HashMap<String, String>) -> (u16, Option<String>, 
     match segments.as_slice() {
         ["repos", owner, name] => ok(repository(owner, name, number(name))),
         ["repos", _, name, "stats", "commit_activity"] => ok(activity(number(name))),
+        ["repos", _, name, "stats", "contributors"] => ok(contributions(number(name))),
+        ["repos", _, name, "stats", "punch_card"] => ok(punch_card(number(name))),
         ["repos", _, _, "languages"] => ok(json!({
             "Rust": 512_345, "TypeScript": 230_100, "HTML": 40_200, "CSS": 21_000,
             "Shell": 9_800, "Dockerfile": 1_200, "Makefile": 900, "JavaScript": 600,
             "Python": 300, "Nix": 120
         })),
-        ["repos", _, _, "contributors"] => {
-            let contributors = (0..10).map(|n| {
+        ["repos", _, _, "contributors"] => paged(
+            path,
+            query,
+            |n| {
                 let mut contributor = account(&format!("contributor-{n}"), 5_000 + n);
                 contributor["contributions"] = json!(1_000 / (n + 1));
                 contributor
-            });
-            paged(path, query, contributors.collect(), CONTRIBUTORS)
-        }
+            },
+            CONTRIBUTORS,
+        ),
         ["repos", owner, name, "issues"] => ok((0..20).map(|n| issue(owner, name, n)).collect()),
         ["repos", owner, name, "commits"] => ok((0..10).map(|n| commit(owner, name, n)).collect()),
         ["repos", owner, name, "releases"] => {
-            let releases = (0..5).map(|n| release(owner, name, n));
-            paged(path, query, releases.collect(), RELEASES)
+            paged(path, query, |n| release(owner, name, n), RELEASES)
         }
         ["repos", owner, name, "releases", "latest"] => ok(release(owner, name, 0)),
         ["search", "issues"] => ok(json!({
@@ -786,29 +852,34 @@ fn github(path: &str, query: &HashMap<String, String>) -> (u16, Option<String>, 
     }
 }
 
-/// A page of a list of `total` items at `path`, of which `items` are the first: the first
-/// item alone with a link to the last page, when one item a page is asked for, as to count
-/// them, or else `items` with a link to the next page.
+/// The first page of a list of `total` items at `path`, each the `item` of its number: the
+/// first item alone with a link to the last page, when one item a page is asked for, as to
+/// count them, or else as many as a page holds, with a link to the next page if there are
+/// more.
 fn paged(
     path: &str,
     query: &HashMap<String, String>,
-    items: Vec<Value>,
+    item: impl Fn(usize) -> Value,
     total: usize,
 ) -> (u16, Option<String>, String) {
     let at = |per_page: usize, page: usize| {
         format!("https://api.github.com{path}?per_page={per_page}&page={page}")
     };
-    if query.get("per_page").map(String::as_str) == Some("1") {
+    let per_page: usize = query
+        .get("per_page")
+        .and_then(|per_page| per_page.parse().ok())
+        .unwrap_or(30);
+    if per_page == 1 {
         let link = format!(
             "<{}>; rel=\"next\", <{}>; rel=\"last\"",
             at(1, 2),
             at(1, total)
         );
-        let first: Vec<Value> = items.into_iter().take(1).collect();
-        return (200, Some(link), Value::from(first).to_string());
+        return (200, Some(link), Value::from(vec![item(0)]).to_string());
     }
-    let link = format!("<{}>; rel=\"next\"", at(items.len(), 2));
-    (200, Some(link), Value::from(items).to_string())
+    let items: Vec<Value> = (0..total.min(per_page)).map(item).collect();
+    let link = (total > per_page).then(|| format!("<{}>; rel=\"next\"", at(per_page, 2)));
+    (200, link, Value::from(items).to_string())
 }
 
 /// The number at the end of a name such as `repo-7`.
@@ -920,13 +991,40 @@ fn repository(owner: &str, name: &str, n: usize) -> Value {
 
 /// 52 weeks of commit activity.
 fn activity(n: usize) -> Value {
-    let start = ChronoUtc::now().timestamp() - 52 * 7 * 24 * 60 * 60;
+    let start = period_from(week_of(ChronoUtc::now())).timestamp();
     (0..52)
         .map(|week| {
             let days: Vec<usize> = (0..7).map(|day| (week * 7 + day + n) % 13).collect();
             json!({"week": start + week as i64 * 7 * 24 * 60 * 60,
                    "total": days.iter().sum::<usize>(), "days": days})
         })
+        .collect()
+}
+
+/// GitHub's statistics of the contributors of the `n`th repository: each of [`AUTHORS`]
+/// authors' commits in each of [`HISTORY_WEEKS`] weeks, as large as GitHub's.
+fn contributions(n: usize) -> Value {
+    let last = week_of(ChronoUtc::now()).timestamp();
+    (0..AUTHORS)
+        .map(|author| {
+            let weeks: Vec<Value> = (0..HISTORY_WEEKS)
+                .rev()
+                .map(|before| {
+                    let commits = (before + author + n) % 5;
+                    json!({"w": last - before as i64 * 7 * 24 * 60 * 60,
+                           "a": commits * 40, "d": commits * 9, "c": commits})
+                })
+                .collect();
+            json!({"author": account(&format!("contributor-{author}"), 5_000 + author),
+                   "total": HISTORY_WEEKS * 2, "weeks": weeks})
+        })
+        .collect()
+}
+
+/// GitHub's punch card of the `n`th repository: its commits in each hour of the week.
+fn punch_card(n: usize) -> Value {
+    (0..7)
+        .flat_map(|day| (0..24).map(move |hour| json!([day, hour, (day * 24 + hour + n) % 17])))
         .collect()
 }
 

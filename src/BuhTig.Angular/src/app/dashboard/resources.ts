@@ -321,6 +321,117 @@ export interface Releases {
   count: number;
 }
 
+/**
+ * A repository's last 52 weeks, as its Highlights sum them up (FR-HIGH-02, FR-HIGH-04): the
+ * weeks of its commit-activity chart (FR-REPO-03), and the releases published in them.
+ */
+export interface Highlights {
+  /** The Sunday the first week starts on, at midnight UTC, unless the server does not say. */
+  from: Date | undefined;
+  /** The Sunday the last week starts on, at midnight UTC, unless the server does not say. */
+  to: Date | undefined;
+  commits: number;
+  /** How many of the 52 weeks had any commits. */
+  activeWeeks: number;
+  /** The week with the most commits, the latest of those with as many, unless none had any. */
+  busiestWeek: Week | undefined;
+  /** The commits on each day of the week, Sunday first, unless GitHub did not count them so. */
+  weekdays: number[] | undefined;
+  /** The day of the week with the most commits, 0 for Sunday, unless none had any. */
+  busiestWeekday: { day: number; commits: number } | undefined;
+  /** The most weeks in a row with commits, the latest of as many, unless none had any. */
+  longestRun: { weeks: number; from: Date; to: Date } | undefined;
+  releases: {
+    /** The releases published in the period, drafts left out. */
+    count: number;
+    /** How many of them were prereleases. */
+    prereleases: number;
+    /** Whether there may be more than `count`, as when GitHub listed only the latest 100. */
+    more: boolean;
+    /** The newest of them that is not a prerelease, if any. */
+    latest: Release | undefined;
+  };
+}
+
+/** The GitHub accounts with the most commits in a repository's last 52 weeks (FR-HIGH-03). */
+export interface Committers {
+  /** Up to 5, those with the most commits first. */
+  committers: Contributor[];
+  /** How many authors had commits in the period, unless GitHub does not say. */
+  authors: number | undefined;
+  /**
+   * How many commits they had, which may be fewer than the commit-activity chart's: GitHub
+   * counts neither merges nor empty commits here.
+   */
+  commits: number | undefined;
+  /**
+   * Whether GitHub listed as many authors as it lists, those with the most commits of all time,
+   * so that others may have had commits in the period too.
+   */
+  capped: boolean;
+  /** Whether GitHub does not count the commits of the repository by author, as for its largest. */
+  tooLarge: boolean;
+}
+
+/**
+ * When a repository's commits were made, by day of the week and hour of the day, over all its
+ * history, in the time zone of each commit (FR-HIGH-05).
+ */
+export interface Hours {
+  /** 7 days, Sunday first, of 24 hours each, from midnight: the commits made in each. */
+  hours: number[][];
+  commits: number;
+  /** The hour of the week with the most commits, the first of as many, unless none had any. */
+  peak: { day: number; hour: number; commits: number } | undefined;
+  busiestDay: { day: number; commits: number } | undefined;
+  busiestHour: { hour: number; commits: number } | undefined;
+  /** Whether GitHub does not count the commits of the repository by hour, as for its largest. */
+  tooLarge: boolean;
+}
+
+/** One of an organization's repositories, as its Highlights name it (FR-HIGH-07). */
+export interface HighlightedRepository {
+  /** Its name, without the organization's, as GitHub spells it. */
+  name: string;
+  /** The path of its dashboard. */
+  path: string;
+  /** Only a token user sees private and internal ones (FR-ORG-09). */
+  visibility: 'public' | 'private' | 'internal';
+}
+
+/**
+ * An organization's last 52 weeks, as its Highlights sum them up (FR-HIGH-06, FR-HIGH-07): the
+ * commits of the most-starred of its repositories, and the repositories created in them.
+ */
+export interface OrganizationHighlights {
+  /** The Sunday the first week starts on, at midnight UTC, unless the server does not say. */
+  from: Date | undefined;
+  /** The Sunday the last week starts on, at midnight UTC, unless the server does not say. */
+  to: Date | undefined;
+  /** How many repositories' commits were compared, the most-starred of `of`. */
+  compared: number;
+  /** How many repositories could have been: neither archived nor forks, and pushed to lately. */
+  of: number;
+  /** Whether the organization has more repositories than BuhTig reads (FR-ORG-08). */
+  truncated: boolean;
+  /** The commits of the repositories compared. */
+  commits: number;
+  /** How many of them had any. */
+  activeRepositories: number;
+  /** Their commits in each week, oldest first. */
+  weeks: Week[];
+  busiestWeek: Week | undefined;
+  /** Up to 5, those with the most commits first. */
+  mostActive: (HighlightedRepository & { commits: number })[];
+  /**
+   * Up to 5 whose commits grew from the first 26 weeks, `before`, to the last 26, `after`, those
+   * that grew the most first.
+   */
+  fastestGrowing: (HighlightedRepository & { before: number; after: number })[];
+  /** The repositories created in the period, and the 3 with the most stars of them. */
+  newRepositories: { count: number; top: (HighlightedRepository & { stars: number })[] };
+}
+
 /** The server's answer about a repository or an organization. */
 interface Answer {
   name: string;
@@ -493,6 +604,71 @@ interface ReleasesAnswer {
     target?: string | null;
   }[];
   count?: number;
+}
+
+/** A week of commits, as the server's answers tell one. */
+interface WeekAnswer {
+  week: string;
+  commits: number;
+}
+
+/** The server's answer about a repository, for its Highlights. */
+interface HighlightsAnswer {
+  from: string;
+  to: string;
+  commits: number;
+  active_weeks: number;
+  busiest_week: WeekAnswer | null;
+  weekdays: number[] | null;
+  busiest_weekday: { day: number; commits: number } | null;
+  longest_run: { weeks: number; from: string; to: string } | null;
+  releases: {
+    count: number;
+    prereleases: number;
+    more: boolean;
+    latest: { tag: string; published_at: string | null; url: string | null } | null;
+  };
+}
+
+/** The server's answer about a repository, for the top committers of its Highlights. */
+interface CommittersAnswer {
+  committers: ContributorsAnswer['contributors'];
+  authors: number | null;
+  commits: number | null;
+  capped: boolean;
+  too_large: boolean;
+}
+
+/** The server's answer about a repository, for the peak hours of its Highlights. */
+interface HoursAnswer {
+  hours: number[][];
+  commits: number;
+  peak: { day: number; hour: number; commits: number } | null;
+  busiest_day: { day: number; commits: number } | null;
+  busiest_hour: { hour: number; commits: number } | null;
+  too_large: boolean;
+}
+
+/** One of an organization's repositories, as the server's answer for its Highlights names it. */
+interface HighlightedAnswer {
+  name: string;
+  visibility: string;
+}
+
+/** The server's answer about an organization, for its Highlights. */
+interface OrganizationHighlightsAnswer {
+  from: string;
+  to: string;
+  compared: number;
+  of: number;
+  truncated: boolean;
+  commits: number;
+  active_repositories: number;
+  weeks: WeekAnswer[];
+  busiest_week: WeekAnswer | null;
+  most_active: (HighlightedAnswer & { commits: number })[];
+  fastest_growing: (HighlightedAnswer & { before: number; after: number })[];
+  new_repositories: { count: number; top: (HighlightedAnswer & { stars: number })[] };
 }
 
 /** What BuhTig knows of repositories and organizations as a whole. */
@@ -812,6 +988,136 @@ export class Resources {
   }
 
   /**
+   * The Highlights of the repository `owner/repo`'s last 52 weeks (FR-HIGH-02, FR-HIGH-04), which
+   * fail as `commitActivity` does.
+   */
+  highlights(owner: string, repo: string): Observable<Highlights> {
+    return this.part<HighlightsAnswer>(owner, repo, 'highlights').pipe(
+      map((answer): Highlights => {
+        const run = answer.longest_run;
+        const runFrom = date(run?.from);
+        const runTo = date(run?.to);
+        const latest = answer.releases.latest;
+        return {
+          from: date(answer.from),
+          to: date(answer.to),
+          commits: answer.commits,
+          activeWeeks: answer.active_weeks,
+          busiestWeek: week(answer.busiest_week),
+          weekdays:
+            Array.isArray(answer.weekdays) &&
+            answer.weekdays.length === 7 &&
+            answer.weekdays.every((commits) => typeof commits === 'number')
+              ? answer.weekdays
+              : undefined,
+          busiestWeekday: day(answer.busiest_weekday),
+          longestRun:
+            run && runFrom && runTo ? { weeks: run.weeks, from: runFrom, to: runTo } : undefined,
+          releases: {
+            count: answer.releases.count,
+            prereleases: answer.releases.prereleases,
+            more: answer.releases.more === true,
+            latest: latest
+              ? {
+                  tag: latest.tag,
+                  publishedAt: date(latest.published_at),
+                  url: link(latest.url, ['https:']),
+                }
+              : undefined,
+          },
+        };
+      }),
+    );
+  }
+
+  /**
+   * The top committers of the repository `owner/repo`'s last 52 weeks (FR-HIGH-03), which fail as
+   * `commitActivity` does.
+   */
+  committers(owner: string, repo: string): Observable<Committers> {
+    return this.part<CommittersAnswer>(owner, repo, 'highlights/committers').pipe(
+      map((answer) => ({
+        committers: answer.committers.map((committer) => ({
+          login: committer.login,
+          avatarUrl: link(committer.avatar_url, ['https:']),
+          url: link(committer.url, ['https:']),
+          commits: committer.commits,
+        })),
+        authors: typeof answer.authors === 'number' ? answer.authors : undefined,
+        commits: typeof answer.commits === 'number' ? answer.commits : undefined,
+        capped: answer.capped === true,
+        tooLarge: answer.too_large === true,
+      })),
+    );
+  }
+
+  /**
+   * When the commits of the repository `owner/repo` were made, over all its history
+   * (FR-HIGH-05), which fails as `commitActivity` does.
+   */
+  hours(owner: string, repo: string): Observable<Hours> {
+    return this.part<HoursAnswer>(owner, repo, 'highlights/hours').pipe(
+      map((answer): Hours => {
+        // 7 days of 24 hours, whatever the answer has.
+        const hours = Array.from({ length: 7 }, (_, day) =>
+          Array.from({ length: 24 }, (_, hour) => {
+            const commits = answer.hours?.[day]?.[hour];
+            return typeof commits === 'number' && commits > 0 ? commits : 0;
+          }),
+        );
+        const peak = answer.peak;
+        const hour = answer.busiest_hour;
+        return {
+          hours,
+          commits: answer.commits,
+          peak:
+            peak && isDay(peak.day) && isHour(peak.hour)
+              ? { day: peak.day, hour: peak.hour, commits: peak.commits }
+              : undefined,
+          busiestDay: day(answer.busiest_day),
+          busiestHour:
+            hour && isHour(hour.hour) ? { hour: hour.hour, commits: hour.commits } : undefined,
+          tooLarge: answer.too_large === true,
+        };
+      }),
+    );
+  }
+
+  /**
+   * The Highlights of the organization `org`'s last 52 weeks (FR-HIGH-06, FR-HIGH-07), which
+   * fail with `Computing` while GitHub computes the commit activity of any repository compared
+   * (FR-REPO-10), and otherwise as `organizationStats` does. Any repository that the server
+   * gives a name no repository can have is left out.
+   */
+  organizationHighlights(org: string): Observable<OrganizationHighlights> {
+    return this.computed<OrganizationHighlightsAnswer>(`${organizationUrl(org)}/highlights`).pipe(
+      map((answer): OrganizationHighlights => ({
+        from: date(answer.from),
+        to: date(answer.to),
+        compared: answer.compared,
+        of: answer.of,
+        truncated: answer.truncated === true,
+        commits: answer.commits,
+        activeRepositories: answer.active_repositories,
+        weeks: activity({ weeks: answer.weeks }).weeks,
+        busiestWeek: week(answer.busiest_week),
+        mostActive: answer.most_active.flatMap((repository) =>
+          highlighted(org, repository, { commits: repository.commits }),
+        ),
+        fastestGrowing: answer.fastest_growing.flatMap((repository) =>
+          highlighted(org, repository, { before: repository.before, after: repository.after }),
+        ),
+        newRepositories: {
+          count: answer.new_repositories.count,
+          top: answer.new_repositories.top.flatMap((repository) =>
+            highlighted(org, repository, { stars: repository.stars }),
+          ),
+        },
+      })),
+    );
+  }
+
+  /**
    * The commit activity of the repository `repo` of the organization `org`, for a row of its
    * repository list, which fails as `commitActivity` does. It counts as a load of the
    * organization's dashboard (FR-DATA-10).
@@ -880,6 +1186,52 @@ function activity(answer: CommitActivityAnswer): CommitActivity {
     return start !== undefined ? [{ start, commits }] : [];
   });
   return { weeks, total: weeks.reduce((total, week) => total + week.commits, 0) };
+}
+
+/**
+ * The repository of the organization `org` that the server describes as `answer`, with its
+ * `figures`, unless the server gives it a name no repository can have.
+ */
+function highlighted<T extends object>(
+  org: string,
+  answer: HighlightedAnswer,
+  figures: T,
+): (HighlightedRepository & T)[] {
+  const path = canonicalPath(`${org}/${answer.name}`, 'repository');
+  const visibility = answer.visibility;
+  return path === undefined
+    ? []
+    : [
+        {
+          name: answer.name,
+          path,
+          visibility: visibility === 'private' || visibility === 'internal' ? visibility : 'public',
+          ...figures,
+        },
+      ];
+}
+
+/** The week that the server describes as `answer`, if it tells one it can date. */
+function week(answer: WeekAnswer | null | undefined): Week | undefined {
+  const start = date(answer?.week);
+  return answer && start ? { start, commits: answer.commits } : undefined;
+}
+
+/** The day of the week that the server describes as `answer`, if it tells one. */
+function day(
+  answer: { day: number; commits: number } | null | undefined,
+): { day: number; commits: number } | undefined {
+  return answer && isDay(answer.day) ? { day: answer.day, commits: answer.commits } : undefined;
+}
+
+/** Whether `day` is a day of the week, from 0 for Sunday to 6 for Saturday. */
+function isDay(day: unknown): day is number {
+  return Number.isInteger(day) && (day as number) >= 0 && (day as number) < 7;
+}
+
+/** Whether `hour` is an hour of the day, from 0 for midnight to 23. */
+function isHour(hour: unknown): hour is number {
+  return Number.isInteger(hour) && (hour as number) >= 0 && (hour as number) < 24;
 }
 
 /** Why GitHub keeps a resource from the viewer, if `error` is the server's word that it does. */

@@ -158,6 +158,7 @@ describe('routes', () => {
     for (const [path, tab, label] of [
       ['/vercel/next.js', 'overview', 'Overview'],
       ['/vercel/next.js/activity', 'activity', 'Activity'],
+      ['/vercel/next.js/pulse', 'highlights', 'Highlights'],
       ['/vercel/next.js/issues', 'issues', 'Issues'],
       ['/vercel/next.js/pulls', 'pulls', 'Pull requests'],
       ['/vercel/next.js/graphs/contributors', 'contributors', 'Contributors'],
@@ -175,10 +176,11 @@ describe('routes', () => {
     }
   });
 
-  it('has a dashboard for each organization, and its repositories and people (FR-NAV-01)', async () => {
+  it('has a dashboard for each organization, and its highlights, repositories and people (FR-NAV-01)', async () => {
     const harness = await RouterTestingHarness.create();
     for (const [path, tab, label] of [
       ['/angular', 'overview', 'Overview'],
+      ['/orgs/angular/insights', 'highlights', 'Highlights'],
       ['/orgs/angular/repositories', 'repositories', 'Repositories'],
       ['/orgs/angular/people', 'people', 'People'],
     ]) {
@@ -204,10 +206,12 @@ describe('routes', () => {
     const harness = await RouterTestingHarness.create();
     for (const [path, pageTitle] of [
       ['/vercel/next.js', 'vercel/next.js · BuhTig'],
+      ['/vercel/next.js/pulse', 'Highlights · vercel/next.js · BuhTig'],
       ['/vercel/next.js/issues', 'Issues · vercel/next.js · BuhTig'],
       ['/vercel/next.js/pulls', 'Pull requests · vercel/next.js · BuhTig'],
       ['/vercel/next.js/graphs/contributors', 'Contributors · vercel/next.js · BuhTig'],
       ['/angular', 'angular · BuhTig'],
+      ['/orgs/angular/insights', 'Highlights · angular · BuhTig'],
       ['/orgs/angular/repositories', 'Repositories · angular · BuhTig'],
       ['/orgs/angular/people', 'People · angular · BuhTig'],
       ['/', 'BuhTig'],

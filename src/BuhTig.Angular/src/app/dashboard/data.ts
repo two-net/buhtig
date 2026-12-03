@@ -3,13 +3,17 @@ import { Loader } from '../widget/load';
 import {
   CommitActivity,
   Commit,
+  Committers,
   Contributors,
+  Highlights,
+  Hours,
   IssuesAndPullRequests,
   LanguageCounts,
   Languages,
   LastPush,
   ListedRepository,
   Members,
+  OrganizationHighlights,
   OrganizationStats,
   Releases,
   Repository,
@@ -35,6 +39,9 @@ export abstract class RepositoryData {
   abstract readonly issues: () => Loader<IssuesAndPullRequests>;
   abstract readonly commits: () => Loader<Commit[]>;
   abstract readonly releases: () => Loader<Releases>;
+  abstract readonly highlights: () => Loader<Highlights>;
+  abstract readonly committers: () => Loader<Committers>;
+  abstract readonly hours: () => Loader<Hours>;
 }
 
 /** What an organization's dashboard knows of it, for its tabs, as `RepositoryData` does. */
@@ -50,6 +57,7 @@ export abstract class OrganizationData {
   abstract readonly lastPush: () => Loader<LastPush>;
   abstract readonly createdPerYear: () => Loader<YearCount[]>;
   abstract readonly members: () => Loader<Members>;
+  abstract readonly highlights: () => Loader<OrganizationHighlights>;
   /**
    * The color of each primary language on the dashboard, those of the most repositories in the
    * chart's colors, in order, and the others in the gray of "Other".

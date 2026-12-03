@@ -395,7 +395,7 @@ mod tests {
                         ("x-oauth-scopes", "repo, read:org"),
                         (
                             "github-authentication-token-expiration",
-                            "2026-11-25 12:00:00 UTC",
+                            "2036-11-25 12:00:00 UTC",
                         ),
                     ],
                     r#"{"id": 583231, "login": "Mona"}"#,
@@ -628,7 +628,7 @@ mod tests {
                 "type": "classic",
                 "last_four": "abcd",
                 "scopes": ["repo", "read:org"],
-                "expires_at": "2026-11-25T12:00:00.000Z",
+                "expires_at": "2036-11-25T12:00:00.000Z",
                 "status": "valid",
             })
         );

@@ -119,6 +119,20 @@ describe('OrganizationDashboard', () => {
     'top-repositories': { repositories: [{ name: 'rocket', stars: 1 }] },
     'last-push': { last_7_days: 1, last_30_days: 1, last_12_months: 1, older: 0 },
     'created-per-year': { years: [{ year: 2020, repositories: 3 }] },
+    highlights: {
+      from: '2025-10-26',
+      to: '2026-10-18',
+      compared: 1,
+      of: 1,
+      truncated: false,
+      commits: 4,
+      active_repositories: 1,
+      weeks: [{ week: '2026-10-18', commits: 4 }],
+      busiest_week: { week: '2026-10-18', commits: 4 },
+      most_active: [{ name: 'widget', visibility: 'public', commits: 4 }],
+      fastest_growing: [{ name: 'widget', visibility: 'public', before: 0, after: 4 }],
+      new_repositories: { count: 0, top: [] },
+    },
   };
 
   const page = () => harness.routeNativeElement!;
@@ -224,10 +238,11 @@ describe('OrganizationDashboard', () => {
     expect(page().querySelector<HTMLInputElement>('header input')!.value).toBe('github.com/acme');
   });
 
-  it('has tabs for its overview, repositories and people, with how many each has (FR-NAV-01)', async () => {
+  it('has tabs for its overview, highlights, repositories and people, with how many each has (FR-NAV-01)', async () => {
     await open('/acme', 'acme');
     expect(tabs()).toEqual([
       ['Overview', '/acme', 'page', undefined],
+      ['Highlights', '/orgs/acme/insights', null, undefined],
       ['Repositories', '/orgs/acme/repositories', null, undefined],
       ['People', '/orgs/acme/people', null, undefined],
     ]);
@@ -235,6 +250,7 @@ describe('OrganizationDashboard', () => {
     await answerParts();
     expect(tabs()).toEqual([
       ['Overview', '/acme', 'page', undefined],
+      ['Highlights', '/orgs/acme/insights', null, undefined],
       ['Repositories', '/orgs/acme/repositories', null, '312'],
       ['People', '/orgs/acme/people', null, '40'],
     ]);
@@ -244,6 +260,7 @@ describe('OrganizationDashboard', () => {
     await open('/orgs/acme/people', 'acme');
     expect(tabs().map(([label, , current]) => [label, current])).toEqual([
       ['Overview', null],
+      ['Highlights', null],
       ['Repositories', null],
       ['People', 'page'],
     ]);
@@ -253,6 +270,27 @@ describe('OrganizationDashboard', () => {
     await harness.navigateByUrl('/orgs/acme/repositories');
     expect(main().querySelector('app-organization-repositories-tab')).not.toBeNull();
     expect(tab('Repositories').getAttribute('aria-current')).toBe('page');
+
+    await harness.navigateByUrl('/orgs/acme/insights');
+    expect(main().querySelector('app-organization-highlights-tab')).not.toBeNull();
+    expect(tab('Highlights').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('loads Highlights only on their own tab, apart from the rest (FR-HIGH-08)', async () => {
+    await harness.navigateByUrl('/orgs/acme/insights');
+    expect(await answerParts()).toEqual(['stats', 'members', 'languages', 'highlights']);
+    http.expectOne('/-/api/organizations/acme').flush(ACME);
+    await harness.fixture.whenStable();
+    expect(
+      [...main().querySelectorAll('app-organization-most-active .hbar')].map((bar) =>
+        bar.getAttribute('href'),
+      ),
+    ).toEqual(['/acme/widget']);
+
+    tab('Overview').click();
+    await vi.waitFor(() => expect(router.url).toBe('/acme'));
+    await harness.fixture.whenStable();
+    expect(parts()).not.toContain('/-/api/organizations/acme/highlights');
   });
 
   it("moves to GitHub's spelling of its name, on the same tab, in place (FR-NAV-04)", async () => {
@@ -262,7 +300,7 @@ describe('OrganizationDashboard', () => {
     await harness.fixture.whenStable();
     // The same organization, so nothing to ask again.
     http.expectNone('/-/api/organizations/acme');
-    expect(tabs()[1][1]).toBe('/orgs/acme/repositories');
+    expect(tabs()[2][1]).toBe('/orgs/acme/repositories');
     expect(heading()).toBe('Acme Corp');
   });
 

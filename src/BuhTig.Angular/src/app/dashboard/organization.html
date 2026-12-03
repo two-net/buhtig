@@ -52,6 +52,9 @@
       }
       @if (!known?.denied) {
         @switch (tab()) {
+          @case ('highlights') {
+            <app-organization-highlights-tab />
+          }
           @case ('repositories') {
             <app-organization-repositories-tab />
           }

@@ -288,6 +288,25 @@ kbd{display:inline-block;padding:0 5px;font:11px/18px var(--mono);color:var(--fg
 }
 .pulse-bars{display:grid;grid-template-columns:1fr 1fr;gap:16px 32px;padding:16px;border-top:1px solid var(--border-muted)}
 @media (max-width:640px){.pulse-bars{grid-template-columns:1fr}}
+.hl{max-width:960px;margin:0 auto}
+.hl-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding:16px;border-bottom:1px solid var(--border)}
+.hl-head h2{font-size:20px;font-weight:600}
+.hl-head .muted{font-size:12px}
+.hl-body{display:grid;gap:16px;padding:16px}
+.hl-body .stats{border:1px solid var(--border-muted);border-radius:6px}
+.hl-body .stat .val{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* Three a row in the 960px frame, whatever the window's width, and two on a phone */
+@media (min-width:545px){
+  .hl-body .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hl-body .stat:nth-child(3n+1){border-left:0}
+  .hl-body .stat:nth-child(n+4){border-top:1px solid var(--border-muted)}
+}
+.hl-note{font-size:12px;color:var(--fg-muted)}
+.hl-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--border);font-size:12px;color:var(--fg-muted)}
+.hl-brand{font-family:"BuhTig Display",system-ui,sans-serif;font-size:15px;color:var(--fg)}
+.punch{display:block;width:100%;height:auto}
+.punch circle{fill:var(--s1)}
+.punch text{font-size:10px;fill:var(--fg-muted)}
 
 /* ---------- Charts ---------- */
 .colchart{--plot-h:180px;user-select:none}
@@ -340,6 +359,8 @@ a.hbar:hover .lab span,a.hbar:focus-visible .lab span{color:var(--fg-accent);tex
 .anim.in .stack{animation:sweep .7s var(--ease) both}
 .anim:not(.in) .stagger>li{opacity:0}
 .anim.in .stagger>li{animation:rise .35s var(--ease) both;animation-delay:calc(var(--i) * 30ms)}
+.anim:not(.in) .punch circle{transform:scale(0)}
+.anim.in .punch circle{transform-box:fill-box;transform-origin:center;animation:dot .4s var(--ease) both;animation-delay:calc(var(--i) * 18ms)}
 
 /* ---------- Rows: commits, issues, releases, repositories ---------- */
 .rows{list-style:none;margin:0;padding:0}
@@ -631,6 +652,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes pop{from{opacity:0;transform:translateY(4px) scale(.98)}}
 @keyframes growy{from{transform:scaleY(0)}to{transform:none}}
+@keyframes dot{from{transform:scale(0)}to{transform:none}}
 @keyframes growx{from{transform:scaleX(0)}to{transform:none}}
 @keyframes sweep{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 @keyframes shimmer{from{background-position:100% 0}to{background-position:-50% 0}}
@@ -1193,10 +1215,11 @@ function parseRoute(path) {
   if (seg[0] === '-') return { view: 'page', page: seg[1] || '', params };
   if (seg[0].toLowerCase() === 'orgs') {
     if (!seg[1]) return { view: 'home' };
-    const t = (seg[2] || '').toLowerCase();
-    const tab = t === 'repositories' ? 'repositories' : t === 'people' ? 'people' : 'overview';
+    const t = (seg[2] || '').toLowerCase(), u = (seg[3] || '').toLowerCase();
+    const tab = t === 'repositories' ? 'repositories' : t === 'people' ? 'people'
+      : t === 'insights' && (!u || u === 'activity') ? 'highlights' : 'overview';
     if (tab !== 'overview' && seg.length === 3) return { view: 'org', org: seg[1], tab };
-    return { redirect: tab === 'overview' ? seg[1] : 'orgs/' + seg[1] + '/' + tab };
+    return { redirect: tab === 'overview' ? seg[1] : 'orgs/' + seg[1] + '/' + ORG_TABS[tab] };
   }
   if (seg.length === 1) return { view: 'org', org: seg[0], tab: 'overview' };
   const tab = repoTabFor(seg.slice(2));
@@ -1205,11 +1228,13 @@ function parseRoute(path) {
   return { view: 'repo', owner: seg[0], repo: seg[1], tab };
 }
 /* Dashboard tabs mirror GitHub's URLs, so swapping the host keeps you on the same view */
-const REPO_TABS = { overview: '', activity: 'activity', issues: 'issues', pulls: 'pulls', contributors: 'graphs/contributors', releases: 'releases' };
+const REPO_TABS = { overview: '', activity: 'activity', highlights: 'pulse', issues: 'issues', pulls: 'pulls', contributors: 'graphs/contributors', releases: 'releases' };
+const ORG_TABS = { highlights: 'insights', repositories: 'repositories', people: 'people' };
 function repoTabFor(rest) {
   const a = (rest[0] || '').toLowerCase(), b = (rest[1] || '').toLowerCase();
   if (!a) return 'overview';
-  if (['activity', 'commits', 'commit', 'pulse'].includes(a)) return 'activity';
+  if (a === 'pulse') return 'highlights';
+  if (['activity', 'commits', 'commit'].includes(a)) return 'activity';
   if (a === 'graphs') return b === 'contributors' ? 'contributors' : 'activity';
   if (a === 'issues') return 'issues';
   if (a === 'pulls' || a === 'pull') return 'pulls';
@@ -1791,6 +1816,7 @@ function repoTabs(full, active) {
   return tabsNav([
     { key: 'overview', label: 'Overview', icon: 'repo', href: full },
     { key: 'activity', label: 'Activity', icon: 'pulse', href: full + '/activity' },
+    { key: 'highlights', label: 'Highlights', icon: 'sparkle', href: full + '/pulse' },
     { key: 'issues', label: 'Issues', icon: 'issue', href: full + '/issues', counted: true },
     { key: 'pulls', label: 'Pull requests', icon: 'pr', href: full + '/pulls', counted: true },
     { key: 'contributors', label: 'Contributors', icon: 'people', href: full + '/graphs/contributors', counted: true },
@@ -1977,6 +2003,8 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
     if (!instant) { wa.loading('chart'); wc.loading('list'); }
     run(() => fillActivity(wa, b, d, animate, 240), 250, 900);
     run(() => fillRows(wc, d.commits.length ? commitRows(b, d.commits) : null, 'code', 'No commits yet.', animate), 150, 1000);
+  } else if (tab === 'highlights') {
+    repoHighlights(wrap, b, d, { run, later, instant, animate });
   } else if (tab === 'issues' || tab === 'pulls') {
     const isPR = tab === 'pulls';
     const w = one(isPR ? 'Pull requests' : 'Issues');
@@ -2013,6 +2041,7 @@ const ORG_LIMIT = 1000;
 function orgTabs(login, active) {
   return tabsNav([
     { key: 'overview', label: 'Overview', icon: 'home', href: login },
+    { key: 'highlights', label: 'Highlights', icon: 'sparkle', href: 'orgs/' + login + '/insights' },
     { key: 'repositories', label: 'Repositories', icon: 'repo', href: 'orgs/' + login + '/repositories', counted: true },
     { key: 'people', label: 'People', icon: 'people', href: 'orgs/' + login + '/people', counted: true },
   ], active);
@@ -2096,9 +2125,9 @@ async function viewOrg(app, login, seq, tab = 'overview') {
     return;
   }
   const org = res.data.org, all = res.data.repos;
-  const canon = tab === 'overview' ? org.login : 'orgs/' + org.login + '/' + tab;
+  const canon = tab === 'overview' ? org.login : 'orgs/' + org.login + '/' + ORG_TABS[tab];
   if (canon !== currentPath()) history.replaceState(null, '', '#/' + canon);
-  document.title = `${tab === 'overview' ? '' : (tab === 'people' ? 'People' : 'Repositories') + ' · '}${org.name} · BuhTig`;
+  document.title = `${tab === 'overview' ? '' : { highlights: 'Highlights', repositories: 'Repositories', people: 'People' }[tab] + ' · '}${org.name} · BuhTig`;
   recordHistory('org', org.login);
   const sv = $('.hdr input');
   if (sv && document.activeElement !== sv) sv.value = 'github.com/' + org.login;
@@ -2115,6 +2144,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   const run = (fn, a, z) => (instant ? fn() : later(latency(a, z), fn));
 
   if (tab === 'repositories') { wrap.append(repoListPanel(org, all, lc)); return; }
+  if (tab === 'highlights') { orgHighlights(wrap, org, repos, truncated, { run, instant, animate }); return; }
   if (tab === 'people') {
     wrap.append(h('section', { class: 'stack-v', 'aria-label': 'People' },
       h('ul', { class: 'people-grid' }, org.members.map(m => h('li', null, h('a', { href: 'https://github.com/' + m, target: '_blank', rel: 'noopener noreferrer' }, identicon(m, 'round'), '@' + m)))),
@@ -2191,6 +2221,207 @@ async function viewOrg(app, login, seq, tab = 'overview') {
       animate, table: () => dataTable(['Year', 'Repositories'], span.map((y, i) => [String(y), fmtInt(values[i])]), [1]),
     });
   }, 300, 1200);
+}
+
+/* =====================================================================
+   Highlights: the last 52 weeks in one framed panel, to screenshot (§4.15)
+   ===================================================================== */
+// How a week's commits fall on its days, Sunday first, and on the hours of a day.
+const WEEKDAY_SHARE = [0.35, 1.15, 1.25, 1.2, 1.15, 0.95, 0.4];
+const hourShare = hr => 0.06 + Math.exp(-((hr - 14) ** 2) / 24) + 0.35 * Math.exp(-((hr - 21) ** 2) / 4);
+const dfWeekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+const dfWeekdayShort = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+// 1 January 2023 was a Sunday.
+const weekdayName = (day, short) => (short ? dfWeekdayShort : dfWeekday).format(new Date(2023, 0, 1 + day));
+const hourRange = hr => `${String(hr).padStart(2, '0')}:00–${String((hr + 1) % 24).padStart(2, '0')}:00`;
+const total = values => values.reduce((s, v) => s + v, 0);
+function monthTicks(starts) {
+  const ticks = [];
+  let lastMonth = -1;
+  starts.forEach((t, i) => { const m = new Date(t).getMonth(); if (m !== lastMonth && i > 0) ticks.push({ i, label: dfMonth.format(t), minor: m % 3 !== 0 }); lastMonth = m; });
+  return ticks;
+}
+// The busiest of `values`, the latest of those with as many (FR-HIGH-02), or -1 if all are 0.
+function latestMost(values) {
+  let at = -1;
+  values.forEach((v, i) => { if (v > 0 && (at < 0 || v >= values[at])) at = i; });
+  return at;
+}
+// Headed by what it shows and footed by where it is from, so that a screenshot says both (FR-HIGH-01).
+function highlightsFrame(name, starts, path, body) {
+  const from = starts[0], to = Math.min(starts[starts.length - 1] + 6 * DAY, Date.now());
+  return h('section', { class: 'Box hl', 'aria-labelledby': 'hl-title' },
+    h('div', { class: 'hl-head' }, h('h2', { id: 'hl-title' }, 'Highlights · ' + name),
+      h('span', { class: 'muted' }, 'The last 52 weeks, ', timeAbs(from), ' – ', timeAbs(to))),
+    h('div', { class: 'hl-body' }, body),
+    h('div', { class: 'hl-foot' }, h('span', { class: 'hl-brand' }, 'BuhTig'), h('span', null, '/' + path)));
+}
+function tilesSlot(instant) {
+  return h('div', null, instant ? null : skel('block', { '--sh': '88px' }));
+}
+
+// A repository's year, from its commit activity, contributors and releases (FR-HIGH-02..05).
+function repoYear(b, d) {
+  const r = rng('high:' + b.key), weeks = d.weekly, starts = d.weekStart;
+  const commits = total(weeks);
+  let run = null, from = -1;
+  weeks.forEach((v, i) => {
+    if (!v) { from = -1; return; }
+    if (from < 0) from = i;
+    if (!run || i - from + 1 >= run.weeks) run = { weeks: i - from + 1, from: starts[from], to: starts[i] };
+  });
+  const raw = WEEKDAY_SHARE.map(w => w * (0.8 + r() * 0.4)), share = total(raw);
+  const weekdays = raw.map(w => Math.floor(commits * w / share));
+  weekdays[2] += commits - total(weekdays);
+  // GitHub counts no merges in its statistics of contributors.
+  const counted = Math.round(commits * (0.86 + r() * 0.1));
+  const all = total(d.contributors.map(c => c.commits)) || 1;
+  const committers = d.contributors.map(c => ({ login: c.login, commits: Math.floor(counted * c.commits / all) }))
+    .filter(c => c.commits > 0).sort((x, y) => y.commits - x.commits || x.login.localeCompare(y.login));
+  // The punch card covers all of the repository's history.
+  const cells = WEEKDAY_SHARE.map(w => Array.from({ length: 24 }, (_, hr) => w * hourShare(hr) * (0.6 + r() * 0.8)));
+  const cellShare = total(cells.flat());
+  const hours = cells.map(row => row.map(v => Math.round(all * v / cellShare)));
+  return {
+    commits, active: weeks.filter(v => v > 0).length, busiest: latestMost(weeks), run, weekdays,
+    busiestDay: commits ? weekdays.indexOf(Math.max(...weekdays)) : -1,
+    releases: d.releases.filter(x => x.date >= starts[0]), committers: committers.slice(0, 5),
+    authors: committers.length, counted: total(committers.map(c => c.commits)), hours,
+  };
+}
+// Peak hours as dots whose area, not color, carries the count (FR-HIGH-05, NFR-UX-05).
+function punchCard(hours, summary) {
+  const max = Math.max(1, ...hours.flat()), cw = 22, rh = 24, left = 40;
+  const svg = svgEl('svg', { class: 'punch', viewBox: `0 0 ${left + 24 * cw} ${7 * rh + 18}`, role: 'img', 'aria-label': summary });
+  const text = (x, y, anchor, label) => { const t = svgEl('text', { x, y, 'text-anchor': anchor }); t.textContent = label; svg.append(t); };
+  hours.forEach((row, day) => {
+    text(left - 8, day * rh + rh / 2 + 3, 'end', weekdayName(day, true));
+    row.forEach((v, hr) => {
+      if (!v) return;
+      const dot = svgEl('circle', { cx: left + hr * cw + cw / 2, cy: day * rh + rh / 2, r: (Math.sqrt(v / max) * (cw / 2 - 1)).toFixed(2), style: '--i:' + hr });
+      dot.addEventListener('pointermove', e => showTip(dot, tipBody(fmtInt(v) + ' commits', weekdayName(day) + ', ' + hourRange(hr), 'var(--s1)'), e));
+      dot.addEventListener('pointerleave', hideTip);
+      svg.append(dot);
+    });
+  });
+  for (let hr = 0; hr < 24; hr += 3) text(left + hr * cw + cw / 2, 7 * rh + 14, 'middle', String(hr).padStart(2, '0'));
+  return svg;
+}
+function repoHighlights(wrap, b, d, { run, later, instant, animate }) {
+  const y = repoYear(b, d), starts = d.weekStart;
+  const tiles = tilesSlot(instant);
+  const wDays = widget('Commits by weekday'), wWho = widget('Top committers'), wHours = widget('Peak hours');
+  wrap.append(highlightsFrame(b.full, starts, b.full + '/pulse', [tiles, h('div', { class: 'grid-2' }, wDays.el, wWho.el), wHours.el]));
+  if (!instant) { wDays.loading('bars'); wWho.loading('bars'); wHours.loading('chart'); }
+  const none = b.empty ? 'No commits yet. This repository is empty.' : 'No commits in the last 52 weeks.';
+  run(() => {
+    const latest = y.releases[0];
+    tiles.replaceChildren(animateIn(statStrip([
+      { icon: 'code', label: 'Commits', value: y.commits },
+      { icon: 'calendar', label: 'Weeks with commits', value: y.active, sub: 'of 52' },
+      { icon: 'chart', label: 'Busiest week', value: y.busiest < 0 ? 'None' : d.weekly[y.busiest], sub: y.busiest < 0 ? 'No commits' : 'Week of ' + dfDate.format(starts[y.busiest]) },
+      { icon: 'clock', label: 'Busiest weekday', value: y.busiestDay < 0 ? 'None' : weekdayName(y.busiestDay), sub: y.busiestDay < 0 ? 'No commits' : fmtInt(y.weekdays[y.busiestDay]) + ' commits' },
+      { icon: 'history', label: 'Longest run', value: y.run ? y.run.weeks : 'None', sub: y.run ? 'weeks in a row from ' + dfDate.format(y.run.from) : 'No commits' },
+      { icon: 'tag', label: 'Releases', value: y.releases.length, sub: latest ? 'Latest ' + latest.tag : 'None in the period' },
+    ]), animate));
+  }, 150, 700);
+  run(() => {
+    if (!y.commits) { wDays.state('code', none); return; }
+    const items = y.weekdays.map((v, day) => ({ label: weekdayName(day), value: v }));
+    wDays.show(hbarChart({ items, fmt: fmtInt, unit: 'commits', summary: 'Commits by day of the week' }), {
+      summary: `Most commits on ${weekdayName(y.busiestDay)}s, as GitHub counts them.`, animate,
+      table: () => dataTable(['Day', 'Commits'], items.map(x => [x.label, fmtInt(x.value)]), [1]),
+    });
+  }, 250, 900);
+  run(() => {
+    if (!y.committers.length) { wWho.state('people', none); return; }
+    wWho.show(hbarChart({ items: y.committers.map(c => ({ label: c.login, value: c.commits, lead: identicon(c.login, 'round'), href: 'https://github.com/' + c.login })), fmt: fmtInt, unit: 'commits', summary: 'Committers with the most commits in the last 52 weeks' }), {
+      summary: `${fmtInt(y.authors)} authors made ${fmtInt(y.counted)} commits. GitHub counts no merges here.`, animate,
+      table: () => dataTable(['Committer', 'Commits'], y.committers.map(c => ['@' + c.login, fmtInt(c.commits)]), [1]),
+    });
+    $$('a.hbar', wWho.el).forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+  }, 300, 1200);
+  const fillHours = () => {
+    const all = total(y.hours.flat());
+    if (!all) { wHours.state('clock', 'No commits yet.'); return; }
+    let peak = [0, 0];
+    y.hours.forEach((row, day) => row.forEach((v, hr) => { if (v > y.hours[peak[0]][peak[1]]) peak = [day, hr]; }));
+    const [day, hr] = peak;
+    const summary = `Most commits on ${weekdayName(day)}s, ${hourRange(hr)}: ${fmtInt(y.hours[day][hr])} of ${fmtInt(all)}.`;
+    wHours.show(punchCard(y.hours, summary + " All time, in committers' local time."), {
+      summary: `All time, in committers' local time. ${summary} The larger the dot, the more commits.`, animate,
+      table: () => dataTable(['Day and hour', 'Commits'], y.hours.flatMap((row, d) => row.map((v, hr) => [weekdayName(d) + ', ' + hourRange(hr), v])).filter(x => x[1] > 0).map(x => [x[0], fmtInt(x[1])]), [1]),
+    });
+  };
+  // GitHub computes a punch card when it is first asked for (FR-REPO-10).
+  const calc = !instant && !b.empty && hashStr(b.key) % 3 === 0 && !calcShown.has('hours:' + b.key);
+  if (calc) { calcShown.add('hours:' + b.key); later(latency(300, 600), () => wHours.calculating()); later(latency(2100, 2600), fillHours); }
+  else run(fillHours, 350, 1300);
+}
+
+// An organization's year, over the most-starred of its repositories pushed to in it (FR-HIGH-06, FR-HIGH-07).
+function orgYear(repos) {
+  const starts = weekStarts(), from = starts[0];
+  const candidates = repos.filter(r => !r.archived && !r.isFork && r.pushedAt >= from)
+    .sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt || a.name.localeCompare(b.name));
+  const compared = candidates.slice(0, 25).map(r => {
+    const weekly = repoDetails(r).weekly;
+    return { r, weekly, commits: total(weekly), before: total(weekly.slice(0, 26)), after: total(weekly.slice(26)) };
+  });
+  const weeks = starts.map((_, i) => total(compared.map(c => c.weekly[i])));
+  const created = repos.filter(r => r.createdAt >= from).sort((a, b) => b.stars - a.stars);
+  return {
+    starts, weeks, of: candidates.length, compared: compared.length, commits: total(weeks),
+    active: compared.filter(c => c.commits > 0).length, busiest: latestMost(weeks),
+    mostActive: compared.filter(c => c.commits > 0).sort((x, y) => y.commits - x.commits || x.r.name.localeCompare(y.r.name)).slice(0, 5),
+    growing: compared.filter(c => c.after > c.before)
+      .sort((x, y) => (y.after - y.before) - (x.after - x.before) || y.after - x.after || x.r.name.localeCompare(y.r.name)).slice(0, 5),
+    created: created.length, newest: created.slice(0, 3),
+  };
+}
+function orgHighlights(wrap, org, repos, truncated, { run, instant, animate }) {
+  const y = orgYear(repos), starts = y.starts;
+  const tiles = tilesSlot(instant);
+  const wWeeks = widget('Commits by week'), wTop = widget('Most active'), wGrow = widget('Fastest-growing');
+  const compared = !y.of ? 'No repository was pushed to in the last 52 weeks, leaving out archived repositories and forks.'
+    : y.compared === y.of ? `Compared all ${fmtInt(y.of)} repositories pushed to in the last 52 weeks, leaving out archived repositories and forks.`
+      : `Compared the ${fmtInt(y.compared)} most-starred of ${fmtInt(y.of)} repositories pushed to in the last 52 weeks, leaving out archived repositories and forks.`;
+  wrap.append(highlightsFrame(org.name, starts, 'orgs/' + org.login + '/insights', [
+    h('p', { class: 'hl-note' }, compared, truncated ? ` Of the ${fmtInt(ORG_LIMIT)} most recently pushed only.` : null),
+    tiles, wWeeks.el, h('div', { class: 'grid-2' }, wTop.el, wGrow.el)]));
+  if (!instant) { wWeeks.loading('chart'); wTop.loading('bars'); wGrow.loading('bars'); }
+  const none = 'No commits in the last 52 weeks.';
+  run(() => {
+    const top = y.mostActive[0], grew = y.growing[0];
+    tiles.replaceChildren(animateIn(statStrip([
+      { icon: 'code', label: 'Commits', value: y.commits },
+      { icon: 'repo', label: 'Active repositories', value: y.active, sub: 'of ' + fmtInt(y.compared) + ' compared' },
+      { icon: 'chart', label: 'Busiest week', value: y.busiest < 0 ? 'None' : y.weeks[y.busiest], sub: y.busiest < 0 ? 'No commits' : 'Week of ' + dfDate.format(starts[y.busiest]) },
+      { icon: 'pulse', label: 'Most active', value: top ? top.r.name : 'None', sub: top ? fmtInt(top.commits) + ' commits' : 'No commits' },
+      { icon: 'up', label: 'Fastest-growing', value: grew ? grew.r.name : 'None', sub: grew ? `+${fmtInt(grew.after - grew.before)} (${fmtInt(grew.before)} → ${fmtInt(grew.after)})` : 'No repository grew' },
+      { icon: 'sparkle', label: 'New repositories', value: y.created, sub: y.newest.length ? y.newest.map(r => r.name).join(', ') : 'None in the period' },
+    ]), animate));
+  }, 150, 700);
+  run(() => {
+    if (!y.commits) { wWeeks.state('code', none); return; }
+    const summary = `${fmtInt(y.commits)} commits to the ${fmtInt(y.compared)} repositories compared. Busiest: week of ${dfDate.format(starts[y.busiest])}, with ${fmtInt(y.weeks[y.busiest])}.`;
+    wWeeks.show(columnChart({ values: y.weeks, ticks: monthTicks(starts), unit: 'commits', summary, tipLabel: i => 'Week of ' + dfDate.format(starts[i]) }), {
+      summary, animate, table: () => dataTable(['Week of', 'Commits'], starts.map((t, i) => [dfDate.format(t), fmtInt(y.weeks[i])]).reverse(), [1]),
+    });
+  }, 300, 1400);
+  run(() => {
+    if (!y.mostActive.length) { wTop.state('repo', none); return; }
+    wTop.show(hbarChart({ items: y.mostActive.map(c => ({ label: c.r.name, value: c.commits, href: '#/' + c.r.full })), fmt: fmtInt, unit: 'commits', summary: 'Repositories with the most commits in the last 52 weeks' }), {
+      animate, table: () => dataTable(['Repository', 'Commits'], y.mostActive.map(c => [c.r.name, fmtInt(c.commits)]), [1]),
+    });
+  }, 350, 1500);
+  run(() => {
+    if (!y.growing.length) { wGrow.state('up', 'No repository had more commits in the last 26 weeks than in the 26 before.'); return; }
+    wGrow.show(hbarChart({ items: y.growing.map(c => ({ label: c.r.name, value: c.after - c.before, href: '#/' + c.r.full })), fmt: v => '+' + fmtInt(v), unit: 'more commits', summary: 'Repositories whose commits grew the most' }), {
+      summary: 'Commits in the last 26 weeks, against the 26 before.', animate,
+      table: () => dataTable(['Repository', 'First 26 weeks', 'Last 26 weeks', 'Growth'], y.growing.map(c => [c.r.name, fmtInt(c.before), fmtInt(c.after), '+' + fmtInt(c.after - c.before)]), [1, 2, 3]),
+    });
+  }, 350, 1500);
 }
 
 /* Repositories tab: filter bar, rows with activity sparklines, numbered pages */

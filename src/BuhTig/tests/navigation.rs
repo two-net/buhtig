@@ -41,7 +41,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/owner/repo/pulls/octocat", "/owner/repo/pulls"),
         ("/owner/repo/commits/main", "/owner/repo/activity"),
         ("/owner/repo/commit/a1b2c3d", "/owner/repo/activity"),
-        ("/owner/repo/pulse", "/owner/repo/activity"),
+        ("/owner/repo/pulse/monthly", "/owner/repo/pulse"),
         ("/owner/repo/graphs/commit-activity", "/owner/repo/activity"),
         ("/owner/repo/graphs", "/owner/repo/activity"),
         (
@@ -62,6 +62,8 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/orgs/acme/repositories/extra", "/acme"),
         ("/ORGS/acme/people", "/orgs/acme/people"),
         ("/orgs/acme/Repositories/", "/orgs/acme/repositories"),
+        ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
+        ("/orgs/acme/insights/dependencies", "/acme"),
         ("/acme/", "/acme"),
     ] {
         let response = running.get(path);
@@ -77,12 +79,14 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
     for path in [
         "/owner/repo",
         "/owner/repo/activity",
+        "/owner/repo/pulse",
         "/owner/repo/issues",
         "/owner/repo/pulls",
         "/owner/repo/graphs/contributors",
         "/owner/repo/releases",
         "/Owner/Repo/issues",
         "/acme",
+        "/orgs/acme/insights",
         "/orgs/acme/repositories",
         "/orgs/acme/people",
         "/owner/repo?tab=x",

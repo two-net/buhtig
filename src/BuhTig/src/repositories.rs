@@ -3,7 +3,7 @@
 //! renamed or transferred (FR-NAV-05), its stat cards (FR-REPO-02), its commit activity
 //! (FR-REPO-03), its languages (FR-REPO-04), its top contributors (FR-REPO-05), its issues
 //! and pull requests (FR-REPO-06), its recent commits (FR-REPO-07) and its releases
-//! (FR-REPO-08).
+//! (FR-REPO-08), and its highlights of the last 52 weeks (SRS §4.15).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -13,13 +13,13 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
-use sea_orm::sea_query::prelude::chrono::SecondsFormat;
+use sea_orm::sea_query::prelude::chrono::{Datelike, Days, SecondsFormat, TimeDelta};
 use serde_json::{Value, json};
 use tracing::error;
 use url::Url;
 
 use crate::accounts::is_account_name;
-use crate::cache::{self, Cache, Cached, Outcome, Refused, Stale, Viewer};
+use crate::cache::{self, Cache, Cached, Outcome, Refused, Shape, Stale, Viewer};
 use crate::github::{self, List};
 
 /// The longest repository name GitHub allows.
@@ -43,6 +43,38 @@ const COMMITS: usize = 10;
 
 /// FR-REPO-08: the releases the widget lists.
 const RELEASES: usize = 5;
+
+/// The releases read of a repository: one page of GitHub's, from which the widget lists the
+/// latest (FR-REPO-08) and Highlights count those of the period (FR-HIGH-04). Past it, they
+/// are counted apart.
+const RELEASE_PAGE: usize = 100;
+
+/// What is kept of each release read: what the widget and Highlights show of it.
+const RELEASE_FIELDS: [&str; 8] = [
+    "tag_name",
+    "name",
+    "draft",
+    "prerelease",
+    "target_commitish",
+    "created_at",
+    "published_at",
+    "html_url",
+];
+
+/// FR-HIGH-03: the committers of the period that Highlights name.
+const COMMITTERS: usize = 5;
+
+/// The most contributors that GitHub's statistics list: those with the most commits of all
+/// time (FR-HIGH-03).
+const LISTED_MAX: u64 = 100;
+
+/// What is kept of GitHub's statistics of a repository's contributors, which give each
+/// one's commits in every week of its history: their commits in the last 52 weeks alone
+/// (FR-HIGH-03).
+const CONTRIBUTIONS: Shape = Shape {
+    name: "weeks-52",
+    keep: recent_contributions,
+};
 
 /// The search for a repository's open pull requests. Its stat cards and its issues and
 /// pull requests widget both count them, so the same search is cached once for both.
@@ -394,7 +426,8 @@ pub async fn commits(
 /// that the tag was made from, if GitHub tells it. `url` is the release's page on GitHub
 /// (FR-REPO-12). A repository without releases has none. `count` is how many releases GitHub
 /// lists to the viewer, drafts among them for one who may see them, as GitHub counts them.
-/// GitHub tells no count, so it is asked for apart when there are more than 5.
+/// The releases are read a page of 100 at a time, which Highlights count too (FR-HIGH-04).
+/// GitHub tells no count, so it is asked for apart when there are more than 100.
 ///
 /// Its statuses are those of [`commit_activity`]. A failure to count the releases is 502.
 pub async fn releases(
@@ -406,17 +439,14 @@ pub async fn releases(
         Ok(repository) => repository,
         Err(code) => return status(code),
     };
-    let path = repository.path(&["releases"]);
-    let list = cache
-        .get_list(&repository.viewer, &repository.dashboard, &path, RELEASES)
-        .await;
-    let list = match data(list) {
-        Ok(list) => list.data,
+    let list = match release_list(&cache, &repository).await {
+        Ok(list) => list,
         Err(code) => return status(code),
     };
     let count = if list.truncated {
         // The count is cached apart from the list, so it may be older. It is never fewer
         // than the list shows.
+        let path = repository.path(&["releases"]);
         let count = cache
             .get_count(&repository.viewer, &repository.dashboard, &path)
             .await;
@@ -427,8 +457,196 @@ pub async fn releases(
     } else {
         listed(&list)
     };
-    let releases: Vec<Value> = list.items.iter().filter_map(listed_release).collect();
+    let releases: Vec<Value> = list
+        .items
+        .iter()
+        .filter_map(listed_release)
+        .take(RELEASES)
+        .collect();
     respond(json!({ "releases": releases, "count": count }))
+}
+
+/// The repository's latest releases, as GitHub lists them, newest first: one page, with
+/// only what the releases widget and Highlights show of each. Both read the one list, so
+/// they cannot disagree.
+async fn release_list(cache: &Cache, repository: &Under) -> Result<List, StatusCode> {
+    let path = repository.path(&["releases"]);
+    let list = cache
+        .get_list_of(
+            &repository.viewer,
+            &repository.dashboard,
+            &path,
+            RELEASE_PAGE,
+            &RELEASE_FIELDS,
+        )
+        .await;
+    Ok(data(list)?.data)
+}
+
+/// `/-/api/repositories/{owner}/{repo}/highlights`: the repository's last 52 weeks, as
+/// Highlights sum them up (FR-HIGH-02, FR-HIGH-04),
+///
+/// ```json
+/// {"from": "2025-10-26", "to": "2026-10-18", "commits": 1326, "active_weeks": 51,
+///  "busiest_week": {"week": "2026-10-18", "commits": 51} | null,
+///  "weekdays": [1326, 0, 0, 0, 0, 0, 0] | null,
+///  "busiest_weekday": {"day": 0, "commits": 1326} | null,
+///  "longest_run": {"weeks": 51, "from": "2025-11-02", "to": "2026-10-18"} | null,
+///  "releases": {"count": 3, "prereleases": 1, "more": false,
+///               "latest": {"tag": …, "published_at": …, "url": …} | null}}
+/// ```
+///
+/// The weeks are those of the commit-activity chart (FR-REPO-03), and each date the Sunday
+/// that a week starts on, in UTC: `from` the first week's, `to` the last's. An empty
+/// repository has none, so its period is the 52 weeks to this one. `weekdays` is the
+/// commits on each day of the week, Sunday first, as GitHub counts them, or `null` if
+/// GitHub did not count them by day. Of weeks, weekdays or runs with as many commits, the
+/// busiest is the latest week, or the first day from Sunday, and the longest run the latest.
+/// Each is `null` when there were no commits.
+///
+/// `releases` are those published since the period began, drafts and releases without a
+/// tag left out, and `latest` the newest of them that is not a prerelease. `more` says that
+/// there may be more than `count`: GitHub listed 100, all of them in the period.
+///
+/// Its statuses are those of [`commit_activity`]: 202 while GitHub is still computing the
+/// weeks (FR-REPO-10).
+pub async fn highlights(
+    State(cache): State<Arc<Cache>>,
+    viewer: Viewer,
+    Path((owner, repo)): Path<(String, String)>,
+) -> Response {
+    let repository = match under(&cache, viewer, &owner, &repo).await {
+        Ok(repository) => repository,
+        Err(code) => return status(code),
+    };
+    let path = activity(&repository.name);
+    let (activity, releases) = tokio::join!(
+        cache.get(&repository.viewer, &repository.dashboard, &path),
+        release_list(&cache, &repository),
+    );
+    let (activity, releases) = match (data(activity), releases) {
+        (Ok(activity), Ok(releases)) => (activity.data, releases),
+        (Err(code), _) | (_, Err(code)) => return status(code),
+    };
+    match activity_weeks(&activity) {
+        Some(weeks) => respond(year(&weeks, &releases, ChronoUtc::now())),
+        None => status(StatusCode::BAD_GATEWAY),
+    }
+}
+
+/// `/-/api/repositories/{owner}/{repo}/highlights/committers`: the 5 GitHub accounts with
+/// the most commits on the repository's default branch in its last 52 weeks (FR-HIGH-03),
+/// most first,
+///
+/// ```json
+/// {"from": "2025-10-26", "to": "2026-10-18",
+///  "committers": [{"login": …, "avatar_url": …, "url": …, "commits": …}, …],
+///  "authors": 23, "commits": 812, "listed": 100, "capped": true, "too_large": false}
+/// ```
+///
+/// The weeks are the last 52 that GitHub's statistics of the contributors give, which are
+/// those of the commit-activity chart. Accounts with as many commits are by login. `authors`
+/// is how many authors had commits in them, and `commits` how many they had, those authors
+/// whom GitHub knows no account of too: GitHub counts neither merges nor empty commits here,
+/// so it may be fewer than the chart's. GitHub lists only the 100 authors with the most
+/// commits of all time: `capped` says that it listed as many, so that others may have had
+/// commits in the period too. `from` and `to` are `null` for an empty repository, which has
+/// none. GitHub does not count the commits of its largest repositories by author:
+/// `too_large` then says so, and there are none.
+///
+/// Its statuses are those of [`commit_activity`].
+pub async fn committers(
+    State(cache): State<Arc<Cache>>,
+    viewer: Viewer,
+    Path((owner, repo)): Path<(String, String)>,
+) -> Response {
+    let repository = match under(&cache, viewer, &owner, &repo).await {
+        Ok(repository) => repository,
+        Err(code) => return status(code),
+    };
+    let path = repository.path(&["stats", "contributors"]);
+    let contributions = cache
+        .get_shaped(
+            &repository.viewer,
+            &repository.dashboard,
+            &path,
+            CONTRIBUTIONS,
+        )
+        .await;
+    let contributions = match contributions {
+        Err(error) if too_large_to_count(&error) => {
+            return respond(json!({
+                "from": null, "to": null, "committers": [], "authors": null, "commits": null,
+                "listed": null, "capped": false, "too_large": true,
+            }));
+        }
+        contributions => match data(contributions) {
+            Ok(contributions) => contributions.data,
+            Err(code) => return status(code),
+        },
+    };
+    match top_committers(&contributions) {
+        Some(committers) => respond(committers),
+        None => status(StatusCode::BAD_GATEWAY),
+    }
+}
+
+/// `/-/api/repositories/{owner}/{repo}/highlights/hours`: when the repository's commits
+/// were made, by day of the week and hour of the day, over all its history (FR-HIGH-05),
+///
+/// ```json
+/// {"hours": [[0, 0, …, 3], …], "commits": 456,
+///  "peak": {"day": 2, "hour": 14, "commits": 25} | null,
+///  "busiest_day": {"day": 2, "commits": 120} | null,
+///  "busiest_hour": {"hour": 14, "commits": 60} | null, "too_large": false}
+/// ```
+///
+/// `hours` is 7 days, Sunday first, of 24 hours each, from midnight: the commits made in
+/// each, in the time zone of each commit, as GitHub counts them. Of hours or days with as
+/// many commits, the first is the peak, from Sunday at midnight. Each is `null` when there
+/// were no commits. GitHub does not count the commits of its largest repositories by hour:
+/// `too_large` then says so, and there are none.
+///
+/// Its statuses are those of [`commit_activity`].
+pub async fn hours(
+    State(cache): State<Arc<Cache>>,
+    viewer: Viewer,
+    Path((owner, repo)): Path<(String, String)>,
+) -> Response {
+    let repository = match under(&cache, viewer, &owner, &repo).await {
+        Ok(repository) => repository,
+        Err(code) => return status(code),
+    };
+    let path = repository.path(&["stats", "punch_card"]);
+    let card = cache
+        .get(&repository.viewer, &repository.dashboard, &path)
+        .await;
+    let card = match card {
+        Err(error) if too_large_to_count(&error) => {
+            let mut none = punch_card(&Value::Null).expect("nothing is an empty punch card");
+            none["too_large"] = true.into();
+            return respond(none);
+        }
+        card => match data(card) {
+            Ok(card) => card.data,
+            Err(code) => return status(code),
+        },
+    };
+    match punch_card(&card) {
+        Some(hours) => respond(hours),
+        None => status(StatusCode::BAD_GATEWAY),
+    }
+}
+
+/// Whether GitHub refused to compute a statistic of a repository by author or by hour, as it
+/// may when its history is too large to: with a 403, as for its contributors, or a 422, as
+/// for its additions and deletions. A rate limit is not a refusal.
+fn too_large_to_count(error: &cache::Error) -> bool {
+    too_large(error)
+        || matches!(
+            error,
+            cache::Error::GitHub(github::Error::Status { status: 422, .. })
+        )
 }
 
 /// `POST /-/api/repositories/{owner}/{repo}/refresh`: makes the next requests for the
@@ -761,6 +979,27 @@ pub(crate) fn release(release: &Value) -> Option<Value> {
 /// oldest first. `None` if a week lacks its start or its count. GitHub has no content, or
 /// `{}` or `[]`, for an empty repository.
 pub(crate) fn weeks(activity: &Value) -> Option<Vec<Value>> {
+    Some(
+        activity_weeks(activity)?
+            .iter()
+            .map(|week| json!({ "week": date(week.start), "commits": week.commits }))
+            .collect(),
+    )
+}
+
+/// A week of a repository's commit activity, as GitHub counts it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Week {
+    /// The Sunday it starts on, at midnight UTC.
+    pub start: DateTimeUtc,
+    pub commits: u64,
+    /// Its commits on each day, Sunday first, if GitHub counted them by day.
+    pub days: Option<[u64; 7]>,
+}
+
+/// The weeks of commit activity that GitHub gave, as [`weeks`] reads them, with the
+/// commits of each day.
+pub(crate) fn activity_weeks(activity: &Value) -> Option<Vec<Week>> {
     let weeks = match activity {
         Value::Array(weeks) => weeks.as_slice(),
         Value::Null => &[],
@@ -770,20 +1009,315 @@ pub(crate) fn weeks(activity: &Value) -> Option<Vec<Value>> {
     let mut weeks = weeks
         .iter()
         .map(|week| {
-            let start = DateTimeUtc::from_timestamp(week.get("week")?.as_i64()?, 0)?;
-            Some((start, week.get("total")?.as_u64()?))
+            let days = week.get("days").and_then(Value::as_array).and_then(|days| {
+                let days: Vec<u64> = days.iter().map(Value::as_u64).collect::<Option<_>>()?;
+                <[u64; 7]>::try_from(days).ok()
+            });
+            Some(Week {
+                start: DateTimeUtc::from_timestamp(week.get("week")?.as_i64()?, 0)?,
+                commits: week.get("total")?.as_u64()?,
+                days,
+            })
         })
         .collect::<Option<Vec<_>>>()?;
-    weeks.sort_by_key(|(start, _)| *start);
+    weeks.sort_by_key(|week| week.start);
     let old = weeks.len().saturating_sub(WEEKS);
-    Some(
-        weeks[old..]
-            .iter()
-            .map(|(start, commits)| {
-                json!({ "week": start.date_naive().to_string(), "commits": commits })
+    weeks.drain(..old);
+    Some(weeks)
+}
+
+/// The day of `at`, as the UI is told a week's, such as `2026-10-18`.
+pub(crate) fn date(at: DateTimeUtc) -> String {
+    at.date_naive().to_string()
+}
+
+/// The Sunday at midnight UTC that starts the week of `at`, as GitHub's weeks start.
+pub(crate) fn week_of(at: DateTimeUtc) -> DateTimeUtc {
+    let day = at.date_naive();
+    let sunday = day - Days::new(u64::from(day.weekday().num_days_from_sunday()));
+    sunday.and_time(Default::default()).and_utc()
+}
+
+/// The start of the first of the 52 weeks that end with the week starting at `last`.
+pub(crate) fn period_from(last: DateTimeUtc) -> DateTimeUtc {
+    last - TimeDelta::weeks(i64::try_from(WEEKS).unwrap_or(i64::MAX) - 1)
+}
+
+/// What Highlights tell of the repository's `weeks` of commit activity and its `releases`,
+/// as [`highlights`] answers. `now` is only for the period of a repository without weeks.
+fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
+    let (from, to) = match (weeks.first(), weeks.last()) {
+        (Some(first), Some(last)) => (first.start, last.start),
+        _ => {
+            let to = week_of(now);
+            (period_from(to), to)
+        }
+    };
+    let commits: u64 = weeks.iter().map(|week| week.commits).sum();
+    let active = weeks.iter().filter(|week| week.commits > 0).count();
+    // The latest of the busiest, so `>=`.
+    let busiest_week = weeks
+        .iter()
+        .filter(|week| week.commits > 0)
+        .fold(None::<&Week>, |busiest, week| match busiest {
+            Some(busiest) if busiest.commits > week.commits => Some(busiest),
+            _ => Some(week),
+        })
+        .map(|week| json!({ "week": date(week.start), "commits": week.commits }));
+    let weekdays = weeks.iter().try_fold([0u64; 7], |mut sums, week| {
+        for (sum, day) in sums.iter_mut().zip(week.days?) {
+            *sum = sum.saturating_add(day);
+        }
+        Some(sums)
+    });
+    // The first from Sunday of the busiest, so `>`.
+    let busiest_weekday = weekdays.and_then(|weekdays| {
+        let (day, commits) =
+            weekdays
+                .iter()
+                .enumerate()
+                .fold((0, 0), |(best, most), (day, commits)| {
+                    if *commits > most {
+                        (day, *commits)
+                    } else {
+                        (best, most)
+                    }
+                });
+        (commits > 0).then(|| json!({ "day": day, "commits": commits }))
+    });
+    json!({
+        "from": date(from),
+        "to": date(to),
+        "commits": commits,
+        "active_weeks": active,
+        "busiest_week": busiest_week,
+        "weekdays": weekdays,
+        "busiest_weekday": busiest_weekday,
+        "longest_run": longest_run(weeks),
+        "releases": shipped(releases, from),
+    })
+}
+
+/// The longest run of weeks in a row with commits, the latest of those as long, as
+/// [`highlights`] tells it, or `null` if no week had any.
+fn longest_run(weeks: &[Week]) -> Value {
+    let mut longest: Option<(&Week, &Week, usize)> = None;
+    let mut run: Option<(&Week, usize)> = None;
+    let mut previous: Option<&Week> = None;
+    for week in weeks {
+        let follows = previous.is_some_and(|previous| {
+            previous.commits > 0 && week.start - previous.start == TimeDelta::weeks(1)
+        });
+        run = match (week.commits > 0, run) {
+            (false, _) => None,
+            (true, Some((first, length))) if follows => Some((first, length + 1)),
+            (true, _) => Some((week, 1)),
+        };
+        if let Some((first, length)) = run
+            && longest.is_none_or(|(_, _, most)| length >= most)
+        {
+            longest = Some((first, week, length));
+        }
+        previous = Some(week);
+    }
+    match longest {
+        Some((first, last, length)) => {
+            json!({ "weeks": length, "from": date(first.start), "to": date(last.start) })
+        }
+        None => Value::Null,
+    }
+}
+
+/// The releases published from `from` on, of those `releases` lists, as [`highlights`]
+/// tells them.
+fn shipped(releases: &List, from: DateTimeUtc) -> Value {
+    let published = |release: &Value| -> Option<DateTimeUtc> {
+        let at = text(release, "published_at").or_else(|| text(release, "created_at"))?;
+        at.parse().ok()
+    };
+    let mut count = 0u64;
+    let mut prereleases = 0u64;
+    let mut latest: Option<(DateTimeUtc, &Value)> = None;
+    for release in &releases.items {
+        let draft = release.get("draft") == Some(&Value::Bool(true));
+        let Some(at) = published(release).filter(|at| *at >= from) else {
+            continue;
+        };
+        if draft || text(release, "tag_name").is_none() {
+            continue;
+        }
+        count += 1;
+        if release.get("prerelease") == Some(&Value::Bool(true)) {
+            prereleases += 1;
+        } else if latest.is_none_or(|(newest, _)| at > newest) {
+            latest = Some((at, release));
+        }
+    }
+    // GitHub lists the newest first. Past the page, there may be more in the period if the
+    // oldest it lists is in it.
+    let oldest = releases.items.iter().filter_map(published).min();
+    let more = releases.truncated && oldest.is_some_and(|at| at >= from);
+    json!({
+        "count": count,
+        "prereleases": prereleases,
+        "more": more,
+        "latest": latest.and_then(|(_, release)| self::release(release)),
+    })
+}
+
+/// What [`CONTRIBUTIONS`] keeps of GitHub's statistics of a repository's contributors: of
+/// each author with commits in the last 52 weeks that GitHub counted, their account, as far
+/// as BuhTig shows it, and those weeks' commits, as `[week, commits]`,
+///
+/// ```json
+/// {"to": 1792800000, "listed": 100,
+///  "authors": [{"login": "alice" | null, "avatar_url": …, "html_url": …,
+///               "weeks": [[1792800000, 3], …]}]}
+/// ```
+///
+/// `to` is the start of the last week, as a Unix timestamp, or `null` when there are no
+/// weeks, and `listed` how many authors GitHub listed. It depends on GitHub's answer alone:
+/// the 52 weeks are those up to the last that GitHub gave. Anything but a list, or nothing,
+/// is kept as it is, for [`top_committers`] to refuse.
+fn recent_contributions(data: Value) -> Value {
+    let authors = match data {
+        Value::Array(authors) => authors,
+        Value::Null => Vec::new(),
+        Value::Object(ref object) if object.is_empty() => Vec::new(),
+        other => return other,
+    };
+    let weeks = |author: &Value| -> Vec<(i64, u64)> {
+        let weeks = author.get("weeks").and_then(Value::as_array);
+        weeks
+            .into_iter()
+            .flatten()
+            .filter_map(|week| Some((week.get("w")?.as_i64()?, week.get("c")?.as_u64()?)))
+            .collect()
+    };
+    let to = authors.iter().flat_map(weeks).map(|(week, _)| week).max();
+    let from = to.map(|to| {
+        let weeks = i64::try_from(WEEKS).unwrap_or(i64::MAX) - 1;
+        to.saturating_sub(weeks.saturating_mul(TimeDelta::weeks(1).num_seconds()))
+    });
+    let kept: Vec<Value> = authors
+        .iter()
+        .filter_map(|author| {
+            let recent: Vec<Value> = weeks(author)
+                .into_iter()
+                .filter(|(week, commits)| from.is_some_and(|from| *week >= from) && *commits > 0)
+                .map(|(week, commits)| json!([week, commits]))
+                .collect();
+            if recent.is_empty() {
+                return None;
+            }
+            let account = author.get("author").filter(|account| account.is_object());
+            let member = |key| account.and_then(|account| account.get(key)).cloned();
+            Some(json!({
+                "login": account.and_then(|account| text(account, "login")),
+                "avatar_url": member("avatar_url"),
+                "html_url": member("html_url"),
+                "weeks": recent,
+            }))
+        })
+        .collect();
+    json!({ "to": to, "listed": authors.len(), "authors": kept })
+}
+
+/// What [`committers`] answers, from what [`CONTRIBUTIONS`] kept. `None` if it kept
+/// anything else, as it does of an answer from GitHub that is not a list.
+fn top_committers(kept: &Value) -> Option<Value> {
+    let to = match kept.get("to")? {
+        Value::Null => None,
+        to => Some(DateTimeUtc::from_timestamp(to.as_i64()?, 0)?),
+    };
+    let listed = kept.get("listed")?.as_u64()?;
+    let mut authors = Vec::new();
+    for author in kept.get("authors")?.as_array()? {
+        let mut commits = 0u64;
+        for week in author.get("weeks")?.as_array()? {
+            commits = commits.saturating_add(week.get(1)?.as_u64()?);
+        }
+        authors.push((commits, author));
+    }
+    let commits = authors
+        .iter()
+        .fold(0u64, |sum, (commits, _)| sum.saturating_add(*commits));
+    let mut named: Vec<(u64, &str, &Value)> = authors
+        .iter()
+        .filter_map(|(commits, author)| Some((*commits, text(author, "login")?, *author)))
+        .collect();
+    named.sort_by(|(one, login, _), (other, other_login, _)| {
+        other.cmp(one).then(login.cmp(other_login))
+    });
+    let committers: Vec<Value> = named
+        .into_iter()
+        .take(COMMITTERS)
+        .map(|(commits, login, author)| {
+            json!({
+                "login": login,
+                "avatar_url": link(author.get("avatar_url"), &["https"]),
+                "url": page(author.get("html_url")),
+                "commits": commits,
             })
-            .collect(),
-    )
+        })
+        .collect();
+    Some(json!({
+        "from": to.map(|to| date(period_from(to))),
+        "to": to.map(date),
+        "committers": committers,
+        "authors": authors.len(),
+        "commits": commits,
+        "listed": listed,
+        "capped": listed >= LISTED_MAX,
+        "too_large": false,
+    }))
+}
+
+/// What [`hours`] answers, from GitHub's punch card: `[day, hour, commits]` for each hour
+/// of the week. `None` unless it is one, or nothing, as for an empty repository.
+fn punch_card(card: &Value) -> Option<Value> {
+    let entries = match card {
+        Value::Array(entries) => entries.as_slice(),
+        Value::Null => &[],
+        Value::Object(object) if object.is_empty() => &[],
+        _ => return None,
+    };
+    let mut hours = [[0u64; 24]; 7];
+    for entry in entries {
+        let [day, hour, commits] = entry.as_array()?.as_slice() else {
+            return None;
+        };
+        let day = usize::try_from(day.as_u64()?).ok()?;
+        let hour = usize::try_from(hour.as_u64()?).ok()?;
+        let cell = hours.get_mut(day)?.get_mut(hour)?;
+        *cell = cell.saturating_add(commits.as_u64()?);
+    }
+    /// The first of the counts with the most commits, unless none has any.
+    fn busiest<K>(counts: impl Iterator<Item = (K, u64)>) -> Option<(K, u64)> {
+        // The first, so only a count above the best replaces it.
+        counts.fold(None, |best, (key, commits)| match best {
+            Some((_, most)) if most >= commits => best,
+            _ if commits > 0 => Some((key, commits)),
+            _ => best,
+        })
+    }
+    let peak =
+        busiest((0..7).flat_map(|day| (0..24).map(move |hour| ((day, hour), hours[day][hour]))));
+    let busiest_day = busiest((0..7).map(|day| (day, hours[day].iter().sum::<u64>())));
+    let busiest_hour =
+        busiest((0..24).map(|hour| (hour, (0..7).map(|day| hours[day][hour]).sum::<u64>())));
+    let commits: u64 = hours.iter().flatten().sum();
+    Some(json!({
+        "hours": hours,
+        "commits": commits,
+        "peak": peak.map(|((day, hour), commits)| {
+            json!({ "day": day, "hour": hour, "commits": commits })
+        }),
+        "busiest_day": busiest_day.map(|(day, commits)| json!({ "day": day, "commits": commits })),
+        "busiest_hour": busiest_hour
+            .map(|(hour, commits)| json!({ "hour": hour, "commits": commits })),
+        "too_large": false,
+    }))
 }
 
 /// The languages' bytes as the chart shows them: the 8 with the most, most first and then
@@ -1122,6 +1656,86 @@ mod tests {
         Value::from(weeks).to_string()
     }
 
+    /// The start of the last week of `Acme/Widget`'s commit activity: Sunday 2026-10-18.
+    const LAST_WEEK: i64 = 1_761_436_800 + 51 * WEEK_SECONDS;
+
+    const WEEK_SECONDS: i64 = 7 * 24 * 60 * 60;
+
+    /// GitHub's statistics of `Acme/Widget`'s contributors: each one's commits in each week
+    /// of its history, the last 60, up to the last of its commit activity.
+    fn contributions() -> String {
+        // Weeks before the last, with their commits.
+        let author = |login: Option<&str>, commits: &[(i64, u64)]| {
+            let weeks: Vec<Value> = (0..60)
+                .rev()
+                .map(|before| {
+                    let c = commits
+                        .iter()
+                        .find(|(week, _)| *week == before)
+                        .map_or(0, |(_, c)| *c);
+                    json!({"w": LAST_WEEK - before * WEEK_SECONDS, "a": c * 10, "d": c, "c": c})
+                })
+                .collect();
+            let account = login.map(|login| {
+                json!({"login": login,
+                       "avatar_url": format!("https://avatars.githubusercontent.com/{login}"),
+                       "html_url": format!("https://github.com/{login}"),
+                       "email": format!("{login}@example.com")})
+            });
+            json!({"author": account, "total": commits.iter().map(|(_, c)| c).sum::<u64>(),
+                   "weeks": weeks})
+        };
+        let mallory = json!({"author": {"login": "mallory",
+                                        "avatar_url": "http://avatars.example/u/3",
+                                        "html_url": "javascript:alert(1)"},
+                             "total": 3, "weeks": [{"w": LAST_WEEK, "a": 0, "d": 0, "c": 3}]});
+        Value::from(vec![
+            // 10 in the last 10 weeks, and many more before the period.
+            author(
+                Some("alice"),
+                &[
+                    (0, 1),
+                    (1, 1),
+                    (2, 1),
+                    (3, 1),
+                    (4, 1),
+                    (5, 1),
+                    (6, 1),
+                    (7, 1),
+                    (8, 1),
+                    (9, 1),
+                    (55, 100),
+                ],
+            ),
+            author(Some("bob"), &[(20, 20)]),
+            // GitHub knows no account of them.
+            author(None, &[(3, 7)]),
+            // As many as alice.
+            author(Some("carol"), &[(30, 10)]),
+            // Only in the week before the period.
+            author(Some("dave"), &[(52, 50)]),
+            mallory,
+            // In the first week of the period.
+            author(Some("frank"), &[(51, 1)]),
+            author(Some("eve"), &[(40, 1)]),
+        ])
+        .to_string()
+    }
+
+    /// GitHub's punch card of `Acme/Widget`: every hour of the week, a few with commits.
+    fn punch_card_answer() -> String {
+        let commits = |day: u64, hour: u64| match (day, hour) {
+            (1, 9) => 10,
+            // As many as each other.
+            (2, 14) | (3, 14) => 25,
+            _ => 0,
+        };
+        let hours: Vec<Value> = (0..7)
+            .flat_map(|day| (0..24).map(move |hour| json!([day, hour, commits(day, hour)])))
+            .collect();
+        Value::from(hours).to_string()
+    }
+
     /// A stub GitHub with the repositories `Acme/Widget`, `acme/bare` and `acme/odd`, two
     /// with issues or pull requests turned off, one that was renamed to `Acme/Widget`, and a
     /// few odd answers. Like GitHub, it ignores the case of names in paths.
@@ -1160,13 +1774,20 @@ mod tests {
                 ),
                 // GitHub is still computing its statistics.
                 "/repos/acme/busy" => answer(200, &[], r#"{"full_name": "acme/busy"}"#),
-                "/repos/acme/busy/stats/commit_activity" => answer(202, &[], "{}"),
+                "/repos/acme/busy/stats/commit_activity"
+                | "/repos/acme/busy/stats/contributors"
+                | "/repos/acme/busy/stats/punch_card" => answer(202, &[], "{}"),
                 // GitHub does not list its contributors.
                 "/repos/acme/huge" => answer(200, &[], r#"{"full_name": "acme/huge"}"#),
-                "/repos/acme/huge/contributors" => answer(
+                "/repos/acme/huge/contributors" | "/repos/acme/huge/stats/contributors" => answer(
                     403,
                     &[],
                     r#"{"message": "The history or contributor list is too large to list contributors for this repository via the API.", "status": "403"}"#,
+                ),
+                "/repos/acme/huge/stats/punch_card" => answer(
+                    422,
+                    &[],
+                    r#"{"message": "The repository is too large to compute statistics for.", "status": "422"}"#,
                 ),
                 // Issues are turned off, and on the other also pull requests.
                 "/repos/acme/mirror" => answer(
@@ -1187,6 +1808,8 @@ mod tests {
                 "/repos/acme/widget/issues" => answer(200, &[], ISSUES),
                 "/repos/acme/widget/commits" => answer(200, &[], COMMITS),
                 "/repos/acme/widget/releases" => answer(200, &[], RELEASES),
+                "/repos/acme/widget/stats/contributors" => answer(200, &[], &contributions()),
+                "/repos/acme/widget/stats/punch_card" => answer(200, &[], &punch_card_answer()),
                 "/repos/acme/mirror/issues" => answer(
                     200,
                     &[],
@@ -1196,9 +1819,10 @@ mod tests {
                          "pull_request": {"merged_at": null}}]"#,
                 ),
                 // As for an empty repository.
-                "/repos/acme/bare/stats/commit_activity" | "/repos/acme/bare/contributors" => {
-                    answer(204, &[], "")
-                }
+                "/repos/acme/bare/stats/commit_activity"
+                | "/repos/acme/bare/contributors"
+                | "/repos/acme/bare/stats/contributors"
+                | "/repos/acme/bare/stats/punch_card" => answer(204, &[], ""),
                 "/repos/acme/bare/languages" => answer(200, &[], "{}"),
                 "/repos/acme/bare/commits" => answer(
                     409,
@@ -1214,6 +1838,10 @@ mod tests {
                     r#"[{"week": 1761436800, "days": [1, 0, 0, 0, 0, 0, 0]}]"#,
                 ),
                 "/repos/acme/odd/languages" => answer(200, &[], r#"["Rust"]"#),
+                "/repos/acme/odd/stats/contributors" => {
+                    answer(200, &[], r#"{"message": "Not computed"}"#)
+                }
+                "/repos/acme/odd/stats/punch_card" => answer(200, &[], "[[7, 0, 1]]"),
                 "/repos/acme/odd/contributors"
                 | "/repos/acme/odd/issues"
                 | "/repos/acme/odd/commits"
@@ -1233,7 +1861,7 @@ mod tests {
                 {
                     let path = request.uri().path();
                     let last = if path.ends_with("/releases") {
-                        37
+                        137
                     } else {
                         1234
                     };
@@ -1270,6 +1898,16 @@ mod tests {
                         r#"<https://api.github.com{path}?per_page={per_page}&page=2>; rel="next""#
                     );
                     answer(200, &[("link", &next)], &Value::from(items).to_string())
+                }
+                // GitHub's statistics list as many contributors as they ever do.
+                "/repos/acme/crowded/stats/contributors" => {
+                    let authors: Vec<Value> = (0..100)
+                        .map(|n| {
+                            json!({"author": {"login": format!("c{n:02}")}, "total": 1,
+                                   "weeks": [{"w": LAST_WEEK, "a": 0, "d": 0, "c": 1}]})
+                        })
+                        .collect();
+                    answer(200, &[], &Value::from(authors).to_string())
                 }
                 "/repos/acme/nameless" => answer(200, &[], r#"{"private": false}"#),
                 "/repos/acme/broken" => answer(500, &[], r#"{"message": "Server Error"}"#),
@@ -1355,10 +1993,13 @@ mod tests {
         Issues,
         Commits,
         Releases,
+        Highlights,
+        Committers,
+        Hours,
     }
 
     impl Api {
-        const ALL: [Api; 8] = [
+        const ALL: [Api; 11] = [
             Api::Summary,
             Api::Stats,
             Api::CommitActivity,
@@ -1367,6 +2008,9 @@ mod tests {
             Api::Issues,
             Api::Commits,
             Api::Releases,
+            Api::Highlights,
+            Api::Committers,
+            Api::Hours,
         ];
     }
 
@@ -1392,6 +2036,9 @@ mod tests {
             Api::Issues => issues(cache, visitor, names).await,
             Api::Commits => commits(cache, visitor, names).await,
             Api::Releases => releases(cache, visitor, names).await,
+            Api::Highlights => highlights(cache, visitor, names).await,
+            Api::Committers => committers(cache, visitor, names).await,
+            Api::Hours => hours(cache, visitor, names).await,
         };
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let status = response.status();
@@ -1780,20 +2427,34 @@ mod tests {
     async fn statistics_github_is_still_computing_are_asked_for_again() {
         let stub = github();
         let cache = cache(&stub, 30).await;
-        for _ in 0..2 {
-            assert_eq!(
-                ask(&cache, Api::CommitActivity, "acme", "busy").await,
-                (StatusCode::ACCEPTED, Value::Null)
-            );
+        for api in [
+            Api::CommitActivity,
+            Api::Highlights,
+            Api::Committers,
+            Api::Hours,
+        ] {
+            for _ in 0..2 {
+                assert_eq!(
+                    ask(&cache, api, "acme", "busy").await,
+                    (StatusCode::ACCEPTED, Value::Null),
+                    "{api:?}"
+                );
+            }
         }
         // Nothing is cached of what GitHub has yet to compute.
         let asked = stub.urls();
-        let computing = "https://api.github.com/repos/acme/busy/stats/commit_activity";
-        assert_eq!(
-            asked.iter().filter(|url| *url == computing).count(),
-            2,
-            "{asked:?}"
-        );
+        for (statistic, times) in [
+            ("commit_activity", 4),
+            ("contributors", 2),
+            ("punch_card", 2),
+        ] {
+            let computing = format!("https://api.github.com/repos/acme/busy/stats/{statistic}");
+            assert_eq!(
+                asked.iter().filter(|url| **url == computing).count(),
+                times,
+                "{asked:?}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1895,7 +2556,7 @@ mod tests {
                 releases["releases"].as_array().unwrap().len(),
                 &releases["count"]
             ),
-            (5, &json!(37))
+            (5, &json!(137))
         );
         // Both are then cached.
         assert_eq!(
@@ -1911,7 +2572,7 @@ mod tests {
                 "https://api.github.com/repos/acme/crowded/contributors?per_page=1",
                 "https://api.github.com/repos/acme/crowded/contributors?per_page=10",
                 "https://api.github.com/repos/acme/crowded/releases?per_page=1",
-                "https://api.github.com/repos/acme/crowded/releases?per_page=5",
+                "https://api.github.com/repos/acme/crowded/releases?per_page=100",
             ]
         );
     }
@@ -2191,11 +2852,423 @@ mod tests {
         );
         assert!(
             stub.urls().contains(
-                &"https://api.github.com/repos/Acme/Widget/releases?per_page=5".to_owned()
+                &"https://api.github.com/repos/Acme/Widget/releases?per_page=100".to_owned()
             ),
             "{:?}",
             stub.urls()
         );
+    }
+
+    #[tokio::test]
+    async fn highlights_sum_up_the_last_52_weeks() {
+        let stub = github();
+        let cache = cache(&stub, 30).await;
+        let expected = json!({
+            "from": "2025-10-26",
+            "to": "2026-10-18",
+            // 0 + 1 + … + 51.
+            "commits": 1326,
+            "active_weeks": 51,
+            "busiest_week": {"week": "2026-10-18", "commits": 51},
+            // All on Sundays.
+            "weekdays": [1326, 0, 0, 0, 0, 0, 0],
+            "busiest_weekday": {"day": 0, "commits": 1326},
+            // All but the first week.
+            "longest_run": {"weeks": 51, "from": "2025-11-02", "to": "2026-10-18"},
+            // Of the releases in the period, neither the draft nor the release without a tag:
+            // a prerelease, and two releases, the latest of which is v2.1.0.
+            "releases": {
+                "count": 3,
+                "prereleases": 1,
+                "more": false,
+                "latest": {
+                    "tag": "v2.1.0",
+                    "published_at": "2026-10-01T12:00:00Z",
+                    "url": "https://github.com/Acme/Widget/releases/tag/v2.1.0",
+                },
+            },
+        });
+        assert_eq!(
+            ask(&cache, Api::Highlights, "acme", "gadget").await,
+            (StatusCode::OK, expected.clone())
+        );
+        // Under the names of the repository it was renamed to, the releases as the releases
+        // widget reads them, and then from the cache: the widget asks GitHub nothing more.
+        assert_eq!(
+            ask(&cache, Api::Highlights, "acme", "gadget").await,
+            (StatusCode::OK, expected)
+        );
+        assert_eq!(
+            ask(&cache, Api::Releases, "acme", "gadget").await.0,
+            StatusCode::OK
+        );
+        let mut urls = stub.urls();
+        urls.sort();
+        urls.dedup();
+        assert_eq!(
+            urls,
+            [
+                "https://api.github.com/repos/Acme/Widget/releases?per_page=100",
+                "https://api.github.com/repos/Acme/Widget/stats/commit_activity",
+                "https://api.github.com/repos/acme/gadget",
+                "https://api.github.com/repositories/42",
+            ]
+        );
+        assert_eq!(stub.urls().len(), 4);
+    }
+
+    /// Weeks from Sunday 2026-01-04 with `commits` each, by day if `days`.
+    fn weeks_of(commits: &[u64], days: bool) -> Vec<Week> {
+        let first: DateTimeUtc = "2026-01-04T00:00:00Z".parse().unwrap();
+        commits
+            .iter()
+            .zip(0..)
+            .map(|(commits, week)| Week {
+                start: first + TimeDelta::weeks(week),
+                commits: *commits,
+                days: days.then_some([0, 0, 0, *commits, 0, 0, 0]),
+            })
+            .collect()
+    }
+
+    fn no_releases() -> List {
+        List {
+            items: Vec::new(),
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn highlights_ties_go_to_the_latest_week_and_run() {
+        let now = "2027-01-01T00:00:00Z".parse().unwrap();
+        let weeks = weeks_of(&[4, 4, 0, 2, 9, 0, 9, 1, 0, 3, 3], true);
+        let year = year(&weeks, &no_releases(), now);
+        assert_eq!(year["from"], "2026-01-04");
+        assert_eq!(year["to"], "2026-03-15");
+        assert_eq!(year["commits"], 35);
+        assert_eq!(year["active_weeks"], 8);
+        // Two weeks of 9: the latest.
+        assert_eq!(
+            year["busiest_week"],
+            json!({"week": "2026-02-15", "commits": 9})
+        );
+        assert_eq!(year["weekdays"], json!([0, 0, 0, 35, 0, 0, 0]));
+        assert_eq!(year["busiest_weekday"], json!({"day": 3, "commits": 35}));
+        // Four runs of two weeks: the latest.
+        assert_eq!(
+            year["longest_run"],
+            json!({"weeks": 2, "from": "2026-03-08", "to": "2026-03-15"})
+        );
+        // Weekdays with as many commits: the first from Sunday.
+        let mut even = weeks_of(&[1, 1], true);
+        even[0].days = Some([0, 1, 0, 0, 0, 0, 0]);
+        even[1].days = Some([0, 0, 0, 0, 0, 1, 0]);
+        assert_eq!(
+            super::year(&even, &no_releases(), now)["busiest_weekday"],
+            json!({"day": 1, "commits": 1})
+        );
+    }
+
+    #[test]
+    fn a_run_is_of_weeks_in_a_row() {
+        let now = "2027-01-01T00:00:00Z".parse().unwrap();
+        let mut weeks = weeks_of(&[1, 1, 1], true);
+        // A week that GitHub left out breaks the run.
+        weeks[2].start += TimeDelta::weeks(1);
+        assert_eq!(
+            year(&weeks, &no_releases(), now)["longest_run"],
+            json!({"weeks": 2, "from": "2026-01-04", "to": "2026-01-11"})
+        );
+    }
+
+    #[test]
+    fn a_year_without_commits_has_no_busiest_week() {
+        let now = "2027-01-01T00:00:00Z".parse().unwrap();
+        let year = year(&weeks_of(&[0; 52], true), &no_releases(), now);
+        assert_eq!(
+            (
+                &year["commits"],
+                &year["active_weeks"],
+                &year["busiest_week"],
+                &year["busiest_weekday"],
+                &year["longest_run"],
+            ),
+            (
+                &json!(0),
+                &json!(0),
+                &Value::Null,
+                &Value::Null,
+                &Value::Null
+            )
+        );
+        // Weeks that GitHub did not count by day.
+        let mut weeks = weeks_of(&[3, 1], true);
+        weeks[1].days = None;
+        let year = super::year(&weeks, &no_releases(), now);
+        assert_eq!(
+            (&year["weekdays"], &year["busiest_weekday"]),
+            (&Value::Null, &Value::Null)
+        );
+        assert_eq!(year["commits"], 4);
+        // Nor any weeks, as for an empty repository: the 52 weeks to now's.
+        let year = super::year(&[], &no_releases(), now);
+        assert_eq!(
+            (&year["from"], &year["to"]),
+            (&json!("2026-01-04"), &json!("2026-12-27"))
+        );
+    }
+
+    #[test]
+    fn activity_weeks_keep_their_days() {
+        let given = json!([
+            {"week": 1_761_436_800, "total": 3, "days": [1, 0, 0, 2, 0, 0, 0]},
+            {"week": 1_762_041_600, "total": 1, "days": [1, 0]},
+            {"week": 1_762_646_400, "total": 1},
+        ]);
+        let weeks = activity_weeks(&given).unwrap();
+        assert_eq!(
+            weeks.iter().map(|week| week.days).collect::<Vec<_>>(),
+            [Some([1, 0, 0, 2, 0, 0, 0]), None, None]
+        );
+        assert_eq!(date(weeks[0].start), "2025-10-26");
+    }
+
+    #[test]
+    fn weeks_start_on_sunday_at_midnight_utc() {
+        for (at, sunday) in [
+            ("2026-10-18T00:00:00Z", "2026-10-18T00:00:00Z"),
+            ("2026-10-24T23:59:59Z", "2026-10-18T00:00:00Z"),
+            ("2026-10-21T12:00:00Z", "2026-10-18T00:00:00Z"),
+        ] {
+            assert_eq!(
+                week_of(at.parse().unwrap()),
+                sunday.parse::<DateTimeUtc>().unwrap()
+            );
+        }
+        assert_eq!(
+            date(period_from("2026-10-18T00:00:00Z".parse().unwrap())),
+            "2025-10-26"
+        );
+    }
+
+    #[test]
+    fn releases_in_the_period_past_100_are_said_to_be_more() {
+        let from = "2026-01-04T00:00:00Z".parse().unwrap();
+        let release = |n: u32, at: &str| {
+            json!({"tag_name": format!("v{n}"), "published_at": at, "draft": false,
+                   "prerelease": false})
+        };
+        let page = |oldest: &str| List {
+            items: (0..99)
+                .map(|n| release(n, "2026-06-01T00:00:00Z"))
+                .chain([release(99, oldest)])
+                .collect(),
+            truncated: true,
+        };
+        let shipped_from = |list: &List| shipped(list, from);
+        // The page reaches back to the period's start, so more may be in it.
+        let all = shipped_from(&page("2026-01-04T00:00:00Z"));
+        assert_eq!((&all["count"], &all["more"]), (&json!(100), &json!(true)));
+        // Or before it, so there are no more.
+        let some = shipped_from(&page("2025-12-31T00:00:00Z"));
+        assert_eq!((&some["count"], &some["more"]), (&json!(99), &json!(false)));
+        // Releases whose dates GitHub does not tell are not counted.
+        let undated = List {
+            items: vec![json!({"tag_name": "v1"})],
+            truncated: true,
+        };
+        assert_eq!(
+            shipped_from(&undated),
+            json!({"count": 0, "prereleases": 0, "more": false, "latest": null})
+        );
+    }
+
+    #[tokio::test]
+    async fn committers_are_those_with_the_most_commits_in_the_last_52_weeks() {
+        let stub = github();
+        let cache = cache(&stub, 30).await;
+        let account = |login: &str, commits: u64| {
+            json!({
+                "login": login,
+                "avatar_url": format!("https://avatars.githubusercontent.com/{login}"),
+                "url": format!("https://github.com/{login}"),
+                "commits": commits,
+            })
+        };
+        assert_eq!(
+            ask(&cache, Api::Committers, "acme", "widget").await,
+            (
+                StatusCode::OK,
+                json!({
+                    "from": "2025-10-26",
+                    "to": "2026-10-18",
+                    "committers": [
+                        account("bob", 20),
+                        // As many as each other: by login.
+                        account("alice", 10),
+                        account("carol", 10),
+                        // Avatars only from https URLs, and links only to GitHub's pages.
+                        {"login": "mallory", "avatar_url": null, "url": null, "commits": 3},
+                        account("eve", 1),
+                    ],
+                    // Frank too, and the author whom GitHub knows no account of, but not
+                    // dave, whose commits were all before the period.
+                    "authors": 7,
+                    "commits": 52,
+                    "listed": 8,
+                    "capped": false,
+                    "too_large": false,
+                })
+            )
+        );
+        // Kept as only the period's commits, without email addresses.
+        let path = path_under("Acme/Widget", &["stats", "contributors"]);
+        let kept = cache.stored_shared(&path).await.unwrap();
+        assert_eq!(kept, None, "the whole answer is not cached");
+        assert_eq!(
+            stub.urls(),
+            [
+                "https://api.github.com/repos/acme/widget",
+                "https://api.github.com/repos/Acme/Widget/stats/contributors",
+            ]
+        );
+    }
+
+    #[test]
+    fn contributions_are_kept_for_the_last_52_weeks_only() {
+        let first = LAST_WEEK - 51 * WEEK_SECONDS;
+        let given = json!([
+            {"author": {"login": "alice", "avatar_url": "https://a.example/a",
+                        "html_url": "https://github.com/alice", "email": "alice@example.com",
+                        "id": 1},
+             "total": 9,
+             "weeks": [{"w": first - WEEK_SECONDS, "a": 1, "d": 1, "c": 5},
+                       {"w": first, "a": 1, "d": 1, "c": 1},
+                       {"w": first + WEEK_SECONDS, "a": 0, "d": 0, "c": 0},
+                       {"w": LAST_WEEK, "a": 1, "d": 1, "c": 3}]},
+            {"author": null, "total": 2, "weeks": [{"w": LAST_WEEK, "c": 2}]},
+            {"author": {"login": "bob"}, "total": 4,
+             "weeks": [{"w": first - WEEK_SECONDS, "c": 4}]},
+            {"author": {"login": "odd"}, "total": 1, "weeks": [{"w": "soon", "c": 1}]},
+            "odd",
+        ]);
+        assert_eq!(
+            recent_contributions(given),
+            json!({
+                "to": LAST_WEEK,
+                "listed": 5,
+                "authors": [
+                    {"login": "alice", "avatar_url": "https://a.example/a",
+                     "html_url": "https://github.com/alice",
+                     "weeks": [[first, 1], [LAST_WEEK, 3]]},
+                    {"login": null, "avatar_url": null, "html_url": null,
+                     "weeks": [[LAST_WEEK, 2]]},
+                ],
+            })
+        );
+        // What GitHub gives for an empty repository.
+        for empty in [Value::Null, json!({}), json!([])] {
+            assert_eq!(
+                recent_contributions(empty.clone()),
+                json!({"to": null, "listed": 0, "authors": []}),
+                "{empty}"
+            );
+        }
+        // Anything else is kept, to be refused.
+        let odd = json!({"message": "Not computed"});
+        assert_eq!(recent_contributions(odd.clone()), odd);
+        assert_eq!(top_committers(&odd), None);
+    }
+
+    #[tokio::test]
+    async fn committers_github_lists_100_are_said_to_be_capped() {
+        let stub = github();
+        let cache = cache(&stub, 30).await;
+        let (status, body) = ask(&cache, Api::Committers, "acme", "crowded").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            (
+                body["committers"].as_array().unwrap().len(),
+                &body["committers"][0]["login"],
+                &body["authors"],
+                &body["listed"],
+                &body["capped"],
+            ),
+            (5, &json!("c00"), &json!(100), &json!(100), &json!(true))
+        );
+    }
+
+    #[tokio::test]
+    async fn statistics_github_will_not_compute_are_said_to_be_too_large() {
+        let stub = github();
+        let cache = cache(&stub, 30).await;
+        assert_eq!(
+            ask(&cache, Api::Committers, "acme", "huge").await,
+            (
+                StatusCode::OK,
+                json!({
+                    "from": null, "to": null, "committers": [], "authors": null,
+                    "commits": null, "listed": null, "capped": false, "too_large": true,
+                })
+            )
+        );
+        let (status, hours) = ask(&cache, Api::Hours, "acme", "huge").await;
+        assert_eq!(
+            (
+                status,
+                &hours["too_large"],
+                &hours["commits"],
+                &hours["peak"]
+            ),
+            (StatusCode::OK, &json!(true), &json!(0), &Value::Null)
+        );
+    }
+
+    #[tokio::test]
+    async fn peak_hours_are_by_weekday_and_hour() {
+        let stub = github();
+        let cache = cache(&stub, 30).await;
+        let (status, hours) = ask(&cache, Api::Hours, "acme", "widget").await;
+        assert_eq!(status, StatusCode::OK);
+        let mut grid = [[0u64; 24]; 7];
+        grid[1][9] = 10;
+        grid[2][14] = 25;
+        grid[3][14] = 25;
+        assert_eq!(
+            hours,
+            json!({
+                "hours": grid,
+                "commits": 60,
+                // Of the hours and days with as many, the first from Sunday at midnight.
+                "peak": {"day": 2, "hour": 14, "commits": 25},
+                "busiest_day": {"day": 2, "commits": 25},
+                "busiest_hour": {"hour": 14, "commits": 50},
+                "too_large": false,
+            })
+        );
+        assert!(
+            stub.urls()
+                .contains(&"https://api.github.com/repos/Acme/Widget/stats/punch_card".to_owned()),
+            "{:?}",
+            stub.urls()
+        );
+    }
+
+    #[test]
+    fn punch_cards_are_read_only_as_github_gives_them() {
+        // An hour given twice counts twice.
+        let twice = punch_card(&json!([[0, 0, 1], [0, 0, 2]])).unwrap();
+        assert_eq!(twice["peak"], json!({"day": 0, "hour": 0, "commits": 3}));
+        for odd in [
+            json!([[7, 0, 1]]),
+            json!([[0, 24, 1]]),
+            json!([[0, 0]]),
+            json!([[0, 0, -1]]),
+            json!([["Sunday", 0, 1]]),
+            json!({"message": "Not computed"}),
+        ] {
+            assert_eq!(punch_card(&odd), None, "{odd}");
+        }
     }
 
     #[tokio::test]
@@ -2236,6 +3309,48 @@ mod tests {
             ask(&cache, Api::Releases, "acme", "bare").await,
             (StatusCode::OK, json!({"releases": [], "count": 0}))
         );
+        let (status, mut highlights) = ask(&cache, Api::Highlights, "acme", "bare").await;
+        assert_eq!(status, StatusCode::OK);
+        // The 52 weeks to this one.
+        let from = highlights.as_object_mut().unwrap().remove("from").unwrap();
+        let to = highlights.as_object_mut().unwrap().remove("to").unwrap();
+        assert_eq!(
+            from.as_str().unwrap(),
+            date(period_from(week_of(ChronoUtc::now())))
+        );
+        assert_eq!(to.as_str().unwrap(), date(week_of(ChronoUtc::now())));
+        assert_eq!(
+            highlights,
+            json!({
+                "commits": 0, "active_weeks": 0, "busiest_week": null,
+                "weekdays": [0, 0, 0, 0, 0, 0, 0], "busiest_weekday": null, "longest_run": null,
+                "releases": {"count": 0, "prereleases": 0, "more": false, "latest": null},
+            })
+        );
+        assert_eq!(
+            ask(&cache, Api::Committers, "acme", "bare").await,
+            (
+                StatusCode::OK,
+                json!({
+                    "from": null, "to": null, "committers": [], "authors": 0, "commits": 0,
+                    "listed": 0, "capped": false, "too_large": false,
+                })
+            )
+        );
+        let (status, hours) = ask(&cache, Api::Hours, "acme", "bare").await;
+        assert_eq!(
+            (
+                status,
+                &hours["commits"],
+                &hours["peak"],
+                &hours["busiest_day"]
+            ),
+            (StatusCode::OK, &json!(0), &Value::Null, &Value::Null)
+        );
+        assert_eq!(
+            hours["hours"],
+            serde_json::to_value([[0u64; 24]; 7]).unwrap()
+        );
     }
 
     #[tokio::test]
@@ -2270,6 +3385,9 @@ mod tests {
             Api::Issues,
             Api::Commits,
             Api::Releases,
+            Api::Highlights,
+            Api::Committers,
+            Api::Hours,
         ] {
             assert_eq!(
                 ask(&cache, api, "acme", "odd").await.0,

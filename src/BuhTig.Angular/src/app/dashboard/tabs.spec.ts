@@ -46,6 +46,7 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
   it('matches each tab at the path of the matching page on GitHub', () => {
     for (const [below, tab] of [
       ['activity', 'activity'],
+      ['pulse', 'highlights'],
       ['issues', 'issues'],
       ['pulls', 'pulls'],
       ['graphs/contributors', 'contributors'],
@@ -75,6 +76,7 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
       '/acme/widget/graphs',
       '/acme/widget/contributors',
       '/acme/widget/Issues',
+      '/acme/widget/pulse/x',
     ]) {
       expect(match(repositoryMatcher, path), path).toBeNull();
     }
@@ -92,7 +94,11 @@ describe('organizationMatcher (FR-NAV-01, FR-NAV-02)', () => {
     expect(match(organizationMatcher, '/angular')).toEqual({ org: 'angular', tab: 'overview' });
   });
 
-  it('matches its repositories and people at the paths of the matching pages on GitHub', () => {
+  it('matches its tabs at the paths of the matching pages on GitHub', () => {
+    expect(match(organizationMatcher, '/orgs/angular/insights')).toEqual({
+      org: 'angular',
+      tab: 'highlights',
+    });
     expect(match(organizationMatcher, '/orgs/angular/repositories')).toEqual({
       org: 'angular',
       tab: 'repositories',
@@ -108,6 +114,10 @@ describe('organizationMatcher (FR-NAV-01, FR-NAV-02)', () => {
       org: 'acme',
       tab: 'people',
     });
+    expect(match(organizationMatcher, '/orgs/acme/Insights')).toEqual({
+      org: 'acme',
+      tab: 'highlights',
+    });
   });
 
   it('leaves other paths to other routes, or to the server', () => {
@@ -118,6 +128,8 @@ describe('organizationMatcher (FR-NAV-01, FR-NAV-02)', () => {
       '/orgs/angular',
       '/orgs/angular/teams',
       '/orgs/angular/people/x',
+      '/orgs/angular/highlights',
+      '/orgs/angular/insights/activity',
       '/users/angular/people',
     ]) {
       expect(match(organizationMatcher, path), path).toBeNull();
@@ -130,6 +142,7 @@ describe("a dashboard's tabs", () => {
     expect(REPOSITORY_TABS.map(({ label }) => label)).toEqual([
       'Overview',
       'Activity',
+      'Highlights',
       'Issues',
       'Pull requests',
       'Contributors',
@@ -137,6 +150,7 @@ describe("a dashboard's tabs", () => {
     ]);
     expect(ORGANIZATION_TABS.map(({ label }) => label)).toEqual([
       'Overview',
+      'Highlights',
       'Repositories',
       'People',
     ]);
@@ -146,6 +160,7 @@ describe("a dashboard's tabs", () => {
     expect(REPOSITORY_TABS.map(({ tab }) => repositoryTabPath('acme/widget', tab))).toEqual([
       '/acme/widget',
       '/acme/widget/activity',
+      '/acme/widget/pulse',
       '/acme/widget/issues',
       '/acme/widget/pulls',
       '/acme/widget/graphs/contributors',
@@ -156,6 +171,7 @@ describe("a dashboard's tabs", () => {
   it("are at the paths of an organization's pages on GitHub", () => {
     expect(ORGANIZATION_TABS.map(({ tab }) => organizationTabPath('acme', tab))).toEqual([
       '/acme',
+      '/orgs/acme/insights',
       '/orgs/acme/repositories',
       '/orgs/acme/people',
     ]);
@@ -179,6 +195,7 @@ describe('dashboardOf', () => {
       '/acme/widget',
       '/acme/widget/issues',
       '/acme/widget/graphs/contributors',
+      '/acme/widget/pulse',
       '/acme/widget?tab=x',
       '/acme/widget#readme',
       '/acme/widget/',
@@ -188,7 +205,13 @@ describe('dashboardOf', () => {
   });
 
   it('tells which organization a URL is of, whatever its tab', () => {
-    for (const url of ['/acme', '/orgs/acme/repositories', '/orgs/acme/people', '/acme?q=1']) {
+    for (const url of [
+      '/acme',
+      '/orgs/acme/insights',
+      '/orgs/acme/repositories',
+      '/orgs/acme/people',
+      '/acme?q=1',
+    ]) {
       expect(dashboardOf(url), url).toBe('organization:acme');
     }
   });

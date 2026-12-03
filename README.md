@@ -58,6 +58,12 @@ figure at most once per `cache.ttl`, however many people see it, and shows the l
 had while GitHub is unreachable. To turn badges off, set `[sharing] embeds = false`. Private
 instances have none.
 
+Each dashboard's Highlights tab, at `/{owner}/{repo}/pulse` or `/orgs/{org}/insights`, sums up
+the last 52 weeks in one panel to screenshot and share: commits, the busiest week and weekday,
+the longest run of weeks with commits, releases, top committers and peak hours, or, for an
+organization, its most active and fastest-growing repositories. The panel names what it shows
+and where it is from, in the light or dark theme.
+
 ## Build
 
 ```sh
@@ -139,7 +145,12 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   show cached figures, or an error until it resets. GitHub
   computes a repository's commit activity when it is first asked for, so its chart may say
   "Calculating on GitHub…" for up to a minute while BuhTig asks again. GitHub does not list
-  the contributors of its very largest repositories, and their dashboards say so.
+  the contributors of its very largest repositories, and their dashboards say so. A
+  repository's Highlights ask GitHub for two more statistics per `cache.ttl`, its
+  contributors' commits by week and its punch card, which may say "Calculating" too.
+  BuhTig keeps only the last 52 weeks of the first, which GitHub gives for all of a
+  repository's history. GitHub counts no merges there and lists at most 100 authors, and
+  for the very largest repositories counts neither, which Highlights say.
 - **Sign-in:** users sign in with their GitHub account. GitHub asks them to let BuhTig
   identify them, and grants it nothing more: no private repositories or organization data,
   and nothing to write. Open BuhTig at `server.public_url`, since a sign-in started at
@@ -198,8 +209,11 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   repository's own dashboard's commit activity is. BuhTig asks for a sparkline only once
   its row comes into view, so a page of 25 repositories costs at most 25 requests per
   `cache.ttl`, and a visitor's sparklines count as one load of the organization's
-  dashboard. A repository's contributors and releases past one page are counted with one
-  more request each.
+  dashboard. Its Highlights compare the commits of at most 25 of its repositories, the
+  most starred of those pushed to in the last 52 weeks that are neither archived nor
+  forks, from the same cache as the sparklines: at most 25 more requests per `cache.ttl`,
+  which count as one load too. A repository's contributors past one page, and its
+  releases past 100, are counted with one more request each.
 - **Cache:** BuhTig keeps the GitHub data it shows in the database, and serves it for
   `cache.ttl` before it asks GitHub again. While GitHub is unreachable or rate-limited,
   dashboards show the latest data they have, with its age. Data fetched with a user's
@@ -225,12 +239,12 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   each page has a nonce of its own, which BuhTig's policy names. Errors give their status
   and nothing of how BuhTig works.
 - **URLs:** dashboards live at `/{owner}/{repo}` and `/{org}`, as on GitHub, and their tabs
-  at the paths of the matching pages on GitHub: `/{owner}/{repo}/activity`, `/issues`,
-  `/pulls`, `/graphs/contributors` and `/releases`, and `/orgs/{org}/repositories` and
-  `/orgs/{org}/people`. So replacing `github.com` with BuhTig's host in a GitHub link opens
-  the matching tab: deeper paths redirect to the tab that shows the same, such as
-  `/{owner}/{repo}/pull/42` to `/pulls` and `/commits` to `/activity`, or else to the
-  dashboard. A
+  at the paths of the matching pages on GitHub: `/{owner}/{repo}/activity`, `/pulse`,
+  `/issues`, `/pulls`, `/graphs/contributors` and `/releases`, and `/orgs/{org}/insights`,
+  `/orgs/{org}/repositories` and `/orgs/{org}/people`. So replacing `github.com` with
+  BuhTig's host in a GitHub link opens the matching tab: deeper paths redirect to the tab
+  that shows the same, such as `/{owner}/{repo}/pull/42` to `/pulls`, `/commits` to
+  `/activity` and `/pulse/monthly` to `/pulse`, or else to the dashboard. A
   dashboard switches to the names as GitHub spells them, and follows a repository that was
   renamed or transferred. BuhTig's own pages are under `/-/`. What is under `/-/api/` serves
   BuhTig's UI only; it is not a supported API and may change in any release.

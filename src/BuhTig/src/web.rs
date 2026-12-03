@@ -158,6 +158,10 @@ pub fn router(
             get(organizations::members).with_state(cache.clone()),
         )
         .route(
+            "/-/api/organizations/{org}/highlights",
+            get(organizations::highlights).with_state(cache.clone()),
+        )
+        .route(
             "/-/api/organizations/{org}/refresh",
             post(organizations::refresh).with_state(cache.clone()),
         )
@@ -202,6 +206,18 @@ pub fn router(
         .route(
             "/-/api/repositories/{owner}/{repo}/releases",
             get(repositories::releases).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/repositories/{owner}/{repo}/highlights",
+            get(repositories::highlights).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/repositories/{owner}/{repo}/highlights/committers",
+            get(repositories::committers).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/repositories/{owner}/{repo}/highlights/hours",
+            get(repositories::hours).with_state(cache.clone()),
         )
         .route(
             "/-/api/repositories/{owner}/{repo}/refresh",

@@ -7,19 +7,30 @@ import { IconName } from '../icon/icon';
 
 /** The tabs of a repository's dashboard. */
 export type RepositoryTab =
-  'overview' | 'activity' | 'issues' | 'pulls' | 'contributors' | 'releases';
+  'overview' | 'activity' | 'highlights' | 'issues' | 'pulls' | 'contributors' | 'releases';
 
 /** The tabs of an organization's dashboard. */
-export type OrganizationTab = 'overview' | 'repositories' | 'people';
+export type OrganizationTab = 'overview' | 'highlights' | 'repositories' | 'people';
 
 /** Where each of a repository's tabs is, below `/{owner}/{repo}`, as on GitHub. */
 const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
   overview: '',
   activity: 'activity',
+  highlights: 'pulse',
   issues: 'issues',
   pulls: 'pulls',
   contributors: 'graphs/contributors',
   releases: 'releases',
+};
+
+/**
+ * Where each of an organization's tabs but its overview is, below `/orgs/{org}`, as on GitHub:
+ * Highlights at the path of its Insights.
+ */
+const ORGANIZATION_PATHS: Record<Exclude<OrganizationTab, 'overview'>, string> = {
+  highlights: 'insights',
+  repositories: 'repositories',
+  people: 'people',
 };
 
 /** A tab, as a dashboard's tab bar shows it. */
@@ -32,6 +43,7 @@ export interface TabInfo<T extends string> {
 export const REPOSITORY_TABS: TabInfo<RepositoryTab>[] = [
   { tab: 'overview', label: 'Overview', icon: 'repo' },
   { tab: 'activity', label: 'Activity', icon: 'pulse' },
+  { tab: 'highlights', label: 'Highlights', icon: 'sparkle' },
   { tab: 'issues', label: 'Issues', icon: 'issue' },
   { tab: 'pulls', label: 'Pull requests', icon: 'pr' },
   { tab: 'contributors', label: 'Contributors', icon: 'people' },
@@ -40,6 +52,7 @@ export const REPOSITORY_TABS: TabInfo<RepositoryTab>[] = [
 
 export const ORGANIZATION_TABS: TabInfo<OrganizationTab>[] = [
   { tab: 'overview', label: 'Overview', icon: 'home' },
+  { tab: 'highlights', label: 'Highlights', icon: 'sparkle' },
   { tab: 'repositories', label: 'Repositories', icon: 'repo' },
   { tab: 'people', label: 'People', icon: 'people' },
 ];
@@ -52,7 +65,7 @@ export function repositoryTabPath(name: string, tab: RepositoryTab): string {
 
 /** The path of an organization's `tab`, such as `/orgs/org/people`, or `/org` for its overview. */
 export function organizationTabPath(org: string, tab: OrganizationTab): string {
-  return tab === 'overview' ? `/${org}` : `/orgs/${org}/${tab}`;
+  return tab === 'overview' ? `/${org}` : `/orgs/${org}/${ORGANIZATION_PATHS[tab]}`;
 }
 
 /** The tab of a repository's dashboard at `below`, the path below `/{owner}/{repo}`. */
@@ -78,8 +91,8 @@ export function repositoryMatcher(segments: UrlSegment[]): UrlMatchResult | null
 }
 
 /**
- * Matches an organization's dashboard, at `/{org}`, `/orgs/{org}/repositories` or
- * `/orgs/{org}/people`, whatever the letter case of `orgs` and the tab, giving the parameters
+ * Matches an organization's dashboard, at `/{org}` or one of its tabs below `/orgs/{org}`, such
+ * as `/orgs/{org}/people`, whatever the letter case of `orgs` and the tab, giving the parameters
  * `org` and `tab`.
  */
 export function organizationMatcher(segments: UrlSegment[]): UrlMatchResult | null {
@@ -89,14 +102,13 @@ export function organizationMatcher(segments: UrlSegment[]): UrlMatchResult | nu
       posParams: { org: segments[0], tab: new UrlSegment('overview', {}) },
     };
   }
-  const [orgs, org, tab] = segments;
-  const name = tab?.path.toLowerCase();
-  if (
-    segments.length === 3 &&
-    orgs.path.toLowerCase() === 'orgs' &&
-    (name === 'repositories' || name === 'people')
-  ) {
-    return { consumed: segments, posParams: { org, tab: new UrlSegment(name, {}) } };
+  const [orgs, org, below] = segments;
+  const path = below?.path.toLowerCase();
+  const tab = (Object.keys(ORGANIZATION_PATHS) as (keyof typeof ORGANIZATION_PATHS)[]).find(
+    (name) => ORGANIZATION_PATHS[name] === path,
+  );
+  if (segments.length === 3 && orgs.path.toLowerCase() === 'orgs' && tab !== undefined) {
+    return { consumed: segments, posParams: { org, tab: new UrlSegment(tab, {}) } };
   }
   return null;
 }

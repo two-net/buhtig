@@ -466,7 +466,11 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
     for path in [
         "/-/api/repositories/octo/public",
         "/-/api/repositories/octo/public/stats",
+        "/-/api/repositories/octo/public/highlights",
+        "/-/api/repositories/octo/public/highlights/committers",
+        "/-/api/repositories/octo/public/highlights/hours",
         "/-/api/organizations/octo",
+        "/-/api/organizations/octo/highlights",
         "/-/api/organizations/octo/repositories",
         "/-/api/organizations/octo/repositories/public/commit-activity",
         "/-/api/accounts/octo",

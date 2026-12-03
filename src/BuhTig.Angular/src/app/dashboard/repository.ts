@@ -17,6 +17,7 @@ import { TipHost } from '../tip/tip';
 import { RepositoryActivityTab } from '../repository/activity-tab';
 import { RepositoryContributorsTab } from '../repository/contributors';
 import { RepositoryHead } from '../repository/head';
+import { RepositoryHighlightsTab } from '../repository/highlights';
 import { RepositoryIssuesTab } from '../repository/issues';
 import { RepositoryOverview } from '../repository/overview';
 import { RepositoryReleasesTab } from '../repository/releases';
@@ -33,8 +34,9 @@ import { REPOSITORY_TABS, RepositoryTab, repositoryTabPath } from './tabs';
 /**
  * A repository's dashboard, at `/{owner}/{repo}` and its tabs below (FR-NAV-01): the header with
  * the search box filled in with the repository (UI-03), and its tabs, Overview, Activity,
- * Issues, Pull requests, Contributors and Releases, each with how many items it has. Then the
- * repository's head (FR-REPO-01), when its data was fetched (FR-DATA-06), and the tab's widgets.
+ * Highlights, Issues, Pull requests, Contributors and Releases, each with how many items it has.
+ * Then the repository's head (FR-REPO-01), when its data was fetched (FR-DATA-06), and the tab's
+ * widgets.
  * Each part of the repository loads once, as the first tab that shows it asks for it, so that
  * moving between tabs is instant.
  *
@@ -55,6 +57,7 @@ import { REPOSITORY_TABS, RepositoryTab, repositoryTabPath } from './tabs';
     RepositoryActivityTab,
     RepositoryContributorsTab,
     RepositoryHead,
+    RepositoryHighlightsTab,
     RepositoryIssuesTab,
     RepositoryOverview,
     RepositoryReleasesTab,
@@ -108,6 +111,9 @@ export class RepositoryDashboard implements RepositoryData {
   readonly issues = this.part((owner, repo) => this.resources.issues(owner, repo));
   readonly commits = this.part((owner, repo) => this.resources.commits(owner, repo));
   readonly releases = this.part((owner, repo) => this.resources.releases(owner, repo));
+  readonly highlights = this.part((owner, repo) => this.resources.highlights(owner, repo));
+  readonly committers = this.part((owner, repo) => this.resources.committers(owner, repo));
+  readonly hours = this.part((owner, repo) => this.resources.hours(owner, repo));
 
   /** What the tabs count, loaded with the dashboard, whatever its tab. */
   private readonly counted = {

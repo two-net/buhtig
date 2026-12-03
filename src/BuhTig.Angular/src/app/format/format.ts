@@ -46,6 +46,20 @@ const weekFormat = once(
 const monthFormat = once(
   (locale?: string) => new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }),
 );
+const weekdayFormat = once(
+  (locale?: string, style?: string) =>
+    new Intl.DateTimeFormat(locale, {
+      weekday: style === 'short' ? 'short' : 'long',
+      timeZone: 'UTC',
+    }),
+);
+const hourFormat = once(
+  (locale?: string) =>
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
+);
+const shortHourFormat = once(
+  (locale?: string) => new Intl.DateTimeFormat(locale, { hour: 'numeric', timeZone: 'UTC' }),
+);
 const listFormat = once(
   (locale?: string) => new Intl.ListFormat(locale, { style: 'short', type: 'unit' }),
 );
@@ -145,4 +159,36 @@ export function list(items: string[], locale?: string): string {
 export function percent(share: number, locale?: string): string {
   const format = percentFormat(locale);
   return share > 0 && share < 0.001 ? `<${format.format(0.001)}` : format.format(share);
+}
+
+/** Midnight UTC on the `day`th day of the week from Sunday, of a week long past. */
+function weekday(day: number, hour = 0): Date {
+  // 4 January 1970 was a Sunday.
+  return new Date(Date.UTC(1970, 0, 4 + day, hour));
+}
+
+/**
+ * The name of the `day`th day of the week, from 0 for Sunday, such as "Wednesday", or "Wed" in
+ * short, as GitHub's statistics number them.
+ */
+export function weekdayName(
+  day: number,
+  style: 'long' | 'short' = 'long',
+  locale?: string,
+): string {
+  return weekdayFormat(locale, style).format(weekday(day));
+}
+
+/**
+ * The `hour`th hour of a day, from 0 for the one from midnight, as a span of time, such as
+ * "2:00 PM–3:00 PM", or "14:00–15:00" where the day has 24 hours.
+ */
+export function hourRange(hour: number, locale?: string): string {
+  const format = hourFormat(locale);
+  return `${format.format(weekday(0, hour))}–${format.format(weekday(0, hour + 1))}`;
+}
+
+/** The `hour`th hour of a day, from 0 for midnight, in short, as an axis shows it, such as "2 PM". */
+export function hourLabel(hour: number, locale?: string): string {
+  return shortHourFormat(locale).format(weekday(0, hour));
 }
