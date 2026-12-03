@@ -84,8 +84,8 @@ export class ColumnChart {
 
   readonly columns = input.required<Column[]>();
   readonly ticks = input<Tick[]>([]);
-  /** What the figures count, such as "commits", as the tooltip says them. */
-  readonly unit = input('');
+  /** What the figures count, as the tooltip says them after each, if anything. */
+  readonly unit = input<Unit>();
   /** What the chart shows, in a sentence, as assistive technology reads it. */
   readonly summary = input.required<string>();
   readonly height = input(180);
@@ -173,7 +173,9 @@ export class ColumnChart {
     this.tip.show(
       bar,
       {
-        value: unit ? `${exactNumber(column.value)} ${unit}` : exactNumber(column.value),
+        value: unit
+          ? `${exactNumber(column.value)} ${unit(column.value)}`
+          : exactNumber(column.value),
         label: column.label,
         color: 'var(--s1)',
       },
@@ -181,6 +183,12 @@ export class ColumnChart {
     );
   }
 }
+
+/**
+ * What a chart's figures count, named for a count of them, such as "commit" for 1 and "commits"
+ * for 12, from a message, so that the name can be translated (NFR-UX-07).
+ */
+export type Unit = (count: number) => string;
 
 /** A round figure at least `max`, such as 50 for 42, for the top gridline. */
 export function niceMax(max: number): number {

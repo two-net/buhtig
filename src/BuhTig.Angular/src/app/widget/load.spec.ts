@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { map } from 'rxjs';
-import { Computing, Load, Loader, RECHECK_MS, emptyWhen, failureOf, load } from './load';
+import { Computing, Load, Loader, RECHECK_MS, both, emptyWhen, failureOf, load } from './load';
 
 describe('load', () => {
   const repo = signal('acme/widget');
@@ -185,5 +185,56 @@ describe('emptyWhen', () => {
     const { retry, loader } = source();
     emptyWhen(loader, () => false).retry();
     expect(retry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('both (FR-COMP-04)', () => {
+  /** A loader whose state the test sets, and which counts its retries. */
+  function source<T>() {
+    const state = signal<Load<T>>({ status: 'loading' });
+    const retry = vi.fn();
+    return { state, retry, loader: { state: state.asReadonly(), retry } };
+  }
+
+  it("is ready with both sides' data once both are", () => {
+    const first = source<number>();
+    const second = source<string>();
+    const pair = both(first.loader, second.loader);
+    first.state.set({ status: 'ready', data: 1 });
+    expect(pair.state()).toEqual({ status: 'loading' });
+    second.state.set({ status: 'ready', data: 'two' });
+    expect(pair.state()).toEqual({ status: 'ready', data: [1, 'two'] });
+  });
+
+  it('loads while either side loads, and is computed while either side is', () => {
+    const first = source<number>();
+    const second = source<number>();
+    const pair = both(first.loader, second.loader);
+    first.state.set({ status: 'computing' });
+    expect(pair.state()).toEqual({ status: 'loading' });
+    second.state.set({ status: 'ready', data: 2 });
+    expect(pair.state()).toEqual({ status: 'computing' });
+    first.state.set({ status: 'empty' });
+    expect(pair.state()).toEqual({ status: 'empty' });
+  });
+
+  it("fails as either side fails, the first side's failure first", () => {
+    const first = source<number>();
+    const second = source<number>();
+    const pair = both(first.loader, second.loader);
+    second.state.set({ status: 'error', failure: 'held' });
+    expect(pair.state()).toEqual({ status: 'error', failure: 'held' });
+    first.state.set({ status: 'error', failure: 'github' });
+    expect(pair.state()).toEqual({ status: 'error', failure: 'github' });
+  });
+
+  it('tries again only what failed', () => {
+    const first = source<number>();
+    const second = source<number>();
+    first.state.set({ status: 'ready', data: 1 });
+    second.state.set({ status: 'error', failure: 'github' });
+    both(first.loader, second.loader).retry();
+    expect(first.retry).not.toHaveBeenCalled();
+    expect(second.retry).toHaveBeenCalledOnce();
   });
 });

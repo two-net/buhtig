@@ -46,6 +46,40 @@ export function emptyWhen<T>(loader: Loader<T>, isEmpty: (data: T) => boolean): 
 }
 
 /**
+ * The data of `first` and `second` together, as for a widget that compares two resources
+ * (FR-COMP-04): loading, or being computed, while either is, failed while either has, with the
+ * first's failure first, and ready once both are. Trying again tries again what failed alone.
+ * Empty data is none: `load` it with no `isEmpty`, and use `emptyWhen` on the pair instead.
+ */
+export function both<A, B>(first: Loader<A>, second: Loader<B>): Loader<[A, B]> {
+  return {
+    state: computed((): Load<[A, B]> => {
+      const [a, b] = [first.state(), second.state()];
+      for (const state of [a, b]) {
+        if (state.status === 'error') {
+          return state;
+        }
+      }
+      for (const status of ['loading', 'computing', 'empty'] as const) {
+        if (a.status === status || b.status === status) {
+          return { status };
+        }
+      }
+      return a.status === 'ready' && b.status === 'ready'
+        ? { status: 'ready', data: [a.data, b.data] }
+        : { status: 'loading' };
+    }),
+    retry: () => {
+      for (const loader of [first, second]) {
+        if (loader.state().status === 'error') {
+          loader.retry();
+        }
+      }
+    },
+  };
+}
+
+/**
  * What a widget's request fails with while GitHub is still computing its data, as it computes a
  * repository's statistics. The widget then asks again (FR-REPO-10).
  */

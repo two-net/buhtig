@@ -109,6 +109,15 @@ describe('Dialog (NFR-UX-03)', () => {
     expect(fixture.componentInstance.closes).toBe(1);
   });
 
+  it('keeps / from focusing a search box behind it, but in a text field (FR-SRCH-07)', async () => {
+    await open();
+    expect(press('/').defaultPrevented).toBe(true);
+    const field = document.createElement('input');
+    dialog().querySelector('.body')!.append(field);
+    field.focus();
+    expect(press('/').defaultPrevented).toBe(false);
+  });
+
   it('takes no other key', async () => {
     await open();
     expect(press('Enter').defaultPrevented).toBe(false);

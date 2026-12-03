@@ -1,0 +1,132 @@
+/* The chart of two lines, and the paired bars, with which comparisons compare (FR-COMP-04). */
+/* A tooltip of both sides' figures, each keyed by its line. */
+.tip .k.dashed {
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px);
+}
+.tip-row {
+  display: block;
+  white-space: nowrap;
+}
+.tip .tip-row strong {
+  display: inline;
+  margin-left: 4px;
+  font-size: 12px;
+}
+.line-legend {
+  margin: 0 0 12px;
+}
+.linechart .lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.linechart polyline {
+  fill: none;
+  stroke: var(--s1);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.linechart polyline.dashed {
+  stroke: var(--s2);
+  stroke-dasharray: 6 4;
+  stroke-linecap: butt;
+}
+.linechart .slots {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.linechart .slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.linechart .slot i {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  height: var(--h);
+}
+.linechart .guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--border);
+  pointer-events: none;
+}
+.linechart .dot {
+  position: absolute;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  margin-bottom: -5px;
+  border: 2px solid var(--s1);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.linechart .dot.dashed {
+  border-color: var(--s2);
+  border-radius: 2px;
+}
+.entering .linechart .lines {
+  animation: sweep 0.7s var(--ease) both;
+}
+.pbars {
+  display: grid;
+  gap: 12px;
+}
+.pbar-row {
+  display: grid;
+  grid-template-columns: minmax(84px, 28%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.pbar-pair {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.pbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pbar i {
+  display: block;
+  box-sizing: border-box;
+  width: calc((100% - 96px) * var(--w));
+  min-width: 2px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--s1);
+}
+/* The second side's bars are hatched, so that color is not all that tells them apart. */
+.pbar.second i {
+  border: 1.5px solid var(--s2);
+  background: repeating-linear-gradient(135deg, var(--s2) 0 2px, transparent 2px 5px);
+}
+.pbar b {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.entering .pbar i {
+  transform-origin: left;
+  animation: growx 0.5s var(--ease) both;
+  animation-delay: calc(var(--i) * 30ms);
+}
+@media (max-width: 544px) {
+  .pbar-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

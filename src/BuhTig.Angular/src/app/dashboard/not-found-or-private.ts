@@ -32,7 +32,12 @@ import {
   imports: [Center, RouterLink],
   template: `
     @if (invalid()) {
-      <app-center icon="question" [heading]="NO_SUCH_NAME" [text]="invalidName(name())">
+      <app-center
+        [compact]="compact()"
+        icon="question"
+        [heading]="NO_SUCH_NAME"
+        [text]="invalidName(name())"
+      >
         <div class="row">
           <a class="btn" routerLink="/">{{ SEARCH_AGAIN }}</a>
         </div>
@@ -40,7 +45,12 @@ import {
     } @else {
       @switch (viewer()) {
         @case ('visitor') {
-          <app-center icon="lock" [heading]="NOT_FOUND" [text]="visitorText()">
+          <app-center
+            [compact]="compact()"
+            icon="lock"
+            [heading]="NOT_FOUND"
+            [text]="visitorText()"
+          >
             <div class="row">
               <a class="btn primary" [href]="signIn">{{ SIGN_IN_WITH_GITHUB }}</a>
               <a class="btn" routerLink="/">{{ SEARCH_AGAIN }}</a>
@@ -48,7 +58,12 @@ import {
           </app-center>
         }
         @case ('signed-in') {
-          <app-center icon="key" [heading]="NOT_FOUND" [text]="signedInText()">
+          <app-center
+            [compact]="compact()"
+            icon="key"
+            [heading]="NOT_FOUND"
+            [text]="signedInText()"
+          >
             <div class="row">
               <a class="btn primary" routerLink="/-/settings">{{ ADD_TOKEN }}</a>
               <a class="btn" routerLink="/">{{ SEARCH_AGAIN }}</a>
@@ -56,7 +71,12 @@ import {
           </app-center>
         }
         @case ('token-invalid') {
-          <app-center icon="key" [heading]="NOT_FOUND" [text]="invalidTokenText()">
+          <app-center
+            [compact]="compact()"
+            icon="key"
+            [heading]="NOT_FOUND"
+            [text]="invalidTokenText()"
+          >
             <div class="row">
               <a class="btn primary" routerLink="/-/settings">{{ REPLACE_TOKEN }}</a>
               <a class="btn" routerLink="/">{{ SEARCH_AGAIN }}</a>
@@ -64,7 +84,12 @@ import {
           </app-center>
         }
         @case ('token-user') {
-          <app-center icon="lock" [heading]="NOT_FOUND" [text]="notFoundWithToken(name())">
+          <app-center
+            [compact]="compact()"
+            icon="lock"
+            [heading]="NOT_FOUND"
+            [text]="notFoundWithToken(name())"
+          >
             <div class="row">
               <a class="btn" routerLink="/-/settings">{{ TOKEN_SETTINGS }}</a>
               <a class="btn" routerLink="/">{{ SEARCH_AGAIN }}</a>
@@ -84,6 +109,8 @@ export class NotFoundOrPrivate {
   readonly kind = input.required<string>();
   /** Whether the name cannot be a resource's, as the server says without asking GitHub. */
   readonly invalid = input(false);
+  /** Whether it is a part of a page, such as a side of a comparison, rather than the page. */
+  readonly compact = input(false);
 
   /** Who is viewing, as far as what they can do about it goes, once BuhTig knows. */
   protected readonly viewer = computed(() => {

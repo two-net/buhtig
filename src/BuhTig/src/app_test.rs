@@ -33,8 +33,8 @@ const APP: &str = "Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=";
 /// GitHub as these tests meet it: the organization Octo, with a public repository, a
 /// private one and an internal one. Only Hubot's PAT finds the last two, or lists them
 /// among Octo's repositories. `octo/leaky` is private too, yet GitHub gives it to any
-/// credential, as it might to one with more access than BuhTig asks for. Anything else is
-/// not found.
+/// credential, as it might to one with more access than BuhTig asks for. `kin/open` is
+/// another account's public repository, to compare with Octo's. Anything else is not found.
 fn github() -> Arc<Stub> {
     Stub::new(|request: &Request<_>| {
         let pat = request
@@ -60,6 +60,12 @@ fn github() -> Arc<Stub> {
             "/orgs/octo/repos" => {
                 let list: Vec<Value> = visible.iter().map(|name| repository(name)).collect();
                 answer(200, &[], &Value::from(list).to_string())
+            }
+            "/repos/kin/open" => {
+                let mut open = repository("open");
+                open["full_name"] = json!("kin/open");
+                open["owner"] = json!({"login": "kin"});
+                answer(200, &[], &open.to_string())
             }
             path => match path.strip_prefix("/repos/octo/") {
                 Some(name) if visible.contains(&name) || name == "leaky" => {
@@ -569,6 +575,74 @@ async fn public_dashboards_have_cards() {
         ),
         "{page:?}"
     );
+    assert_eq!(served.stub.urls(), read);
+}
+
+/// FR-COMP-08 and FR-COMP-09 (AC-16): a comparison reads each side as its dashboard does,
+/// so a visitor's counts as one load of each side's dashboard (FR-DATA-10), however many of
+/// a side's parts it reads. Once both sides are fresh in the shared cache, the comparison's
+/// page has a link preview of the two, without an image, and serving it asks GitHub nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_visitors_comparison_is_one_load_of_each_side() {
+    let served = serve_with("public", "[limits]\nvisitor_fetches_per_hour = 2").await;
+    let compare = "/-/compare/octo/public...kin/open";
+    let page = served.get(&VISITOR, compare).await;
+    assert_eq!(page.status, 200, "{page:?}");
+    assert!(!page.body.contains("og:title"), "{page:?}");
+    assert_eq!(served.stub.urls(), Vec::<String>::new());
+
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/kin/open",
+        "/-/api/repositories/octo/public/stats",
+        "/-/api/repositories/kin/open/languages",
+    ] {
+        let answer = served.get(&VISITOR, path).await;
+        assert_ne!(answer.status, 429, "{path}: {answer:?}");
+    }
+    let summary = served.get(&VISITOR, "/-/api/repositories/kin/open").await;
+    assert_eq!(summary.json()["name"], "kin/open", "{summary:?}");
+    // The visitor's two loads are spent.
+    let third = served.get(&VISITOR, "/-/api/organizations/octo").await;
+    assert_eq!(third.status, 429, "{third:?}");
+
+    let read = served.stub.urls();
+    let page = served.get(&VISITOR, compare).await;
+    for tag in [
+        "<meta property=\"og:title\" content=\"octo/public vs kin/open\">",
+        "<meta property=\"og:url\" \
+         content=\"https://buhtig.example.com/-/compare/octo/public...kin/open\">",
+        "<meta name=\"twitter:card\" content=\"summary\">",
+    ] {
+        assert!(page.body.contains(tag), "{tag}: {page:?}");
+    }
+    assert!(!page.body.contains("og:image"), "{page:?}");
+    assert_eq!(served.stub.urls(), read);
+}
+
+/// FR-COMP-07 and FR-COMP-09 (AC-17): each side of a comparison is the viewer's to see on its
+/// own. A side that is private, even one that GitHub gives away, never reaches the shared
+/// cache, so the comparison has no link preview, and its page asks GitHub nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn comparisons_with_a_private_side_have_no_preview() {
+    let served = serve("public").await;
+    let public = served
+        .get(&VISITOR, "/-/api/repositories/octo/public")
+        .await;
+    assert_eq!(public.status, 200, "{public:?}");
+    for repo in ["secret", "leaky"] {
+        let path = format!("/-/api/repositories/octo/{repo}");
+        assert_eq!(served.get(&VISITOR, &path).await.status, 404, "{path}");
+    }
+    let read = served.stub.urls();
+    for path in [
+        "/-/compare/octo/public...octo/secret",
+        "/-/compare/octo/leaky...octo/public",
+    ] {
+        let page = served.get(&VISITOR, path).await;
+        assert_eq!(page.status, 200, "{path}: {page:?}");
+        assert!(!page.body.contains("og:title"), "{path}: {page:?}");
+    }
     assert_eq!(served.stub.urls(), read);
 }
 

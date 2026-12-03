@@ -71,6 +71,12 @@ export class Dialog {
       this.closed.emit();
       return;
     }
+    // `/` focuses a search box but in a text field (FR-SRCH-07), and there is one behind the
+    // dialog, which focus is to stay out of.
+    if (event.key === '/' && !isField(event.target)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== 'Tab') {
       return;
     }
@@ -89,4 +95,12 @@ export class Dialog {
   private focusable(): HTMLElement[] {
     return [...this.dialog().nativeElement.querySelectorAll<HTMLElement>(FOCUSABLE)];
   }
+}
+
+/** Whether `target` takes text, so that `/` typed there is meant for it. */
+function isField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.matches('input, textarea, select'))
+  );
 }

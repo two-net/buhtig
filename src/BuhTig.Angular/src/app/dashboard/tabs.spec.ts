@@ -232,6 +232,14 @@ describe('dashboardOf', () => {
     }
   });
 
+  it('tells a comparison the same page whatever the letter case of its names (FR-COMP-01)', () => {
+    const comparison = dashboardOf('/-/compare/acme/widget...other/gadget');
+    expect(comparison).toBeDefined();
+    expect(dashboardOf('/-/compare/ACME/Widget...Other/Gadget?x=1')).toBe(comparison);
+    expect(dashboardOf('/-/compare/other/gadget...acme/widget')).not.toBe(comparison);
+    expect(dashboardOf('/-/compare/acme...other')).not.toBe(dashboardOf('/acme'));
+  });
+
   it('takes /orgs alone as the organization of that name, as the routes do', () => {
     expect(dashboardOf('/orgs')).toBe('organization:orgs');
     expect(match(organizationMatcher, '/orgs')).toEqual({ org: 'orgs', tab: 'overview' });

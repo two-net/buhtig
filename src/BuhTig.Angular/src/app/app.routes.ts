@@ -59,6 +59,12 @@ export const routes: Routes = [
         loadComponent: () => import('./sign-in/failed').then((module) => module.SignInFailed),
         title: TITLES.signInFailed,
       },
+      // Two repositories, or two organizations, side by side (FR-COMP-01), with their routes in
+      // their chunk, which the server preloads. What they do not match is not found.
+      {
+        path: 'compare',
+        loadChildren: () => import('./compare/compare').then((module) => module.COMPARISON_ROUTES),
+      },
       { path: '**', loadComponent: notFound, title: TITLES.notFound },
     ],
   },

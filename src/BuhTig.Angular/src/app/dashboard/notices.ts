@@ -33,7 +33,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
   selector: 'app-notices',
   imports: [Icon, RouterLink],
   template: `
-    @switch (token()) {
+    @switch (tokenNotice()) {
       @case ('invalid') {
         <div class="notice crit" role="alert">
           <app-icon name="alert" />
@@ -95,9 +95,17 @@ export class Notices {
   /** When the data shown was fetched from GitHub. */
   readonly fetchedAt = input<Date | undefined>(undefined);
   readonly denied = input<Denied | undefined>(undefined);
+  /**
+   * Whether to say what there is to say of the user's token, as a page does once, above its
+   * resources' notices: not for each side of a comparison (FR-COMP-03).
+   */
+  readonly token = input(true);
 
   /** What to tell the user of their token, if anything. */
-  protected readonly token = computed(() => {
+  protected readonly tokenNotice = computed(() => {
+    if (!this.token()) {
+      return undefined;
+    }
     const token = this.session.token();
     if (!token) {
       return undefined;

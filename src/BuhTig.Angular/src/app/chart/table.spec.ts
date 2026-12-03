@@ -47,6 +47,30 @@ describe('DataTable (NFR-UX-04)', () => {
     ]);
   });
 
+  it('has a column of figures for each of several sides, as a comparison has (FR-COMP-10)', async () => {
+    fixture.componentRef.setInput('table', {
+      headers: ['Week of', 'acme/widget', 'other/gadget'],
+      rows: [{ label: 'Oct 26, 2025', values: ['12', '–'] }],
+    });
+    await fixture.whenStable();
+    expect(
+      [...element().querySelectorAll('thead th')].map((header) => [
+        header.textContent?.trim(),
+        header.classList.contains('num'),
+      ]),
+    ).toEqual([
+      ['Week of', false],
+      ['acme/widget', true],
+      ['other/gadget', true],
+    ]);
+    const row = element().querySelector('tbody tr')!;
+    expect(row.querySelector('th')?.textContent?.trim()).toBe('Oct 26, 2025');
+    expect([...row.querySelectorAll('td.num')].map((cell) => cell.textContent?.trim())).toEqual([
+      '12',
+      '–',
+    ]);
+  });
+
   it('follows its data', async () => {
     fixture.componentRef.setInput('table', { headers: ['Language', 'Bytes'], rows: [] });
     await fixture.whenStable();

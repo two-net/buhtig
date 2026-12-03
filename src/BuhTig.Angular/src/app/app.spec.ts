@@ -61,9 +61,15 @@ describe('routes', () => {
     const pages = routes
       .flatMap((route): Route[] => [route, ...(route.children ?? [])])
       .filter((route) => route.children === undefined);
-    expect(pages.filter((route) => route.loadComponent === undefined)).toEqual([
-      { path: '', component: Home, title: 'BuhTig' },
-    ]);
+    expect(
+      pages.filter(
+        (route) => route.loadComponent === undefined && route.loadChildren === undefined,
+      ),
+    ).toEqual([{ path: '', component: Home, title: 'BuhTig' }]);
+    // Comparisons, with their routes (FR-COMP-01).
+    expect(
+      pages.filter((route) => route.loadChildren !== undefined).map((route) => route.path),
+    ).toEqual(['compare']);
     // Page not found too, below /-/ and anywhere else.
     expect(pages.filter((route) => route.path === '**')).toHaveLength(2);
     expect(pages.every((route) => route.path === '' || route.component === undefined)).toBe(true);
@@ -143,6 +149,14 @@ describe('routes', () => {
       '/acme/widget/issues/42',
       '/orgs/acme',
       '/orgs/acme/teams',
+      // No comparison of a repository with an organization, nor of a resource with itself.
+      '/-/compare',
+      '/-/compare/acme',
+      '/-/compare/acme/widget...other',
+      '/-/compare/acme...acme/widget',
+      '/-/compare/acme/widget...ACME/Widget',
+      '/-/compare/acme...Acme',
+      '/-/compare/acme/widget...other/gadget/more',
     ]) {
       await harness.navigateByUrl(path);
       expect([shown(harness), heading(harness), title()], path).toEqual([
@@ -214,10 +228,45 @@ describe('routes', () => {
       ['/orgs/angular/insights', 'Highlights · angular · BuhTig'],
       ['/orgs/angular/repositories', 'Repositories · angular · BuhTig'],
       ['/orgs/angular/people', 'People · angular · BuhTig'],
+      ['/-/compare/vercel/next.js...remix-run/remix', 'vercel/next.js vs remix-run/remix · BuhTig'],
+      ['/-/compare/angular...vuejs', 'angular vs vuejs · BuhTig'],
       ['/', 'BuhTig'],
     ]) {
       await harness.navigateByUrl(path);
       expect(title(), path).toBe(pageTitle);
+    }
+  });
+
+  it('compares two repositories, or two organizations, at their own paths (FR-COMP-01)', async () => {
+    const harness = await RouterTestingHarness.create();
+    for (const [path, page, inputs] of [
+      [
+        '/-/compare/vercel/next.js...remix-run/remix',
+        'app-repository-comparison',
+        { owner1: 'vercel', repo1: 'next.js', owner2: 'remix-run', repo2: 'remix' },
+      ],
+      [
+        // A repository's name may hold periods, and "...", unlike an account's.
+        '/-/compare/owner/dots.....other/repo',
+        'app-repository-comparison',
+        { owner1: 'owner', repo1: 'dots..', owner2: 'other', repo2: 'repo' },
+      ],
+      [
+        '/-/compare/angular...vuejs',
+        'app-organization-comparison',
+        { org1: 'angular', org2: 'vuejs' },
+      ],
+    ] as const) {
+      await harness.navigateByUrl(path);
+      expect(shown(harness), path).toBe(page);
+      const component = harness.routeDebugElement!.componentInstance as Record<
+        string,
+        () => string
+      >;
+      expect(
+        Object.fromEntries(Object.keys(inputs).map((name) => [name, component[name]()])),
+        path,
+      ).toEqual(inputs);
     }
   });
 

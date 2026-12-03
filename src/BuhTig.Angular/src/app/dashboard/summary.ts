@@ -21,6 +21,14 @@ export interface Followed {
   retry(): void;
 }
 
+/** What a page that follows a resource's summary does besides, as a dashboard does both. */
+export interface Following {
+  /** Whether a signed-in user's history records the view (FR-PERS-01). */
+  record?: boolean;
+  /** Whether assistive technology is told that the resource has loaded. */
+  announce?: boolean;
+}
+
 /**
  * Follows what BuhTig knows of a dashboard's `resource`, as its URL names it: asked for again on
  * each refresh (FR-DATA-07). Called where `inject` works, as in a constructor.
@@ -29,9 +37,14 @@ export interface Followed {
  * the canonical path, in place of the URL it was opened at (FR-NAV-04), and says so when the
  * resource was renamed or transferred (FR-NAV-05). Its view is then recorded in a signed-in
  * user's history, once per dashboard (FR-PERS-01), and assistive technology is told that it has
- * loaded. A refresh says what came of it, and keeps what was shown when nothing came instead.
+ * loaded, unless `following` says not, as for a side of a comparison (FR-COMP-08). A refresh
+ * says what came of it, and keeps what was shown when nothing came instead.
  */
-export function followSummary(resource: Signal<Resource>, at: (path: string) => string): Followed {
+export function followSummary(
+  resource: Signal<Resource>,
+  at: (path: string) => string,
+  following: Following = {},
+): Followed {
   const router = inject(Router);
   const resources = inject(Resources);
   const personal = inject(Personal);
@@ -75,7 +88,7 @@ export function followSummary(resource: Signal<Resource>, at: (path: string) => 
         return;
       }
       summary.set(answer);
-      if (before === undefined && answer.path !== undefined) {
+      if (following.announce !== false && before === undefined && answer.path !== undefined) {
         announcer.announce(loaded(answer.path.slice(1)));
       }
       if (answer.path === undefined) {
@@ -121,7 +134,9 @@ export function followSummary(resource: Signal<Resource>, at: (path: string) => 
     () => {
       const path = summary()?.path;
       const current = resource();
-      return user() && path?.toLowerCase() === dashboardPath(current).toLowerCase()
+      return following.record !== false &&
+        user() &&
+        path?.toLowerCase() === dashboardPath(current).toLowerCase()
         ? resourceAt(path!, current.kind)
         : undefined;
     },

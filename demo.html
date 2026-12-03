@@ -646,6 +646,69 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .tries a{padding:0 10px;border-radius:2em;background:var(--accent-muted);color:var(--fg-accent);font-size:12px;font-weight:500;line-height:22px}
 @media (max-width:560px){.demo-panel{left:8px;right:8px;width:auto;bottom:58px}.demo-fab{right:12px;bottom:12px}.toasts{bottom:60px}}
 
+/* ---------- Comparisons (FR-COMP-01): two sides, solid and dashed, side by side above 1012 px ---------- */
+.cmp-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:16px 0}
+.cmp-top h1{font-size:20px;font-weight:600;line-height:30px;overflow-wrap:anywhere}
+.cmp-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin-bottom:24px}
+@media (max-width:1012px){.cmp-sides{grid-template-columns:minmax(0,1fr)}}
+.cmp-side{min-width:0;padding:16px;border:1px solid var(--border);border-radius:6px}
+.cmp-side .notice{margin:0 0 12px}
+.cmp-head{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.cmp-head .av{width:40px;height:40px}
+.cmp-title{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.cmp-title h2{display:flex;align-items:center;gap:8px;min-width:0;font-size:16px;font-weight:600;line-height:24px;overflow-wrap:anywhere}
+.cmp-title h2 a{color:var(--fg)}
+.cmp-desc,.cmp-title .freshness{flex-basis:100%;margin:0}
+.cmp-desc{color:var(--fg-muted);font-size:13px}
+.cmp-title .freshness{color:var(--fg-muted);font-size:12px}
+.center.compact{max-width:none;margin:0;padding:24px 16px;border:0}
+.center.compact h2{margin:0 0 8px;font-size:18px;font-weight:600}
+.center.compact p{font-size:14px}
+.side-key{flex:none;overflow:visible}
+.side-key line{stroke:var(--s1);stroke-width:2.5}
+.side-key line.dashed{stroke:var(--s2);stroke-dasharray:4 3}
+.pairs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;overflow:hidden;margin:0;border-radius:0 0 5px 5px;background:var(--border-muted)}
+.pairs.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pair{min-width:0;padding:14px 16px;background:var(--bg)}
+@media (max-width:768px){.pairs.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:544px){.pairs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pair dt{display:flex;align-items:center;gap:6px;color:var(--fg-muted);font-size:12px;white-space:nowrap}
+.pair dt .icon{width:14px;height:14px}
+.pair dd{margin:0}
+.pair-val{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin-top:4px;font-size:20px;font-weight:600;line-height:28px;overflow-wrap:anywhere}
+.pair-sub{flex-basis:100%;padding-left:26px;color:var(--fg-muted);font-size:12px;font-weight:400;line-height:16px}
+.pair-diff{margin-top:6px;color:var(--fg-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.cmp-bars{display:grid;gap:16px}
+.cmp-bars .sublabel span{display:inline-flex;align-items:center;gap:8px}
+.cmp-search .search{flex:1;height:40px;padding:0 4px 0 12px}
+.cmp-search .row{display:flex;gap:8px}
+@media (max-width:560px){.cmp-search .row{flex-direction:column}}
+.line-legend{margin:0 0 12px}
+.linechart .lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.linechart polyline{fill:none;stroke:var(--s1);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.linechart polyline.dashed{stroke:var(--s2);stroke-dasharray:6 4;stroke-linecap:butt}
+.linechart .slots{position:absolute;inset:0;display:flex}
+.linechart .slot{position:relative;flex:1 1 0;min-width:0}
+.linechart .slot i{position:absolute;bottom:0;left:50%;width:1px;height:var(--h)}
+.linechart .guide{position:absolute;top:0;bottom:0;border-left:1px dashed var(--border);pointer-events:none}
+.linechart .dot{position:absolute;left:-5px;width:9px;height:9px;margin-bottom:-5px;border:2px solid var(--s1);border-radius:50%;background:var(--bg)}
+.linechart .dot.dashed{border-color:var(--s2);border-radius:2px}
+.anim:not(.in) .linechart .lines{clip-path:inset(0 100% 0 0)}
+.anim.in .linechart .lines{animation:sweep .7s var(--ease) both}
+.tip .k.dashed{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 6px)}
+.tip .tip-row{display:block;white-space:nowrap}
+.tip .tip-row strong{display:inline;margin-left:4px;font-size:12px}
+.pbars{display:grid;gap:12px}
+.pbar-row{display:grid;grid-template-columns:minmax(84px,28%) minmax(0,1fr);align-items:center;gap:12px;font-size:13px}
+.pbar-pair{display:grid;gap:3px;min-width:0}
+.pbar{display:flex;align-items:center;gap:8px;min-width:0}
+.pbar i{display:block;box-sizing:border-box;width:calc((100% - 96px) * var(--w));min-width:2px;height:10px;border-radius:0 3px 3px 0;background:var(--s1)}
+.pbar.second i{border:1.5px solid var(--s2);background:repeating-linear-gradient(135deg,var(--s2) 0 2px,transparent 2px 5px)}
+.pbar b{color:var(--fg-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.anim:not(.in) .pbar i{transform:scaleX(0)}
+.anim.in .pbar i{transform-origin:left;animation:growx .5s var(--ease) both;animation-delay:calc(var(--i) * 30ms)}
+@media (max-width:544px){.pbar-row{grid-template-columns:minmax(0,1fr);gap:4px}}
+
 /* ---------- Keyframes and reduced motion ---------- */
 @keyframes flipin{0%{transform:rotateY(180deg);opacity:0}30%{opacity:1}100%{transform:none;opacity:1}}
 @keyframes fade{from{opacity:0}}
@@ -722,6 +785,7 @@ const ICONS = {
   law: ['M12 4v15.5M7 20h10M4.5 8h15M7 8l-3 6.5a3 3 0 0 0 6 0zM17 8l-3 6.5a3 3 0 0 0 6 0z'],
   link: ['M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1'],
   share: ['M12 14.5V3.5M8 7.5l4-4 4 4M8.5 10.5h-3v9h13v-9h-3'],
+  compare: ['M4 8h14.5M15 4.5L18.5 8 15 11.5M20 16H5.5M9 12.5L5.5 16 9 19.5'],
   calendar: ['M4 6.5h16v13.5H4zM4 10.5h16M8.5 4v4M15.5 4v4'],
   clock: [C(12, 12, 8.5), 'M12 7.5V12l3 2'],
   lock: ['M6 10.5h12V20H6zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5'],
@@ -1212,6 +1276,10 @@ function parseRoute(path) {
   const params = new URLSearchParams(q);
   const seg = p.split('/').filter(Boolean);
   if (!seg.length) return { view: 'home' };
+  if (seg[0] === '-' && seg[1] === 'compare') {
+    const sides = compareSides(seg.slice(2));
+    return sides ? { view: 'compare', sides } : { view: 'page', page: seg.slice(1).join('/'), params };
+  }
   if (seg[0] === '-') return { view: 'page', page: seg[1] || '', params };
   if (seg[0].toLowerCase() === 'orgs') {
     if (!seg[1]) return { view: 'home' };
@@ -1272,6 +1340,7 @@ function render() {
     if (fn) fn(main, route.params); else renderNotFound(main, '-/' + route.page, 'page');
     return;
   }
+  if (route.view === 'compare') { viewCompare(app, route.sides, seq); return; }
   if (route.view === 'repo') { viewRepo(app, route.owner, route.repo, seq, route.tab); return; }
   viewOrg(app, route.org, seq, route.tab);
 }
@@ -1286,12 +1355,14 @@ function shell(app, opts) {
 /* =====================================================================
    4. Search, header, tabs, account menu, home pages
    ===================================================================== */
-function createSearch({ variant = 'hero', value = '', button, onBeforeGo } = {}) {
+// `check` turns a resource away with a reason, and `onChoose` takes it in place of opening its dashboard,
+// as the dialog that asks what to compare a dashboard with does (FR-COMP-02).
+function createSearch({ variant = 'hero', value = '', button, onBeforeGo, placeholder, check, onChoose } = {}) {
   const compact = variant === 'header';
   const input = h('input', {
     type: 'text', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go',
     'aria-label': 'GitHub repository or organization URL', value,
-    placeholder: compact ? 'Type / to open a dashboard' : window.innerWidth < 520 ? 'Repository or organization URL' : 'github.com/owner/repo or github.com/org',
+    placeholder: placeholder || (compact ? 'Type / to open a dashboard' : window.innerWidth < 520 ? 'Repository or organization URL' : 'github.com/owner/repo or github.com/org'),
   });
   const clear = h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Clear', hidden: !value }, icon('x'));
   const box = h('div', { class: 'search' }, icon('search'), input, clear, compact ? h('kbd', { 'aria-hidden': 'true' }, '/') : null);
@@ -1304,6 +1375,8 @@ function createSearch({ variant = 'hero', value = '', button, onBeforeGo } = {})
     clear.hidden = !input.value;
     if (compact || !input.value.trim()) { setMsg('', null); return; }
     const p = parseInput(input.value);
+    const refused = p.ok && check ? check(p) : null;
+    if (refused) { setMsg('err', [icon('alert'), h('span', null, refused)]); return; }
     setMsg('', p.ok ? [icon(p.kind === 'repo' ? 'repo' : 'org'), h('span', null, p.kind === 'repo' ? 'Repository' : 'Organization'), h('strong', null, p.path)] : null);
   }
   function shake() {
@@ -1313,8 +1386,10 @@ function createSearch({ variant = 'hero', value = '', button, onBeforeGo } = {})
   }
   function submit() {
     const p = parseInput(input.value);
-    if (!p.ok) { setMsg('err', [icon('alert'), h('span', null, p.error)]); shake(); input.focus(); return; }
+    const error = p.ok ? (check ? check(p) : null) : p.error;
+    if (error) { setMsg('err', [icon('alert'), h('span', null, error)]); shake(); input.focus(); return; }
     setMsg('', null);
+    if (onChoose) { onChoose(p); return; }
     if (onBeforeGo) onBeforeGo(box);
     go(p.path);
   }
@@ -1544,8 +1619,12 @@ function niceMax(m) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
 
+// What a chart's figures count, named for a count of them, as its tooltip says them after each.
+const commitsUnit = n => (n === 1 ? 'commit' : 'commits');
+const reposUnit = n => (n === 1 ? 'repository' : 'repositories');
+
 /* Column chart: one series, bars grow from a single baseline */
-function columnChart({ values, tipLabel, ticks = [], fmt = fmtInt, unit = '', caps = false, summary, height = 180 }) {
+function columnChart({ values, tipLabel, ticks = [], fmt = fmtInt, unit, caps = false, summary, height = 180 }) {
   const top = niceMax(Math.max(0, ...values));
   const tickVals = [0, top / 2, top].filter(v => Number.isInteger(v));
   const grid = h('div', { 'aria-hidden': 'true' }, tickVals.map(v => h('div', { class: 'gl' + (v === 0 ? ' base' : ''), style: { bottom: (v / top * 100) + '%' } }, h('span', null, fmtCompact(v)))));
@@ -1558,7 +1637,7 @@ function columnChart({ values, tipLabel, ticks = [], fmt = fmtInt, unit = '', ca
   const show = (i, e) => {
     cols.forEach((c, j) => c.classList.toggle('active', j === i));
     if (i < 0) { hideTip(); return; }
-    showTip($('i', cols[i]), tipBody(fmt(values[i]) + (unit ? ' ' + unit : ''), tipLabel(i), 'var(--s1)'), e);
+    showTip($('i', cols[i]), tipBody(fmt(values[i]) + (unit ? ' ' + unit(values[i]) : ''), tipLabel(i), 'var(--s1)'), e);
   };
   bars.addEventListener('pointermove', e => { const c = e.target.closest('.col'); if (c) { active = +c.dataset.i; show(active, e); } });
   bars.addEventListener('pointerleave', () => { active = -1; show(-1); });
@@ -1824,7 +1903,7 @@ function repoTabs(full, active) {
   ], active);
 }
 function headActions(kind, full, res) {
-  return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null, shareButton(),
+  return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null, shareButton(), compareButton(kind, full),
     h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open on GitHub'));
 }
 // Share copies the dashboard's link. The demo has no server to draw summary cards (FR-SHARE-06).
@@ -1835,6 +1914,22 @@ function shareButton() {
       copied.then(() => toast('Link copied', 'link'), () => toast("BuhTig couldn't copy the link. Select it and copy it yourself.", 'alert'));
     },
   }, icon('share'), 'Share');
+}
+// Compare asks for another resource of the same kind, and opens the comparison with this one first (FR-COMP-02).
+function compareButton(kind, full) {
+  const what = kind === 'repo' ? 'repository' : 'organization';
+  return h('button', {
+    class: 'btn ghost small', type: 'button', 'aria-haspopup': 'dialog', onclick: () => {
+      const search = createSearch({
+        variant: 'dash', button: 'Compare',
+        placeholder: kind === 'repo' ? 'Another repository, such as github.com/owner/repo' : 'Another organization, such as github.com/org',
+        check: p => p.kind !== kind ? `${kind === 'repo' ? 'A repository' : 'An organization'} compares with another ${what}. Enter ${kind === 'repo' ? 'a repository' : 'an organization'} URL.`
+          : p.path.toLowerCase() === full.toLowerCase() ? `That's ${full} itself. Enter another one to compare it with.` : null,
+        onChoose: p => { closeModal(); go('-/compare/' + full + '...' + p.path); },
+      });
+      openModal({ title: `Compare ${full} with…`, body: h('div', { class: 'cmp-search' }, search.el) });
+    },
+  }, icon('compare'), 'Compare');
 }
 function repoHead(b, res) {
   return h('div', { class: 'repohead' },
@@ -1936,7 +2031,7 @@ function fillActivity(w, b, d, animate, height = 180) {
   let lastMonth = -1;
   d.weekStart.forEach((t, i) => { const m = new Date(t).getMonth(); if (m !== lastMonth && i > 0) ticks.push({ i, label: dfMonth.format(t), minor: m % 3 !== 0 }); lastMonth = m; });
   const summary = `${fmtInt(total)} commits to ${b.defaultBranch} in the last 52 weeks. Busiest: week of ${dfDate.format(d.weekStart[peak])}, with ${fmtInt(d.weekly[peak])}.`;
-  w.show(columnChart({ values: d.weekly, ticks, unit: 'commits', summary, height, tipLabel: i => 'Week of ' + dfDate.format(d.weekStart[i]) }), {
+  w.show(columnChart({ values: d.weekly, ticks, unit: commitsUnit, summary, height, tipLabel: i => 'Week of ' + dfDate.format(d.weekStart[i]) }), {
     summary, animate, table: () => dataTable(['Week of', 'Commits'], d.weekStart.map((t, i) => [dfDate.format(t), fmtInt(d.weekly[i])]).reverse(), [1]),
   });
 }
@@ -2217,7 +2312,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
     const years = [...byYear.keys()].sort((a, b) => a - b), span = [];
     for (let y = years[0]; y <= years[years.length - 1]; y++) span.push(y);
     const values = span.map(y => byYear.get(y) || 0);
-    wYear.show(columnChart({ values, caps: true, unit: 'repositories', height: 150, ticks: span.map((y, i) => ({ i, label: span.length > 6 ? '’' + String(y).slice(-2) : String(y), minor: span.length > 8 && i % 2 === 1 })), tipLabel: i => 'Created in ' + span[i], summary: `Repositories created per year, ${span[0]} to ${span[span.length - 1]}.` }), {
+    wYear.show(columnChart({ values, caps: true, unit: reposUnit, height: 150, ticks: span.map((y, i) => ({ i, label: span.length > 6 ? '’' + String(y).slice(-2) : String(y), minor: span.length > 8 && i % 2 === 1 })), tipLabel: i => 'Created in ' + span[i], summary: `Repositories created per year, ${span[0]} to ${span[span.length - 1]}.` }), {
       animate, table: () => dataTable(['Year', 'Repositories'], span.map((y, i) => [String(y), fmtInt(values[i])]), [1]),
     });
   }, 300, 1200);
@@ -2405,7 +2500,7 @@ function orgHighlights(wrap, org, repos, truncated, { run, instant, animate }) {
   run(() => {
     if (!y.commits) { wWeeks.state('code', none); return; }
     const summary = `${fmtInt(y.commits)} commits to the ${fmtInt(y.compared)} repositories compared. Busiest: week of ${dfDate.format(starts[y.busiest])}, with ${fmtInt(y.weeks[y.busiest])}.`;
-    wWeeks.show(columnChart({ values: y.weeks, ticks: monthTicks(starts), unit: 'commits', summary, tipLabel: i => 'Week of ' + dfDate.format(starts[i]) }), {
+    wWeeks.show(columnChart({ values: y.weeks, ticks: monthTicks(starts), unit: commitsUnit, summary, tipLabel: i => 'Week of ' + dfDate.format(starts[i]) }), {
       summary, animate, table: () => dataTable(['Week of', 'Commits'], starts.map((t, i) => [dfDate.format(t), fmtInt(y.weeks[i])]).reverse(), [1]),
     });
   }, 300, 1400);
@@ -2478,6 +2573,240 @@ function repoListPanel(org, all, lc) {
 /* =====================================================================
    8. Other pages
    ===================================================================== */
+/* =====================================================================
+   Comparisons: two repositories, or two organizations, side by side (FR-COMP-01)
+   ===================================================================== */
+// The two sides of /-/compare/{a}...{b}, after GitHub's base...head: account names have no periods, so a
+// repository's name ends at the last "..." before the second owner's. No repository with an organization,
+// nor anything with itself.
+function compareSides(rest) {
+  const cut = (x, at) => (at < 0 ? ['', ''] : [x.slice(0, at), x.slice(at + 3)]);
+  const repoName = n => REPO_RE.test(n) && n !== '.' && n !== '..';
+  let sides;
+  if (rest.length === 1) {
+    const [a, b] = cut(rest[0], rest[0].indexOf('...'));
+    if (!ACCOUNT_RE.test(a) || !ACCOUNT_RE.test(b)) return null;
+    sides = [{ kind: 'org', id: a }, { kind: 'org', id: b }];
+  } else if (rest.length === 3) {
+    const [a, other] = cut(rest[1], rest[1].lastIndexOf('...'));
+    if (!ACCOUNT_RE.test(rest[0]) || !ACCOUNT_RE.test(other) || !repoName(a) || !repoName(rest[2])) return null;
+    sides = [{ kind: 'repo', id: rest[0] + '/' + a }, { kind: 'repo', id: other + '/' + rest[2] }];
+  } else return null;
+  return sides[0].id.toLowerCase() === sides[1].id.toLowerCase() ? null : sides;
+}
+// The mark of a side: a solid line for the first, a dashed one for the second, never color alone (FR-COMP-03).
+function sideKey(i) {
+  const s = svgEl('svg', { class: 'side-key', viewBox: '0 0 18 4', width: 18, height: 4, 'aria-hidden': 'true', focusable: 'false' });
+  s.append(svgEl('line', Object.assign({ x1: 1, y1: 2, x2: 17, y2: 2 }, i ? { class: 'dashed' } : {})));
+  return s;
+}
+// Two lines on one scale, a gap where a side has no figure; pointing at a week tells both.
+function lineChart({ series, labels, ticks = [], unit, summary, height = 180 }) {
+  const n = labels.length;
+  const top = niceMax(Math.max(0, ...series.flatMap(s => s.values.map(v => v || 0))));
+  const y = v => (v / top * 100);
+  const grid = h('div', { 'aria-hidden': 'true' }, [0, top / 2, top].filter(v => Number.isInteger(v)).map(v => h('div', { class: 'gl' + (v === 0 ? ' base' : ''), style: { bottom: y(v) + '%' } }, h('span', null, fmtCompact(v)))));
+  const svg = svgEl('svg', { class: 'lines', viewBox: `0 0 ${n} 100`, preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' });
+  series.forEach((s, k) => {
+    const runs = [];
+    let run = null;
+    s.values.forEach((v, i) => { if (v == null) { run = null; return; } if (!run) runs.push(run = []); run.push(`${i + 0.5},${(100 - y(v)).toFixed(2)}`); });
+    runs.forEach(r => svg.append(svgEl('polyline', Object.assign({ points: (r.length === 1 ? [r[0], r[0]] : r).join(' ') }, k ? { class: 'dashed' } : {}))));
+  });
+  const guide = h('div', { class: 'guide', hidden: true, 'aria-hidden': 'true' });
+  const slots = labels.map((_, i) => h('div', { class: 'slot', 'data-i': i }, h('i', { style: { '--h': y(Math.max(0, ...series.map(s => s.values[i] || 0))).toFixed(2) + '%' } })));
+  const slotRow = h('div', { class: 'slots', 'aria-hidden': 'true' }, slots);
+  const plot = h('div', { class: 'plot', tabindex: '0', role: 'img', 'aria-label': summary + ' Use the arrow keys to read each value.' }, grid, svg, guide, slotRow);
+  const xaxis = h('div', { class: 'xaxis', 'aria-hidden': 'true' }, ticks.map(t => h('span', { class: t.minor ? 'minor' : null, style: { left: ((t.i + 0.5) / n * 100).toFixed(2) + '%' } }, t.label)));
+  const legend = h('ul', { class: 'legend line-legend', 'aria-hidden': 'true' }, series.map((s, i) => h('li', null, sideKey(i), h('span', { class: 'nm' }, s.name))));
+  let active = -1;
+  const show = (i, e) => {
+    guide.hidden = i < 0;
+    if (i < 0) { hideTip(); return; }
+    guide.style.left = ((i + 0.5) / n * 100) + '%';
+    guide.textContent = '';
+    series.forEach((s, k) => { if (s.values[i] != null) guide.append(h('i', { class: 'dot' + (k ? ' dashed' : ''), style: { bottom: y(s.values[i]) + '%' } })); });
+    showTip($('i', slots[i]), [h('span', null, labels[i]), series.map((s, k) => h('span', { class: 'tip-row' },
+      h('i', { class: 'k' + (k ? ' dashed' : ''), style: k ? { color: SERIES[k] } : { background: SERIES[k] } }), s.name, h('strong', null, s.values[i] == null ? '–' : fmtInt(s.values[i]) + (unit ? ' ' + unit(s.values[i]) : ''))))], e);
+  };
+  slotRow.addEventListener('pointermove', e => { const c = e.target.closest('.slot'); if (c) { active = +c.dataset.i; show(active, e); } });
+  slotRow.addEventListener('pointerleave', () => { active = -1; show(-1); });
+  plot.addEventListener('keydown', e => {
+    let i = active;
+    if (e.key === 'ArrowRight') i = i < 0 ? 0 : Math.min(n - 1, i + 1);
+    else if (e.key === 'ArrowLeft') i = i < 0 ? n - 1 : Math.max(0, i - 1);
+    else if (e.key === 'Home') i = 0;
+    else if (e.key === 'End') i = n - 1;
+    else if (e.key === 'Escape') i = -1;
+    else return;
+    e.preventDefault(); active = i; plot.classList.toggle('kbd', i >= 0); show(i);
+  });
+  plot.addEventListener('blur', () => { active = -1; plot.classList.remove('kbd'); show(-1); });
+  return h('div', null, legend, h('div', { class: 'colchart linechart', style: { '--plot-h': height + 'px' } }, plot, xaxis));
+}
+// Pairs of bars, each side's share of its own whole on one scale, the second hatched.
+function pairedBars(rows, summary) {
+  const largest = Math.max(0, ...rows.flatMap(r => r.values.map(v => v.share)));
+  return h('div', { class: 'pbars', role: 'img', 'aria-label': summary }, rows.map((r, i) => h('div', { class: 'pbar-row', 'aria-hidden': 'true' },
+    h('span', { class: 'pbar-lab' }, r.label),
+    h('div', { class: 'pbar-pair' }, r.values.map((v, k) => h('div', { class: 'pbar' + (k ? ' second' : '') },
+      h('i', { style: { '--w': largest > 0 ? (v.share / largest).toFixed(4) : '0', '--i': i } }), h('b', null, v.text)))))));
+}
+// Figures in pairs, with how far apart two counts are, and neither called the better (FR-COMP-06).
+function pairCards(names, pairs) {
+  return animateIn(h('section', { class: 'Box', 'aria-label': 'Figures' },
+    h('div', { class: 'Box-header' }, h('h2', { class: 'Box-title' }, 'Figures')),
+    h('dl', { class: 'pairs' + (pairs.length === 4 ? ' four' : '') }, pairs.map(p => {
+      const [a, b] = p.values;
+      const counts = typeof a.value === 'number' && typeof b.value === 'number';
+      return h('div', { class: 'pair' }, h('dt', null, icon(p.icon), p.label),
+        p.values.map((v, i) => {
+          const val = h('span');
+          if (typeof v.value === 'number') countUp(val, v.value); else val.textContent = v.value;
+          return h('dd', { class: 'pair-val' }, sideKey(i), h('span', { class: 'sr' }, names[i] + ': '), val, v.sub ? h('span', { class: 'pair-sub' }, ' ' + v.sub) : null);
+        }),
+        counts ? h('dd', { class: 'pair-diff', title: fmtInt(Math.abs(a.value - b.value)) }, a.value === b.value ? 'Same' : 'Difference ' + fmtCompact(Math.abs(a.value - b.value))) : null);
+    }))), true);
+}
+// A side the viewer can't see says why, as its dashboard would, and nothing else (FR-COMP-07).
+function compactCenter(iconName, title, text, ...rows) {
+  return h('div', { class: 'center compact' }, h('div', { class: 'big-icon' }, icon(iconName)), h('h2', null, title), h('p', null, text), rows);
+}
+function compareSide(i, side, res) {
+  const box = h('section', { class: 'cmp-side', 'aria-label': (i ? 'Second' : 'First') + ' side: ' + side.id });
+  const what = side.kind === 'repo' ? 'repository' : 'organization';
+  if (res.status === 'user') return append(box, compactCenter('user', `@${res.login} is a user account`, 'BuhTig compares repositories with repositories, and organizations with organizations.'));
+  if (res.status === 'notfound') {
+    const signedOut = !viewer().user;
+    return append(box, compactCenter(signedOut ? 'lock' : 'key', 'Not found or private',
+      `GitHub didn’t return a ${what} called ${side.id}. It may not exist, or it may be private.` + (signedOut ? ' Sign in and add a personal access token to see private repositories you have access to.' : ''),
+      signedOut ? h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => openSignin(currentPath()) }, 'Sign in with GitHub')) : null));
+  }
+  if (res.status !== 'ok') {
+    return append(box, res.code === 'visitor-limit'
+      ? compactCenter('gauge', 'Sign in to keep exploring', 'Visitors share a limited number of fresh GitHub lookups each hour, and they’re used up for now.', h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => openSignin(currentPath()) }, 'Sign in with GitHub')))
+      : compactCenter('cloudoff', 'GitHub can’t be reached', 'This side hasn’t been saved yet. Try again in a moment.', h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => render() }, icon('refresh'), 'Try again'))));
+  }
+  const repo = res.data.kind === 'repo', b = res.data.basics, org = res.data.org;
+  const name = repo ? b.full : org.login, desc = repo ? b.description : org.description;
+  return append(box, [res.stale ? staleNotice(res) : null, h('div', { class: 'cmp-head' }, identicon(repo ? b.owner : org.login, repo ? 'round' : null),
+    h('div', { class: 'cmp-title' }, h('h2', null, sideKey(i), h('a', { href: '#/' + name }, name)), repo ? visLabel(b.visibility) : null,
+      desc ? h('p', { class: 'cmp-desc' }, desc) : null, h('p', { class: 'freshness' }, 'Updated ', timeEl(res.fetchedAt))))]);
+}
+// What a comparison compares of two organizations, as their dashboards count it (FR-ORG-02, FR-ORG-06).
+function orgFigures(res) {
+  const all = res.data.repos, repos = all.slice().sort((a, b) => b.pushedAt - a.pushedAt).slice(0, ORG_LIMIT);
+  const langs = new Map();
+  repos.forEach(r => { if (r.language) langs.set(r.language, (langs.get(r.language) || 0) + 1); });
+  const top = [...langs.entries()].sort((a, b) => b[1] - a[1])[0];
+  const now = Date.now();
+  let prev = 0;
+  const pushes = [['Last 7 days', 7], ['Last 30 days', 30], ['Last 12 months', 365], ['Older', Infinity]].map(([label, days]) => {
+    const count = repos.filter(r => { const age = (now - r.pushedAt) / DAY; return age >= prev && age < days; }).length;
+    prev = days;
+    return { label, count };
+  });
+  const priv = all.filter(r => r.visibility !== 'public').length;
+  return {
+    name: res.data.org.login, repos: all.length, stars: repos.reduce((s, r) => s + r.stars, 0), forks: repos.reduce((s, r) => s + r.forks, 0),
+    top: top ? top[0] : 'None', covered: (all.length > ORG_LIMIT ? `Most recently pushed ${fmtInt(ORG_LIMIT)} · ` : '') + (priv ? `${fmtInt(priv)} private or internal` : 'Public only'),
+    pushes, total: repos.length,
+  };
+}
+async function viewCompare(app, sides, seq) {
+  const asked = sides.map(s => s.id);
+  document.title = `${asked[0]} vs ${asked[1]} · BuhTig`;
+  const main = shell(app, '');
+  const wrap = h('div', { class: 'container' });
+  main.append(wrap);
+  const placeholder = i => h('section', { class: 'cmp-side', 'aria-hidden': 'true' }, h('div', { class: 'cmp-head' }, skel('av-skel'), skel('line lg', { width: '180px', margin: '0' })));
+  const sideRow = h('div', { class: 'cmp-sides' }, placeholder(0), placeholder(1));
+  wrap.append(h('div', { class: 'cmp-top' }, h('h1', null, `${asked[0]} vs ${asked[1]}`),
+    h('a', { class: 'btn ghost sm', href: '#/-/compare/' + asked[1] + '...' + asked[0] }, icon('compare'), 'Swap sides')), sideRow);
+  main.setAttribute('aria-busy', 'true');
+  // Each side is a load of its dashboard, from the same cache, so a visitor's comparison costs two (FR-COMP-08).
+  const results = await Promise.all(sides.map(s => fetchResource(s.kind, s.id)));
+  if (seq !== renderSeq) return;
+  main.removeAttribute('aria-busy');
+  // A renamed repository moves the comparison to its new name, unless both sides turn out to be one.
+  const to = results.map((r, i) => (r.status === 'redirect' ? r.to : asked[i]));
+  results.forEach((r, i) => { if (r.status === 'redirect') toast(`${asked[i]} was renamed. Showing ${r.to}.`, 'info'); });
+  const same = to[0].toLowerCase() === to[1].toLowerCase();
+  if (!same && to.some((t, i) => t !== asked[i])) { go('-/compare/' + to[0] + '...' + to[1], { replace: true }); return; }
+  const names = results.map((r, i) => r.status !== 'ok' ? asked[i] : r.data.kind === 'repo' ? r.data.basics.full : r.data.org.login);
+  if (!same && names.some((n, i) => n !== asked[i])) history.replaceState(null, '', '#/-/compare/' + names[0] + '...' + names[1]);
+  document.title = `${names[0]} vs ${names[1]} · BuhTig`;
+  $('h1', wrap).textContent = `${names[0]} vs ${names[1]}`;
+  sideRow.textContent = '';
+  sideRow.append(...results.map((r, i) => compareSide(i, sides[i], r)));
+  const both = !same && results.every(r => r.status === 'ok');
+  announce(both ? `Comparison of ${names[0]} and ${names[1]} loaded.` : `Comparison of ${names[0]} and ${names[1]}: one side can't be shown.`);
+  if (same) { wrap.insertBefore(notice('warn', 'info', `Both sides are ${to[0]}, as GitHub names them now. Compare it with another instead.`), sideRow); return; }
+  if (!both) return;
+  const body = h('div', { class: 'stack-v' });
+  wrap.append(body);
+  if (sides[0].kind === 'org') {
+    const f = results.map(orgFigures);
+    body.append(pairCards(names, [
+      { icon: 'repo', label: 'Repositories', values: f.map(x => ({ value: x.repos, sub: x.covered })) },
+      { icon: 'star', label: 'Total stars', values: f.map(x => ({ value: x.stars })) },
+      { icon: 'fork', label: 'Total forks', values: f.map(x => ({ value: x.forks })) },
+      { icon: 'code', label: 'Top language', values: f.map(x => ({ value: x.top })) },
+    ]));
+    const wPush = widget('Last push');
+    body.append(wPush.el);
+    const share = (x, k) => (x.total ? x.pushes[k].count / x.total : 0);
+    const rows = f[0].pushes.map((p, k) => ({ label: p.label, values: f.map(x => ({ share: share(x, k), text: `${fmtInt(x.pushes[k].count)} (${fmtPct(share(x, k) * 100)})` })) }));
+    const recent = x => fmtPct((x.total ? (x.pushes[0].count + x.pushes[1].count) / x.total : 0) * 100);
+    const summary = `${recent(f[0])} of ${names[0]}'s repositories were pushed to in the last 30 days, and ${recent(f[1])} of ${names[1]}'s.`;
+    if (!f[0].total && !f[1].total) wPush.state('repo', 'Neither organization has repositories.');
+    else wPush.show(pairedBars(rows, summary), { summary, table: () => dataTable(['Last push', names[0], names[1]], rows.map(r => [r.label, ...r.values.map(v => v.text)]), [1, 2]) });
+    return;
+  }
+  const b = results.map(r => r.data.basics), d = results.map(r => r.data.details);
+  const release = x => (x.releases[0] ? { value: x.releases[0].tag, sub: relTime(x.releases[0].date) } : { value: 'None', sub: 'No releases yet' });
+  body.append(pairCards(names, [
+    { icon: 'star', label: 'Stars', values: b.map(x => ({ value: x.stars })) },
+    { icon: 'fork', label: 'Forks', values: b.map(x => ({ value: x.forks })) },
+    { icon: 'eye', label: 'Watching', values: b.map(x => ({ value: x.watchers })) },
+    { icon: 'issue', label: 'Open issues', values: b.map(x => ({ value: x.openIssues })) },
+    { icon: 'pr', label: 'Open pull requests', values: b.map(x => ({ value: x.openPRs })) },
+    { icon: 'tag', label: 'Latest release', values: d.map(release) },
+  ]));
+  // Both activities on one chart, each week in its place by when it starts.
+  const wAct = widget('Commit activity'), wLang = widget('Languages');
+  body.append(wAct.el, wLang.el);
+  const starts = [...new Set(d.flatMap(x => x.weekStart))].sort((p, q) => p - q).slice(-52);
+  const series = d.map((x, i) => { const m = new Map(x.weekStart.map((t, k) => [t, x.weekly[k]])); return { name: names[i], values: starts.map(t => (m.has(t) ? m.get(t) : null)) }; });
+  const totals = d.map(x => x.weekly.reduce((s, v) => s + v, 0));
+  const actSummary = totals[0] === totals[1]
+    ? `In the last 52 weeks, ${names[0]} and ${names[1]} each had ${fmtInt(totals[0])} commits to their default branches.`
+    : `In the last 52 weeks, ${names[0]} had ${fmtInt(totals[0])} commits to its default branch and ${names[1]} had ${fmtInt(totals[1])}, ${fmtInt(Math.abs(totals[0] - totals[1]))} apart.`;
+  if (!totals[0] && !totals[1]) wAct.state('clock', 'Neither repository has commits to its default branch in the last year.');
+  else wAct.show(lineChart({ series, labels: starts.map(t => 'Week of ' + dfDate.format(t)), ticks: monthTicks(starts), unit: commitsUnit, summary: actSummary }), {
+    summary: actSummary, table: () => dataTable(['Week of', names[0], names[1]], starts.map((t, k) => [dfDate.format(t), ...series.map(s => (s.values[k] == null ? '–' : fmtInt(s.values[k])))]).reverse(), [1, 2]),
+  });
+  // Each side's languages, a language in the same color on both, after the sides' own colors.
+  const totalsB = b.map(x => x.languages.reduce((s, l) => s + l.bytes, 0));
+  const shares = new Map();
+  b.forEach((x, i) => x.languages.forEach(l => shares.set(l.name, (shares.get(l.name) || 0) + (totalsB[i] ? l.bytes / totalsB[i] : 0))));
+  const ranked = [...shares.entries()].sort((p, q) => q[1] - p[1]).map(e => e[0]);
+  const colors = new Map(ranked.slice(0, 6).map((n, i) => [n, SERIES[i + 2]]));
+  const topOf = (x, i) => (x.languages[0] && totalsB[i] ? `${names[i]}'s largest share of code is ${x.languages[0].name}, ${fmtPct(x.languages[0].bytes / totalsB[i] * 100)}` : `${names[i]} has no languages detected`);
+  const langSummary = `${topOf(b[0], 0)}, and ${topOf(b[1], 1)}.`;
+  if (!totalsB[0] && !totalsB[1]) wLang.state('code', 'Neither repository has languages detected.');
+  else wLang.show(h('div', { class: 'cmp-bars' }, b.map((x, i) => {
+    const segs = x.languages.filter(l => colors.has(l.name)).map(l => ({ label: l.name, value: l.bytes, color: colors.get(l.name) }));
+    const rest = x.languages.filter(l => !colors.has(l.name)).reduce((s, l) => s + l.bytes, 0);
+    if (rest) segs.push({ label: 'Other', value: rest, color: 'var(--s-other)' });
+    return h('div', null, h('div', { class: 'sublabel' }, h('span', null, sideKey(i), names[i])),
+      segs.length ? stackChart({ segments: segs, unit: 'bytes', summary: topOf(x, i) + '.' }) : h('p', { class: 'muted' }, 'No languages detected'));
+  })), {
+    summary: langSummary,
+    table: () => dataTable(['Language', names[0], names[1]], ranked.map(n => [n, ...b.map((x, i) => { const l = x.languages.find(y => y.name === n); return l && totalsB[i] ? fmtPct(l.bytes / totalsB[i] * 100) : '–'; })]), [1, 2]),
+  });
+}
+
 function centerPage(main, iconName, title, text, ...rows) {
   main.append(h('div', { class: 'center' }, h('div', { class: 'big-icon' }, icon(iconName)), h('h1', null, title), h('p', null, text), rows));
   main.focus({ preventScroll: true });

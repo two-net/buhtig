@@ -182,6 +182,26 @@ export const PIN_FAILED = "BuhTig couldn't change your pins. Try again in a mome
 export const OPEN_ON_GITHUB = 'Open on GitHub';
 
 /** FR-SHARE-06: the button that shares a dashboard, and the dialog it opens. */
+/** FR-COMP-02: the button that compares the dashboard's resource with another, and its dialog. */
+export const COMPARE = 'Compare';
+export function compareHeading(name: string): string {
+  return `Compare ${name} with…`;
+}
+export const COMPARE_PLACEHOLDERS = {
+  repository: 'Another repository, such as github.com/owner/repo',
+  organization: 'Another organization, such as github.com/org',
+} as const;
+
+/** FR-COMP-02: why the dialog compares with no such resource. */
+export function compareKindOnly(kind: 'repository' | 'organization'): string {
+  return kind === 'repository'
+    ? 'A repository compares with another repository. Enter a repository URL.'
+    : 'An organization compares with another organization. Enter an organization URL.';
+}
+export function compareWithItself(name: string): string {
+  return `That's ${name} itself. Enter another one to compare it with.`;
+}
+
 export const SHARE = 'Share';
 export function shareHeading(name: string): string {
   return `Share ${name}`;

@@ -6,7 +6,7 @@ import { Component, ViewEncapsulation } from '@angular/core';
 
 /**
  * The styles of dashboards: their layout, boxes, widgets, stat cards, charts and lists, the
- * dialog that shares them, and their Highlights.
+ * dialogs that share them and compare them, their Highlights, and comparisons.
  */
 @Component({
   selector: 'app-dashboard-styles',
@@ -21,6 +21,8 @@ import { Component, ViewEncapsulation } from '@angular/core';
     './lists.css',
     './sidebar.css',
     './highlights.css',
+    './compare.css',
+    './lines.css',
   ],
   encapsulation: ViewEncapsulation.None,
 })

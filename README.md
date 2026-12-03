@@ -64,6 +64,13 @@ the longest run of weeks with commits, releases, top committers and peak hours, 
 organization, its most active and fastest-growing repositories. The panel names what it shows
 and where it is from, in the light or dark theme.
 
+Compare, in a dashboard's header, puts it side by side with another repository, or another
+organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
+their figures in pairs, with the difference between them, both commit activities on one chart
+and their languages, or, for organizations, their repositories, stars, forks, top languages and
+last pushes. It shows how they differ, never which is better. Each side shows only what the
+viewer may see of it, as its dashboard would.
+
 ## Build
 
 ```sh
@@ -213,7 +220,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   most starred of those pushed to in the last 52 weeks that are neither archived nor
   forks, from the same cache as the sparklines: at most 25 more requests per `cache.ttl`,
   which count as one load too. A repository's contributors past one page, and its
-  releases past 100, are counted with one more request each.
+  releases past 100, are counted with one more request each. A comparison reads what its
+  two sides' dashboards read for their figures, commit activity and languages, or last
+  pushes, from the same cache, and a visitor's counts as one load of each.
 - **Cache:** BuhTig keeps the GitHub data it shows in the database, and serves it for
   `cache.ttl` before it asks GitHub again. While GitHub is unreachable or rate-limited,
   dashboards show the latest data they have, with its age. Data fetched with a user's
@@ -246,12 +255,16 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   that shows the same, such as `/{owner}/{repo}/pull/42` to `/pulls`, `/commits` to
   `/activity` and `/pulse/monthly` to `/pulse`, or else to the dashboard. A
   dashboard switches to the names as GitHub spells them, and follows a repository that was
-  renamed or transferred. BuhTig's own pages are under `/-/`. What is under `/-/api/` serves
-  BuhTig's UI only; it is not a supported API and may change in any release.
+  renamed or transferred. BuhTig's own pages are under `/-/`, comparisons too, at
+  `/-/compare/{owner}/{repo}...{owner}/{repo}` and `/-/compare/{org}...{org}`, which switch
+  to GitHub's spelling as dashboards do. What is under `/-/api/` serves BuhTig's UI only; it
+  is not a supported API and may change in any release.
 - **Link previews:** in public mode, a link to a dashboard or one of its tabs unfurls in
   chat tools with the repository's or organization's name and its description on GitHub, if
-  someone opened the dashboard within `cache.ttl`. Previews show only public data from the
-  shared cache, and BuhTig never asks GitHub for one. In private mode, links have no preview.
+  someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both
+  names, without an image, if both of its dashboards would. Previews show only public data
+  from the shared cache, and BuhTig never asks GitHub for one. In private mode, links have no
+  preview.
 - **Motion:** the UI animates, but keeps still for anyone whose browser asks for reduced
   motion, and for everyone when `ui.animations` is `false`. Animations never hold up typing,
   clicking or navigating. Widgets shimmer while their data is on its way. The first time

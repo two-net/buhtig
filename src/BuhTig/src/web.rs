@@ -301,8 +301,8 @@ fn compression() -> CompressionLayer<And<SizeAbove, NotForContentType>> {
 /// Every other path: a file of the UI, a redirect from another path to the page of a
 /// dashboard's tab that it leads to, or else the app, which takes the path as its route
 /// (`/owner/repo`, `/owner/repo/issues`, `/-/about`, …). Each tab's page carries its
-/// dashboard's link preview, if it has one, and every page says when the UI is to keep
-/// still.
+/// dashboard's link preview, if it has one, and so does a comparison's, and every page says
+/// when the UI is to keep still.
 async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Response {
     if let Some(asset) = ui::asset::<Ui>(uri.path(), &headers) {
         return asset;
@@ -320,13 +320,15 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
         Some(previews) => previews.of(uri.path()).await,
         None => None,
     };
-    // The UI's build names each kind of dashboard's code after it.
-    let preload = navigation::dashboard_at(uri.path()).and_then(|(dashboard, _)| {
-        ui::dashboard_preload::<Ui>(match dashboard {
+    // The UI's build names each kind of dashboard's code after it, and comparisons' too.
+    let preload = match navigation::dashboard_at(uri.path()) {
+        Some((dashboard, _)) => ui::dashboard_preload::<Ui>(match dashboard {
             Dashboard::Repository { .. } => "repository",
             Dashboard::Organization { .. } => "organization",
-        })
-    });
+        }),
+        None => navigation::comparison_at(uri.path())
+            .and_then(|_| ui::dashboard_preload::<Ui>("compare")),
+    };
     let tags = preview.map(|preview| preview.tags());
     ui::app::<Ui>(head(preload, tags, pages.animations).as_deref())
 }

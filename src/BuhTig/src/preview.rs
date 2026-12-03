@@ -8,8 +8,12 @@
 //! preview never holds private data. Serving the page never waits for GitHub either: a
 //! dashboard that no one has opened within `cache.ttl` has no preview.
 //!
-//! Its image is the dashboard's summary card, as a PNG ([`crate::card`]), which tells what
-//! the same cache holds, so every preview has one.
+//! A dashboard's image is its summary card, as a PNG ([`crate::card`]), which tells what
+//! the same cache holds, so every dashboard's preview has one.
+//!
+//! A comparison of two resources at `/-/compare/…` (FR-COMP-09) is previewed only when both
+//! of them would be, by their names and what it shows of them, without an image: no card
+//! shows two resources.
 
 use std::sync::Arc;
 
@@ -21,7 +25,7 @@ use crate::accounts::is_account_name;
 use crate::cache::Cache;
 use crate::card;
 use crate::github;
-use crate::navigation::{self, Dashboard};
+use crate::navigation::{self, Comparison, Dashboard};
 use crate::repositories::is_repository_name;
 
 /// The most characters of a description that a preview shows.
@@ -33,6 +37,20 @@ const REPOSITORY: &str = "A dashboard of the GitHub repository";
 /// What a preview says of an organization that does not describe itself, before its name.
 const ORGANIZATION: &str = "A dashboard of the GitHub organization";
 
+/// What a comparison's preview says of two repositories, around their names (FR-COMP-04).
+/// Like the comparison, it calls neither better (FR-COMP-06).
+const REPOSITORIES: [&str; 2] = [
+    "The GitHub repositories",
+    "side by side: their stars, forks, issues, pull requests, latest releases, commit \
+     activity and languages.",
+];
+
+/// What a comparison's preview says of two organizations, around their names (FR-COMP-05).
+const ORGANIZATIONS: [&str; 2] = [
+    "The GitHub organizations",
+    "side by side: their repositories, stars, forks, top languages and last pushes.",
+];
+
 pub struct Previews {
     cache: Arc<Cache>,
     /// Where BuhTig is reached, which a preview's URL starts with.
@@ -41,15 +59,34 @@ pub struct Previews {
 
 #[derive(Debug, PartialEq)]
 pub struct Preview {
-    /// The resource's name as GitHub spells it, such as `owner/repo` or `org`.
+    /// The resource's name as GitHub spells it, such as `owner/repo` or `org`, or a
+    /// comparison's two, such as `owner/repo vs other/repo`.
     title: String,
     description: String,
-    /// The URL of the dashboard's tab, with the names as GitHub spells them (FR-NAV-04).
+    /// The URL of the dashboard's tab, or of the comparison, with the names as GitHub spells
+    /// them (FR-NAV-04).
     url: Url,
-    /// The URL of the dashboard's card, as a PNG (FR-SHARE-01), with the names as the
-    /// dashboard's path has them: those that the cache holds the resource under.
-    image: Url,
+    /// The dashboard's card, or `None` for a comparison, which has none.
+    image: Option<Image>,
+}
+
+/// The image of a preview: a dashboard's summary card.
+#[derive(Debug, PartialEq)]
+struct Image {
+    /// The URL of the card, as a PNG (FR-SHARE-01), with the names as the dashboard's path
+    /// has them: those that the cache holds the resource under.
+    url: Url,
     /// What the card shows, in words (FR-SHARE-05).
+    alt: String,
+}
+
+/// What a preview tells of a resource: its name as GitHub spells it, such as `owner/repo`
+/// or `org`, its description, if it has one, and its card's alternative text.
+struct Described {
+    name: String,
+    description: Option<String>,
+    /// What to say of it if it has no description, before its name.
+    undescribed: &'static str,
     alt: String,
 }
 
@@ -58,16 +95,60 @@ impl Previews {
         Previews { cache, public_url }
     }
 
-    /// The preview of the dashboard's tab at `path`, or `None` if `path` is no tab's own,
-    /// or if the shared cache holds nothing fresh about its dashboard's resource. Each of a
-    /// dashboard's tabs is previewed as the dashboard is, but for its URL.
+    /// The preview of the dashboard's tab at `path`, or of the comparison at `path`, or
+    /// `None` if `path` is neither's own, or if the shared cache holds nothing fresh about its
+    /// resources. Each of a dashboard's tabs is previewed as the dashboard is, but for its URL.
     ///
     /// The names are GitHub's, from what it returned, so a repository that was renamed or
     /// transferred is previewed under its new name (FR-NAV-05).
     pub async fn of(&self, path: &str) -> Option<Preview> {
+        if let Some(comparison) = navigation::comparison_at(path) {
+            return self.comparison(&comparison).await;
+        }
         let (dashboard, tab) = navigation::dashboard_at(path)?;
+        let resource = self.describe(&dashboard).await?;
+        let name = resource.name;
+        let url = self.public_url.join(&tab.path(&format!("/{name}"))).ok()?;
+        let image = Image {
+            url: card::image_url(&self.public_url, &dashboard.path())?,
+            alt: resource.alt,
+        };
+        Some(Preview {
+            description: resource
+                .description
+                .unwrap_or_else(|| format!("{} {name}.", resource.undescribed)),
+            title: name,
+            url,
+            image: Some(image),
+        })
+    }
+
+    /// The preview of `comparison`, if both of its resources would have one (FR-COMP-09),
+    /// without an image. `None` if both are the same, as a repository renamed into the other.
+    async fn comparison(&self, comparison: &Comparison<'_>) -> Option<Preview> {
+        let [first, second] = comparison.sides();
+        let first = self.describe(first).await?.name;
+        let second = self.describe(second).await?.name;
+        if first.eq_ignore_ascii_case(&second) {
+            return None;
+        }
+        let [kinds, shows] = match comparison {
+            Comparison::Repositories(_) => REPOSITORIES,
+            Comparison::Organizations(_) => ORGANIZATIONS,
+        };
+        let path = navigation::comparison_path(&first, &second);
+        Some(Preview {
+            description: summary(&format!("{kinds} {first} and {second}, {shows}")),
+            title: format!("{first} vs {second}"),
+            url: self.public_url.join(&path).ok()?,
+            image: None,
+        })
+    }
+
+    /// What the shared cache holds, fresh, of `dashboard`'s resource, as a preview tells it.
+    async fn describe(&self, dashboard: &Dashboard<'_>) -> Option<Described> {
         let own = dashboard.path();
-        let (name, description, undescribed, alt) = match dashboard {
+        match *dashboard {
             Dashboard::Repository { owner, repo } => {
                 let data = self.read(&own, ["repos", owner, repo]).await?;
                 let name = data
@@ -78,8 +159,12 @@ impl Previews {
                             is_account_name(owner) && is_repository_name(repo)
                         })
                     })?;
-                let alt = card::repository_preview_alt(name);
-                (name.to_owned(), text(&data, "description"), REPOSITORY, alt)
+                Some(Described {
+                    name: name.to_owned(),
+                    description: text(&data, "description"),
+                    undescribed: REPOSITORY,
+                    alt: card::repository_preview_alt(name),
+                })
             }
             Dashboard::Organization { org } => {
                 // What the dashboard reads, or else what the search box read before it
@@ -100,19 +185,14 @@ impl Previews {
                     .get("login")
                     .and_then(Value::as_str)
                     .filter(|login| is_account_name(login))?;
-                let alt = card::organization_preview_alt(login);
-                (login.to_owned(), text(&data, about), ORGANIZATION, alt)
+                Some(Described {
+                    name: login.to_owned(),
+                    description: text(&data, about),
+                    undescribed: ORGANIZATION,
+                    alt: card::organization_preview_alt(login),
+                })
             }
-        };
-        let url = self.public_url.join(&tab.path(&format!("/{name}"))).ok()?;
-        let image = card::image_url(&self.public_url, &own)?;
-        Some(Preview {
-            description: description.unwrap_or_else(|| format!("{undescribed} {name}.")),
-            title: name,
-            url,
-            image,
-            alt,
-        })
+        }
     }
 
     /// What the shared cache holds, fresh, for a dashboard's resource at `segments`.
@@ -134,33 +214,38 @@ impl Previews {
 
 impl Preview {
     /// The `<meta>` tags that chat tools read, Open Graph's and X's, each on a line of its
-    /// own, X's asking for the image to be shown large. Their values come from GitHub, so
-    /// they are escaped (NFR-SEC-03).
+    /// own, X's asking for the image, if there is one, to be shown large. Their values come
+    /// from GitHub, so they are escaped (NFR-SEC-03).
     pub fn tags(&self) -> String {
         let (width, height) = (card::WIDTH.to_string(), card::HEIGHT.to_string());
-        [
+        let mut tags = vec![
             ("name", "description", self.description.as_str()),
             ("property", "og:type", "website"),
             ("property", "og:site_name", "BuhTig"),
             ("property", "og:url", self.url.as_str()),
             ("property", "og:title", &self.title),
             ("property", "og:description", &self.description),
-            ("property", "og:image", self.image.as_str()),
-            ("property", "og:image:type", "image/png"),
-            ("property", "og:image:width", &width),
-            ("property", "og:image:height", &height),
-            ("property", "og:image:alt", &self.alt),
-            ("name", "twitter:card", "summary_large_image"),
-            ("name", "twitter:image:alt", &self.alt),
-        ]
-        .iter()
-        .map(|(attribute, key, value)| {
-            format!(
-                "<meta {attribute}=\"{key}\" content=\"{}\">\n",
-                escape(value)
-            )
-        })
-        .collect()
+        ];
+        match &self.image {
+            Some(image) => tags.extend([
+                ("property", "og:image", image.url.as_str()),
+                ("property", "og:image:type", "image/png"),
+                ("property", "og:image:width", &width),
+                ("property", "og:image:height", &height),
+                ("property", "og:image:alt", &image.alt),
+                ("name", "twitter:card", "summary_large_image"),
+                ("name", "twitter:image:alt", &image.alt),
+            ]),
+            None => tags.push(("name", "twitter:card", "summary")),
+        }
+        tags.iter()
+            .map(|(attribute, key, value)| {
+                format!(
+                    "<meta {attribute}=\"{key}\" content=\"{}\">\n",
+                    escape(value)
+                )
+            })
+            .collect()
     }
 }
 
@@ -333,11 +418,13 @@ mod tests {
             title: title.to_owned(),
             description: description.to_owned(),
             url: Url::parse(&format!("https://buhtig.example.com/{title}")).unwrap(),
-            image: Url::parse(&format!(
-                "https://buhtig.example.com/-/card{path}?format=png"
-            ))
-            .unwrap(),
-            alt,
+            image: Some(Image {
+                url: Url::parse(&format!(
+                    "https://buhtig.example.com/-/card{path}?format=png"
+                ))
+                .unwrap(),
+                alt,
+            }),
         })
     }
 
@@ -522,6 +609,86 @@ mod tests {
         let (previews, cache) = previews(&stub, Duration::ZERO).await;
         view(&cache, "/Acme/Widget", &["repos", "Acme", "Widget"]).await;
         assert_eq!(previews.of("/Acme/Widget").await, None);
+    }
+
+    #[tokio::test]
+    async fn comparisons_are_previewed_by_their_names_without_an_image() {
+        let stub = github();
+        let (previews, cache) = previews(&stub, Duration::from_secs(15 * 60)).await;
+        view(&cache, "/Acme/Widget", &["repos", "Acme", "Widget"]).await;
+        view(&cache, "/acme/plain", &["repos", "acme", "plain"]).await;
+        let description = "The GitHub repositories Acme/Widget and Acme/plain, side by side: \
+                           their stars, forks, issues, pull requests, latest releases, commit \
+                           activity and languages.";
+        assert_eq!(
+            previews
+                .of("/-/compare/Acme/Widget...acme/plain")
+                .await
+                .unwrap()
+                .tags(),
+            format!(
+                "<meta name=\"description\" content=\"{description}\">\n\
+                 <meta property=\"og:type\" content=\"website\">\n\
+                 <meta property=\"og:site_name\" content=\"BuhTig\">\n\
+                 <meta property=\"og:url\" \
+                 content=\"https://buhtig.example.com/-/compare/Acme/Widget...Acme/plain\">\n\
+                 <meta property=\"og:title\" content=\"Acme/Widget vs Acme/plain\">\n\
+                 <meta property=\"og:description\" content=\"{description}\">\n\
+                 <meta name=\"twitter:card\" content=\"summary\">\n"
+            )
+        );
+
+        view(&cache, "/acme", &["orgs", "acme"]).await;
+        view(&cache, "/plain", &["users", "plain"]).await;
+        let read = stub.urls();
+        assert_eq!(
+            previews.of("/-/compare/acme...plain").await,
+            Some(Preview {
+                title: "Acme vs Plain".to_owned(),
+                description: "The GitHub organizations Acme and Plain, side by side: their \
+                              repositories, stars, forks, top languages and last pushes."
+                    .to_owned(),
+                url: Url::parse("https://buhtig.example.com/-/compare/Acme...Plain").unwrap(),
+                image: None,
+            })
+        );
+        assert_eq!(stub.urls(), read);
+    }
+
+    #[tokio::test]
+    async fn comparisons_are_previewed_only_when_both_sides_would_be() {
+        let stub = github();
+        let (previews, cache) = previews(&stub, Duration::from_secs(15 * 60)).await;
+        view(&cache, "/Acme/Widget", &["repos", "Acme", "Widget"]).await;
+        view(&cache, "/acme/gadget", &["repos", "acme", "gadget"]).await;
+        view(&cache, "/acme", &["users", "acme"]).await;
+        view(&cache, "/octocat", &["users", "octocat"]).await;
+        let read = stub.urls();
+        for path in [
+            // The second side is not in the shared cache.
+            "/-/compare/Acme/Widget...acme/plain",
+            "/-/compare/acme/plain...Acme/Widget",
+            // Nor under these names, which the cache holds it under.
+            "/-/compare/acme/widget...acme/gadget",
+            // Renamed into the other side.
+            "/-/compare/acme/gadget...Acme/Widget",
+            // A user has no dashboard (FR-SRCH-06).
+            "/-/compare/acme...octocat",
+            "/-/compare/Acme/Widget...acme",
+            "/-/compare/Acme/Widget...Acme/Widget/",
+        ] {
+            assert_eq!(previews.of(path).await, None, "{path}");
+        }
+        assert_eq!(stub.urls(), read);
+    }
+
+    #[tokio::test]
+    async fn stale_comparisons_are_not_previewed() {
+        let stub = github();
+        let (previews, cache) = previews(&stub, Duration::ZERO).await;
+        view(&cache, "/acme", &["orgs", "acme"]).await;
+        view(&cache, "/plain", &["orgs", "plain"]).await;
+        assert_eq!(previews.of("/-/compare/acme...plain").await, None);
     }
 
     #[test]

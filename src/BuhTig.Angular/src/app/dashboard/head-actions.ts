@@ -2,6 +2,7 @@ import { Component, input, output } from '@angular/core';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { Resource } from '../search/parse';
+import { CompareButton } from './compare-button';
 import { OPEN_ON_GITHUB, UPDATED } from './messages';
 import { Pin } from './pin';
 import { Refresh } from './refresh';
@@ -10,11 +11,12 @@ import { Share } from './share';
 /**
  * What a dashboard's head offers beside its resource: when its data was fetched (FR-DATA-06),
  * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), Share, with its summary card for
- * a public resource (FR-SHARE-06), and its page on GitHub.
+ * a public resource (FR-SHARE-06), Compare, with another resource of its kind (FR-COMP-02), and
+ * its page on GitHub.
  */
 @Component({
   selector: 'app-head-actions',
-  imports: [Icon, Pin, Refresh, RelativeTime, Share],
+  imports: [CompareButton, Icon, Pin, Refresh, RelativeTime, Share],
   template: `
     <div class="actions">
       <div class="freshness">
@@ -25,6 +27,7 @@ import { Share } from './share';
       </div>
       <app-pin [resource]="resource()" />
       <app-share [kind]="resource().kind" [name]="path().slice(1)" [card]="card()" />
+      <app-compare-button [resource]="resource()" />
       <a class="btn sm" [href]="'https://github.com' + path()">
         <app-icon name="external" />{{ OPEN_ON_GITHUB }}
       </a>

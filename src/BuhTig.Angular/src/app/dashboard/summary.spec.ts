@@ -9,17 +9,20 @@ import { Resource } from '../search/parse';
 import { Toasts } from '../toast/toasts';
 import { REFRESHED, STILL_SAVED, loaded, renamed } from './messages';
 import { Resources } from './resources';
-import { followSummary, same } from './summary';
+import { Following, followSummary, same } from './summary';
 
 @Component({ selector: 'app-blank', template: '' })
 class Blank {}
+
+/** What the next host does besides following its summary, as a dashboard does both. */
+let following: Following = {};
 
 @Component({ selector: 'app-host', template: '' })
 class Host {
   readonly opened = signal<Resource>({ kind: 'repository', owner: 'ACME', repo: 'Widget' });
   /** As a dashboard has it: the same whatever the letter case of its names. */
   readonly resource = computed(() => this.opened(), { equal: same });
-  readonly followed = followSummary(this.resource, (path) => `${path}/issues`);
+  readonly followed = followSummary(this.resource, (path) => `${path}/issues`, following);
 }
 
 describe('followSummary', () => {
@@ -43,6 +46,7 @@ describe('followSummary', () => {
   }
 
   beforeEach(() => {
+    following = {};
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '**', component: Blank }]),
@@ -159,6 +163,15 @@ describe('followSummary', () => {
     expect(announce).toHaveBeenCalledOnce();
   });
 
+  it('tells assistive technology nothing when the page says it tells it itself (FR-COMP-08)', async () => {
+    following = { announce: false };
+    const announce = vi.spyOn(TestBed.inject(Announcer), 'announce');
+    await make('/acme/widget/issues');
+    await answer({ name: 'acme/widget' });
+    expect(followed().summary()?.path).toBe('/acme/widget');
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   it('forgets one resource as it moves to another, and leaves what it asked of it', async () => {
     await make('/acme/widget/issues');
     await answer({ name: 'acme/widget' });
@@ -267,6 +280,13 @@ describe('followSummary', () => {
       followed().retry();
       await fixture.whenStable();
       await answer({ denied: 'token' }, 403);
+      expect(views()).toEqual([]);
+    });
+
+    it('records nothing for a page that says not to, as a comparison does (FR-COMP-08)', async () => {
+      following = { record: false };
+      await make('/acme/widget/issues', { user: MONA, token: null });
+      await answer({ name: 'acme/widget' });
       expect(views()).toEqual([]);
     });
 

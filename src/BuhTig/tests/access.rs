@@ -63,6 +63,10 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         ),
         ("/acme", "/-/sign-in?return_to=%2Facme"),
         ("/-/settings", "/-/sign-in?return_to=%2F-%2Fsettings"),
+        (
+            "/-/compare/o/r...p/s",
+            "/-/sign-in?return_to=%2F-%2Fcompare%2Fo%2Fr...p%2Fs",
+        ),
     ] {
         let response = running.get(path);
         assert_status(&response, 303);
@@ -143,7 +147,14 @@ fn public_mode_lets_visitors_view_dashboards() {
         log.iter().any(|line| line.contains("access_mode=public")),
         "{log:#?}"
     );
-    for path in ["/", "/owner/repo", "/acme", "/-/sign-in", "/-/settings"] {
+    for path in [
+        "/",
+        "/owner/repo",
+        "/acme",
+        "/-/compare/owner/repo...other/repo",
+        "/-/sign-in",
+        "/-/settings",
+    ] {
         let response = running.get(path);
         assert_status(&response, 200);
         assert_eq!(header(&response, "location"), None, "{path}");

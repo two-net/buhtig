@@ -40,7 +40,7 @@ import {
 import { Icon } from '../icon/icon';
 import { ticks } from '../repository/activity';
 import { VISIBILITY } from '../repository/head';
-import { weekOf } from '../repository/messages';
+import { commitsLabel, weekOf } from '../repository/messages';
 import { Loader, emptyWhen } from '../widget/load';
 import { Loaded, Widget } from '../widget/widget';
 import { ready } from './overview';
@@ -164,7 +164,7 @@ export class OrganizationYear {
         <app-column-chart
           [columns]="columns()"
           [ticks]="ticks()"
-          unit="commits"
+          [unit]="commitsLabel"
           [summary]="summary() ?? ''"
           [height]="160"
         />
@@ -202,6 +202,7 @@ export class OrganizationWeeks {
       : undefined;
   });
 
+  protected readonly commitsLabel = commitsLabel;
   protected readonly COMMITS_PER_WEEK = COMMITS_PER_WEEK;
   protected readonly NO_ACTIVE = NO_ACTIVE;
 }

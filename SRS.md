@@ -48,6 +48,7 @@ BuhTig is read-only: it never changes anything on GitHub. Its name is "GitHub" s
 |---|---|
 | Resource | A GitHub repository or organization that BuhTig can show a dashboard for. |
 | Dashboard | The BuhTig page that visualizes one resource. |
+| Comparison | The BuhTig page that shows two repositories, or two organizations, side by side (§4.16). |
 | Visitor | Someone using BuhTig without signing in. |
 | Signed-in user | Someone signed in to BuhTig with their GitHub account. |
 | Token user | A signed-in user who has saved a valid personal access token. |
@@ -108,6 +109,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Search:** one box that takes a repository or organization URL (§4.1, §4.2).
 - **Dashboards:** animated views of a repository (§4.3) or an organization (§4.4).
 - **Highlights:** a year in review of a repository or an organization, laid out to screenshot and share (§4.15).
+- **Comparison:** two repositories or two organizations side by side (§4.16).
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
@@ -208,7 +210,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | BuhTig  owner / repo                   [ github.com/owner/repo ]  (@) |
 | Overview  Activity  Highlights  Issues 12  Pull requests 3  ...      |
 +-----------------------------------------------------------------------+
-| (av) repo [Public] Updated 4 min ago [Refresh] [Pin] [Share] [GitHub] |
+| (av) repo [Public] 4m ago [Refresh] [Pin] [Share] [Compare] [GitHub]  |
 +-------------------------------------------------+---------------------+
 | Overview: Stars Forks Watching Issues PRs Release| About, topics,      |
 |           issues and pull requests by state      | license, dates      |
@@ -218,13 +220,32 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 +-------------------------------------------------+---------------------+
 ```
 
+**Comparison of two repositories (wireframe)**
+
+```
++-----------------------------------------------------------------------+
+| BuhTig                             [ Type / to open a dashboard ] (@) |
++-----------------------------------------------------------------------+
+| owner/repo vs other/repo                                 [Swap sides] |
++-----------------------------------+-----------------------------------+
+| ── (av) owner/repo [Public]       | -- (av) other/repo [Public]       |
+|    Updated 4 min ago              |    Updated 2 min ago              |
++-----------------------------------+-----------------------------------+
+| Stars       Forks       Watching    Issues    Pull requests   Release |
+| ── 12.3k    ── 1.1k     ── 210      (each figure in pairs, and the    |
+| -- 8.1k     -- 950      -- 180       difference between them)         |
+| Commit activity (52 weeks): ── owner/repo  -- other/repo, one chart   |
+| Languages:  owner/repo [=======---]   other/repo [=====-----]         |
++-----------------------------------------------------------------------+
+```
+
 | ID | Requirement | Priority |
 |---|---|---|
 | UI-01 | Every screen shall have one obvious primary action, generous whitespace, and a restrained palette. | Must |
 | UI-02 | A visitor's home page shall center the BuhTig wordmark, the search box, and a primary "Show dashboard" button, with "Surprise me" (FR-SRCH-10) and repositories to try (FR-SRCH-11) below. A signed-in user's home page shall show the search box with their shortcuts beside it (FR-SRCH-08). The top-right corner shall hold "Sign in" or, when signed in, the user's avatar with a menu (Home, Settings, Sign out) that says whether BuhTig has a personal access token of theirs. | Must |
 | UI-03 | The dashboard header shall show the wordmark (linking home), breadcrumbs of the resource, the search box pre-filled with the current resource, and "Sign in" or the avatar menu. Below it, the dashboard's tabs shall show how many items each has, once known. | Must |
-| UI-04 | Page titles shall be "BuhTig" on the home page and "{owner}/{repo} · BuhTig" or "{org} · BuhTig" on dashboards. | Must |
-| UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. Highlights are one framed panel instead (FR-HIGH-01). | Must |
+| UI-04 | Page titles shall be "BuhTig" on the home page, "{owner}/{repo} · BuhTig" or "{org} · BuhTig" on dashboards, and "{a} vs {b} · BuhTig" on comparisons, such as "owner/repo vs other/repo · BuhTig" (FR-COMP-01). | Must |
+| UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. Highlights are one framed panel instead (FR-HIGH-01), and a comparison puts its two sides side by side, one above the other below 1012 px (FR-COMP-10). | Must |
 | UI-06 | Large numbers shall be shown compactly (e.g., 12.3k) and dates relatively (e.g., "3 days ago"). Exact values shall appear on hover and focus. All numbers and dates shall be formatted for the browser's locale. | Must |
 | UI-07 | Light and dark themes shall follow the operating system's preference. Summary cards are offered in either theme, whatever that preference (FR-SHARE-01), and badges read on light and dark pages alike (FR-SHARE-07). | Should |
 | UI-08 | The visitor's home-page footer shall link to the About and Privacy pages and state that BuhTig is not affiliated with GitHub. | Should |
@@ -286,7 +307,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | FR-NAV-03 | BuhTig's own pages shall live under the reserved prefix `/-/` (e.g., `/-/settings`, `/-/about`, `/-/privacy`, `/-/health`). This prefix cannot collide with GitHub account names, which never start with a hyphen. | Must |
 | FR-NAV-04 | Canonical URLs shall use names exactly as GitHub returns them. Other letter cases shall redirect to the canonical form. | Should |
 | FR-NAV-05 | When GitHub reports that a repository was renamed or transferred, BuhTig shall follow the redirect and switch the browser to the new canonical URL. | Should |
-| FR-NAV-06 | Dashboards of public resources shall include link-preview metadata (title, short description, and the dashboard's summary card as their image, FR-SHARE-01) so shared links unfurl in chat tools. Previews shall never contain private data. | Could |
+| FR-NAV-06 | Dashboards of public resources shall include link-preview metadata (title, short description, and the dashboard's summary card as their image, FR-SHARE-01) so shared links unfurl in chat tools, and so shall comparisons of two of them, without an image (FR-COMP-09). Previews shall never contain private data. | Could |
 
 ### 4.3 Repository dashboard
 
@@ -392,7 +413,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | FR-DATA-07 | Signed-in users shall be able to refresh a dashboard on demand, at most once per minute per dashboard. | Should |
 | FR-DATA-08 | Concurrent requests for the same uncached data in the same cache scope shall result in a single GitHub fetch. | Should |
 | FR-DATA-09 | BuhTig shall use conditional requests where GitHub supports them, so that unchanged data costs as little of the rate limit as possible. | Should |
-| FR-DATA-10 | Each visitor shall be limited to `limits.visitor_fetches_per_hour` (default 30) dashboard loads that need a GitHub fetch. Loads served from cache are not limited. A visitor who reaches the limit shall see a "Sign in to keep exploring" prompt. A badge's fetches count towards no visitor's limit; FR-SHARE-08 bounds them instead. | Should |
+| FR-DATA-10 | Each visitor shall be limited to `limits.visitor_fetches_per_hour` (default 30) dashboard loads that need a GitHub fetch. Loads served from cache are not limited. A visitor who reaches the limit shall see a "Sign in to keep exploring" prompt. A badge's fetches count towards no visitor's limit; FR-SHARE-08 bounds them instead. A comparison counts as one load of each side's dashboard (FR-COMP-08). | Should |
 | FR-DATA-11 | When less than 10% of the rate limit available for visitor requests remains, BuhTig shall serve visitors from cache only, with a sign-in prompt, until the limit resets. Badges shall then show what the cache holds too (FR-SHARE-08). | Should |
 | FR-DATA-12 | In-app housekeeping shall delete cache entries fetched more than `cache.retention` ago (default 30 days). | Must |
 
@@ -508,6 +529,23 @@ Highlights are bite-sized figures of a repository's or an organization's last 52
 | FR-HIGH-07 | An organization's Highlights shall show the commits of the repositories compared, by week and in all, with the busiest week and how many had commits; the 5 with the most commits; the 5 whose commits grew the most from the period's first 26 weeks to its last 26, with both figures; and how many of all its repositories were created in the period, with the 3 most starred of those. | Could |
 | FR-HIGH-08 | Each part of Highlights shall be a widget of its own (FR-REPO-09), loaded only once the tab is opened. A repository's shall ask GitHub for two more statistics per `cache.ttl`, of its contributors and its punch card, which GitHub may still be computing (FR-REPO-10). An organization's shall read each compared repository's commit activity as the repository's dashboard and the organization's sparklines do, from the same cache (FR-ORG-03): at most 25 requests per `cache.ttl`, which count as one load of the organization's dashboard (FR-DATA-10). While GitHub is still computing any of them, the widget shall wait for all. What a PAT fetched shall stay in its user's private cache (FR-DATA-04). | Could |
 | FR-HIGH-09 | Highlights shall follow the light or dark theme (UI-07), give each chart a text alternative (NFR-UX-04), and move as the rest of the dashboard does (§4.10). They are laid out to be screenshot, not exported as images (§8). | Could |
+
+### 4.16 Comparison
+
+A comparison shows two repositories, or two organizations, side by side, so that people can talk them over. It shows how they differ, never which is better.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-COMP-01 | Two repositories shall be compared at `/-/compare/{owner}/{repo}...{owner}/{repo}`, and two organizations at `/-/compare/{org}...{org}`, after GitHub's own `base...head`: a stable, shareable URL. A repository shall not be compared with an organization, nor a resource with itself: such a path is not found. Once GitHub has spelled both names, the URL shall use its spelling (FR-NAV-04) and follow a repository that was renamed or transferred (FR-NAV-05). | Could |
+| FR-COMP-02 | Each dashboard's header shall have a Compare button. It shall open a dialog with the search input (Table 4-1, FR-SRCH-09), which asks for a second resource of the same kind and says why it takes no other: one of the other kind, or the dashboard's own. It shall then open the comparison of the dashboard's resource with that one, in that order. | Could |
+| FR-COMP-03 | Each side shall show its resource's avatar and name, linking to its dashboard, a repository's visibility, and when its data was fetched (FR-DATA-06), with the notices that its dashboard would show (FR-DATA-05, FR-PAT-08). The first side shall be marked by a solid line and the second by a dashed one, wherever the page shows them, its charts included (NFR-UX-05). | Could |
+| FR-COMP-04 | A comparison of repositories shall show their stars, forks, watchers, open issues, open pull requests and latest releases in pairs (FR-REPO-02), both commit activities over the last 52 weeks on one chart, on one scale (FR-REPO-03), and each one's languages (FR-REPO-04), each language in the same color on both sides. | Could |
+| FR-COMP-05 | A comparison of organizations shall show their numbers of repositories, total stars, total forks and top languages in pairs, each computed as on its dashboard (FR-ORG-02, FR-ORG-08, FR-ORG-09), and both organizations' repositories by last push on one chart (FR-ORG-06), as shares of each one's repositories, with their numbers. | Could |
+| FR-COMP-06 | A comparison shall be neutral. It shall give both figures of each pair and the difference between them, and shall not call either side better, a winner or a leader, in words, icons, or colors. | Could |
+| FR-COMP-07 | Each side shall follow §4.7 on its own, with the viewer's own credentials. A side that the viewer cannot see shall show "Not found or private", tailored to the viewer (FR-ACC-05), and reveal nothing about it, and a side that cannot be loaded shall say why (FR-DATA-05, FR-DATA-10). Pairs and charts shall be shown only once both sides are. | Could |
+| FR-COMP-08 | A comparison shall read each side as its dashboard's overview does, from the same cache, so that for a visitor it counts as one load of each side's dashboard, and as none for a side served from cache (FR-DATA-10). It shall not be recorded in a signed-in user's history (FR-PERS-01). | Could |
+| FR-COMP-09 | A comparison of two resources whose dashboards have link previews (FR-NAV-06) shall have one too, with both names and a neutral line on what it shows, but no image, since no summary card shows two resources (FR-SHARE-01). Otherwise it shall have none, and in private mode there shall be none. | Could |
+| FR-COMP-10 | The two sides shall sit side by side, and one above the other below 1012 px (UI-05). Each chart shall have a text alternative that gives both sides' figures (NFR-UX-04), and the figures shall count up and the charts animate in as on dashboards (§4.10). | Could |
 
 ---
 
@@ -636,6 +674,8 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-13 | Public mode. A visitor opened `/owner/repo` more than `cache.ttl` ago, and its README shows `/-/badge/owner/repo/stars.svg`. Within `cache.ttl`, GitHub's image proxy fetches the badge 1,000 times, and someone asks for `/-/badge/owner/unopened/stars.svg`. | Every fetch of the badge gets an SVG of the repository's stars, and GitHub receives one request for them. The other badge is not found, and GitHub receives no request for it. |
 | AC-14 | Public mode. A visitor opens `/owner/repo`, and then its Highlights at `/owner/repo/pulse`. | Highlights show the last 52 weeks' commits, top committers, releases and peak hours. For them, GitHub receives two requests more than for the overview: the statistics of the contributors and the punch card. |
 | AC-15 | Public mode. A visitor opens `/orgs/org/insights` of an organization with 100 repositories pushed to in the last 52 weeks, none of them archived or a fork. | Highlights compare the 25 most starred and say so. GitHub receives at most 25 requests for their commit activity, from which the repository table's sparklines are then served, and the visitor's limit counts one load. |
+| AC-16 | Public mode. A visitor who may load two more dashboards opens `/-/compare/owner/repo...other/repo`, of two public repositories that no one has opened lately, and then the dashboard of a third. | The comparison shows both repositories' figures in pairs, both commit activities on one chart, and both repositories' languages. The third dashboard asks the visitor to sign in to keep exploring. |
+| AC-17 | Public mode. A visitor opens `/-/compare/owner/repo...owner/secret-repo`, where the second repository is private. | The first side shows `owner/repo`. The second shows "Not found or private" with a sign-in prompt, and nothing about the repository. Neither pairs nor charts are shown, and the page has no link preview. |
 
 ---
 
@@ -649,7 +689,7 @@ These items are not part of this release; they are candidates for later versions
 - Rendering READMEs or any other Markdown or HTML from GitHub.
 - Data that needs bulk crawling or elevated access, such as star history and traffic (views and clones).
 - Real-time updates through webhooks, notifications, and email.
-- Custom dashboard layouts, comparing resources side by side, and exporting data. The summary cards and badges of §4.14 are the only images BuhTig exports.
+- Custom dashboard layouts, comparisons of more than two resources or of a repository with an organization, and exporting data. The summary cards and badges of §4.14 are the only images BuhTig exports.
 - Widgets for other sites to frame. No page of BuhTig's may be framed (NFR-SEC-07); other sites show its badges instead (§4.14).
 - An administration UI, teams, and sharing private dashboards with other users.
 - Native mobile apps and a public API.

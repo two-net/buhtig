@@ -18,6 +18,7 @@ import { Resources } from './resources';
   template: `
     @let names = repositories();
     <app-center
+      [compact]="compact()"
       icon="user"
       [heading]="userAccount(login())"
       [text]="names?.length === 0 ? NO_USER_REPOSITORIES : OPEN_A_REPOSITORY"
@@ -41,6 +42,8 @@ import { Resources } from './resources';
 export class UserAccount {
   /** The user's login, as the URL has it. */
   readonly login = input.required<string>();
+  /** Whether it is a part of a page, such as a side of a comparison, rather than the page. */
+  readonly compact = input(false);
 
   private readonly resources = inject(Resources);
 

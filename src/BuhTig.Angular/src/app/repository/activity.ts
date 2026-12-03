@@ -11,6 +11,7 @@ import {
   NO_RECENT_COMMITS,
   NO_RECENT_COMMITS_ARCHIVED,
   activityDescription,
+  commitsLabel,
   weekOf,
 } from './messages';
 
@@ -34,7 +35,7 @@ import {
         <app-column-chart
           [columns]="columns()"
           [ticks]="ticks()"
-          unit="commits"
+          [unit]="commitsLabel"
           [summary]="summary()"
           [height]="height()"
         />
@@ -49,6 +50,7 @@ export class RepositoryActivity {
   readonly height = input(180);
 
   protected readonly activity = emptyWhen(this.data.activity(), (activity) => activity.total === 0);
+  protected readonly commitsLabel = commitsLabel;
 
   private readonly ready = computed(() => {
     const state = this.activity.state();

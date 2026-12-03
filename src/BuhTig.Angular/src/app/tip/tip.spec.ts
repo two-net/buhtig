@@ -92,6 +92,31 @@ describe('TipHost', () => {
     expect(element().querySelector<HTMLElement>('.k')?.style.background).toBe('rgb(102, 51, 153)');
   });
 
+  it("tells both sides' figures of a comparison, each keyed by its line (FR-COMP-03)", async () => {
+    const mark = document.createElement('i');
+    vi.spyOn(mark, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 300, 1, 50));
+    tip.show(mark, {
+      value: '',
+      label: 'Week of Oct 26, 2025',
+      rows: [
+        { label: 'acme/widget', value: '12 commits', color: 'var(--s1)' },
+        { label: 'other/gadget', value: '–', color: 'var(--s2)', dashed: true },
+      ],
+    });
+    await fixture.whenStable();
+    expect(element().querySelector('span')?.textContent?.trim()).toBe('Week of Oct 26, 2025');
+    const rows = [...element().querySelectorAll('.tip-row')];
+    expect(
+      rows.map((row) => [
+        row.textContent?.replace(/\s+/g, ' ').trim(),
+        row.querySelector('.k')?.classList.contains('dashed'),
+      ]),
+    ).toEqual([
+      ['acme/widget 12 commits', false],
+      ['other/gadget –', true],
+    ]);
+  });
+
   it('has no key for a mark without a color of its own', async () => {
     await show(new DOMRect(200, 300, 20, 50));
     expect(element().querySelector('.k')).toBeNull();

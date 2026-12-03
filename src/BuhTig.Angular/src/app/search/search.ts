@@ -199,10 +199,10 @@ export class Search {
 }
 
 /** What the search box says as the user types: what the input names, or why it names nothing. */
-type Hint = { icon: IconName; kind: string; name: string } | { problem: string };
+export type Hint = { icon: IconName; kind: string; name: string } | { problem: string };
 
 /** A brief shake from side to side (FR-ANIM-09). */
-const SHAKE: Keyframe[] = [
+export const SHAKE: Keyframe[] = [
   { transform: 'none' },
   { transform: 'translateX(-7px)' },
   { transform: 'translateX(6px)' },

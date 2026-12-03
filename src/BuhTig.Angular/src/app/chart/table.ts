@@ -1,14 +1,14 @@
 import { Component, input } from '@angular/core';
 
-/** One row of a chart's table: what it is of, and its figure in full. */
-export interface Row {
-  label: string;
-  value: string;
-}
+/**
+ * One row of a chart's table: what it is of, and its figure in full, or its figures, one for each
+ * column after the first, as a chart that compares two resources has (FR-COMP-10).
+ */
+export type Row = { label: string; value: string } | { label: string; values: readonly string[] };
 
-/** A chart's data as a table: the headers of its two columns, and its rows. */
+/** A chart's data as a table: the headers of its columns, two or more, and its rows. */
 export interface ChartTable {
-  headers: readonly [string, string];
+  headers: readonly [string, string, ...string[]];
   rows: Row[];
 }
 
@@ -23,15 +23,18 @@ export interface ChartTable {
       <table class="tbl">
         <thead>
           <tr>
-            <th scope="col">{{ table().headers[0] }}</th>
-            <th scope="col" class="num">{{ table().headers[1] }}</th>
+            @for (header of table().headers; track $index; let first = $first) {
+              <th scope="col" [class.num]="!first">{{ header }}</th>
+            }
           </tr>
         </thead>
         <tbody>
           @for (row of table().rows; track $index) {
             <tr>
               <th scope="row">{{ row.label }}</th>
-              <td class="num">{{ row.value }}</td>
+              @for (value of figures(row); track $index) {
+                <td class="num">{{ value }}</td>
+              }
             </tr>
           }
         </tbody>
@@ -41,4 +44,8 @@ export interface ChartTable {
 })
 export class DataTable {
   readonly table = input.required<ChartTable>();
+
+  protected figures(row: Row): readonly string[] {
+    return 'values' in row ? row.values : [row.value];
+  }
 }

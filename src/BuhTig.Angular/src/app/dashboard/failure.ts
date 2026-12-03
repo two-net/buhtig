@@ -27,7 +27,12 @@ import {
   template: `
     @switch (failure()) {
       @case ('held') {
-        <app-center icon="gauge" [heading]="KEEP_EXPLORING" [text]="VISITORS_HELD">
+        <app-center
+          [compact]="compact()"
+          icon="gauge"
+          [heading]="KEEP_EXPLORING"
+          [text]="VISITORS_HELD"
+        >
           <div class="row">
             <a class="btn primary" [href]="signIn">{{ SIGN_IN_WITH_GITHUB }}</a>
             <a class="btn" routerLink="/">{{ SEARCH_AGAIN }}</a>
@@ -35,7 +40,12 @@ import {
         </app-center>
       }
       @case ('unavailable') {
-        <app-center icon="cloudoff" [heading]="UNAVAILABLE" [text]="TRY_LATER">
+        <app-center
+          [compact]="compact()"
+          icon="cloudoff"
+          [heading]="UNAVAILABLE"
+          [text]="TRY_LATER"
+        >
           <div class="row">
             <button type="button" class="btn primary" (click)="retry.emit()">
               <app-icon name="refresh" />{{ TRY_AGAIN }}
@@ -44,7 +54,12 @@ import {
         </app-center>
       }
       @default {
-        <app-center icon="cloudoff" [heading]="UNREACHABLE" [text]="NOTHING_SAVED">
+        <app-center
+          [compact]="compact()"
+          icon="cloudoff"
+          [heading]="UNREACHABLE"
+          [text]="NOTHING_SAVED"
+        >
           <div class="row">
             <button type="button" class="btn primary" (click)="retry.emit()">
               <app-icon name="refresh" />{{ TRY_AGAIN }}
@@ -58,6 +73,8 @@ import {
 })
 export class FailurePage {
   readonly failure = input.required<Failure>();
+  /** Whether it is a part of a page, such as a side of a comparison, rather than the page. */
+  readonly compact = input(false);
   readonly retry = output();
 
   /** Signing in returns to this page (FR-AUTH-05). */

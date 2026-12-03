@@ -69,6 +69,13 @@ describe('HeadActions', () => {
     ]);
   });
 
+  it('offers to compare the resource with another, between Share and GitHub (FR-COMP-02)', () => {
+    const actions = [...element().querySelectorAll('.actions > *')].map((action) =>
+      action.tagName.toLowerCase(),
+    );
+    expect(actions.slice(-3)).toEqual(['app-share', 'app-compare-button', 'a']);
+  });
+
   it('says when the dashboard was refreshed', () => {
     fixture.debugElement.query(By.directive(Refresh)).componentInstance.refreshed.emit();
     expect(fixture.componentInstance.refreshed).toBe(1);

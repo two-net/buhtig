@@ -1,0 +1,185 @@
+/* Comparisons of two resources (FR-COMP-01), and the dialog that asks what to compare with. */
+.cmp-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 16px 0;
+}
+.cmp-top h1 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 30px;
+  overflow-wrap: anywhere;
+}
+/* The two sides, one above the other below 1012 px (FR-COMP-10). */
+.cmp-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin-bottom: 24px;
+}
+@media (max-width: 1012px) {
+  .cmp-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+app-compare-side {
+  display: block;
+  min-width: 0;
+}
+.cmp-side {
+  height: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.cmp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.cmp-title {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.cmp-title h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.cmp-title h2 a {
+  color: var(--fg);
+}
+.cmp-desc,
+.cmp-title .freshness {
+  flex-basis: 100%;
+  margin: 0;
+}
+.cmp-desc {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+/* What marks each side: a solid line, and a dashed one (FR-COMP-03). */
+.side-key,
+.line-key {
+  display: inline-flex;
+  flex: none;
+  overflow: visible;
+}
+.side-key line,
+.line-key line {
+  stroke: var(--s1);
+  stroke-width: 2.5;
+}
+.side-key line.dashed,
+.line-key line.dashed {
+  stroke: var(--s2);
+  stroke-dasharray: 4 3;
+}
+/* The lines between the figures are the gaps of a grid that they fill, in any number of columns. */
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  margin: 0;
+  border-radius: 0 0 5px 5px;
+  background: var(--border-muted);
+}
+.pairs.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.pair {
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--bg);
+}
+@media (max-width: 768px) {
+  .pairs.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 544px) {
+  .pairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.pair dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pair dt app-icon {
+  --icon: 14px;
+}
+.pair dd {
+  margin: 0;
+}
+.pair-val {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+.pair-val a {
+  color: inherit;
+}
+.pair-sub {
+  flex-basis: 100%;
+  padding-left: 26px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.pair-diff {
+  margin-top: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pairs-skel {
+  --sh: 140px;
+}
+.cmp-bars {
+  display: grid;
+  gap: 16px;
+}
+.cmp-bars .sublabel span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cmp-search .search {
+  flex: 1;
+  height: 40px;
+  padding: 0 4px 0 12px;
+}
+.cmp-search .row .btn {
+  height: 40px;
+}
+@media (max-width: 560px) {
+  .cmp-search .row {
+    flex-direction: column;
+  }
+}

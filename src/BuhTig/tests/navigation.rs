@@ -93,6 +93,9 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/owner/repo/issues?q=bug",
         "/-/about",
         "/-/x/y/z",
+        // Comparisons are BuhTig's own pages (FR-COMP-01), and keep their names' case.
+        "/-/compare/owner/repo...Other/Repo",
+        "/-/compare/acme...other",
     ] {
         let response = running.get(path);
         assert_status(&response, 200);

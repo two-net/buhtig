@@ -23,11 +23,25 @@ app-center {
   color: var(--fg-muted);
   --icon: 32px;
 }
-.center h1 {
+.center h1,
+.center h2 {
   margin: 0 0 8px;
   font-size: 24px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+/* A part of a page, such as a side of a comparison, inside the part's own border. */
+.center.compact {
+  max-width: none;
+  margin: 0;
+  padding: 24px 16px;
+  border: 0;
+}
+.center.compact h2 {
+  font-size: 18px;
+}
+.center.compact p {
+  font-size: 14px;
 }
 .center p {
   max-width: 52ch;

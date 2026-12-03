@@ -9,8 +9,13 @@
 //! replacing `github.com` with BuhTig's host in a GitHub link opens the matching page
 //! (FR-NAV-02).
 //!
+//! Two repositories, or two organizations, are compared side by side, after GitHub's own
+//! `base...head`: at `/-/compare/{owner}/{repo}...{owner}/{repo}` or at
+//! `/-/compare/{org}...{org}` (FR-COMP-01).
+//!
 //! Only the path is looked at here, never GitHub. A dashboard switches its URL to the
-//! names as GitHub spells them once it knows them (FR-NAV-04, FR-NAV-05).
+//! names as GitHub spells them once it knows them (FR-NAV-04, FR-NAV-05), and so does a
+//! comparison.
 
 use crate::accounts::is_account_name;
 use crate::repositories::is_repository_name;
@@ -31,6 +36,76 @@ impl Dashboard<'_> {
             Dashboard::Organization { org } => format!("/{org}"),
         }
     }
+}
+
+/// A comparison of two resources of a kind, by the names in its path, in their case: the
+/// first and the second side (FR-COMP-01).
+#[derive(Debug, PartialEq)]
+pub enum Comparison<'a> {
+    Repositories([Dashboard<'a>; 2]),
+    Organizations([Dashboard<'a>; 2]),
+}
+
+impl<'a> Comparison<'a> {
+    /// The dashboards of the two sides, the first first.
+    pub fn sides(&self) -> &[Dashboard<'a>; 2] {
+        match self {
+            Comparison::Repositories(sides) | Comparison::Organizations(sides) => sides,
+        }
+    }
+}
+
+/// The path of the comparison of the resources of `first` and `second`, such as
+/// `/-/compare/owner/repo...other/repo` for dashboards' paths `/owner/repo` and
+/// `/other/repo`, with the names as they are.
+pub fn comparison_path(first: &str, second: &str) -> String {
+    format!(
+        "/-/compare/{}...{}",
+        first.trim_start_matches('/'),
+        second.trim_start_matches('/')
+    )
+}
+
+/// The comparison whose own path `path` is (FR-COMP-01), such as
+/// `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`. `None` for any
+/// other path, including a repository against an organization, a resource against itself,
+/// whatever the case of its names, and a path with an empty segment, such as one with a
+/// trailing slash.
+///
+/// Account names have no periods, but repository names may hold `...` themselves, so the
+/// first repository ends at the last `...` before the second owner.
+pub fn comparison_at(path: &str) -> Option<Comparison<'_>> {
+    let rest = path.strip_prefix("/-/compare/")?;
+    let segments: Vec<&str> = rest.split('/').collect();
+    let comparison = match segments.as_slice() {
+        [orgs] => {
+            let (first, second) = orgs.split_once("...")?;
+            if !(is_account_name(first) && is_account_name(second)) {
+                return None;
+            }
+            Comparison::Organizations([
+                Dashboard::Organization { org: first },
+                Dashboard::Organization { org: second },
+            ])
+        }
+        [owner, middle, repo] => {
+            let (first, other) = middle.rsplit_once("...")?;
+            if !(is_account_name(owner)
+                && is_repository_name(first)
+                && is_account_name(other)
+                && is_repository_name(repo))
+            {
+                return None;
+            }
+            Comparison::Repositories([
+                Dashboard::Repository { owner, repo: first },
+                Dashboard::Repository { owner: other, repo },
+            ])
+        }
+        _ => return None,
+    };
+    let [first, second] = comparison.sides();
+    (!first.path().eq_ignore_ascii_case(&second.path())).then_some(comparison)
 }
 
 /// A tab of a dashboard: its overview, at the dashboard's own path, or a page beneath it.
@@ -435,6 +510,75 @@ mod tests {
         }
         assert_eq!(widget().path(), "/Acme/Widget");
         assert_eq!(Tab::Overview.path("/Acme/Widget"), "/Acme/Widget");
+    }
+
+    #[test]
+    fn comparisons_are_known_by_their_own_paths() {
+        assert_eq!(
+            comparison_at("/-/compare/Owner/next.js...other/Repo"),
+            Some(Comparison::Repositories([
+                Dashboard::Repository {
+                    owner: "Owner",
+                    repo: "next.js",
+                },
+                Dashboard::Repository {
+                    owner: "other",
+                    repo: "Repo",
+                },
+            ]))
+        );
+        assert_eq!(
+            comparison_at("/-/compare/Acme...other-org"),
+            Some(Comparison::Organizations([
+                Dashboard::Organization { org: "Acme" },
+                Dashboard::Organization { org: "other-org" },
+            ]))
+        );
+        // A repository's name may end in periods, but an account's has none.
+        assert_eq!(
+            comparison_at("/-/compare/owner/dots.....other/repo")
+                .map(|comparison| comparison.sides().each_ref().map(Dashboard::path)),
+            Some(["/owner/dots..".to_owned(), "/other/repo".to_owned()])
+        );
+        assert_eq!(
+            comparison_path("/owner/repo", "/other/repo"),
+            "/-/compare/owner/repo...other/repo"
+        );
+        assert_eq!(
+            comparison_path("/acme", "/other"),
+            "/-/compare/acme...other"
+        );
+    }
+
+    #[test]
+    fn other_comparisons_are_not_known() {
+        for path in [
+            "/-/compare",
+            "/-/compare/",
+            "/-/compare/acme",
+            "/-/compare/acme...",
+            "/-/compare/...acme",
+            "/-/compare/acme...other/",
+            "/-/compare/acme..other",
+            // A repository against an organization, either way.
+            "/-/compare/owner/repo...acme",
+            "/-/compare/acme...owner/repo",
+            // A resource against itself.
+            "/-/compare/acme...ACME",
+            "/-/compare/owner/repo...Owner/Repo",
+            "/-/compare/owner/repo...other/repo/issues",
+            "/-/compare/owner/..other/repo",
+            "/-/compare/owner/repo...evil.example/x",
+            "/-/compare/-owner/repo...other/repo",
+            "/-/Compare/acme...other",
+            "/compare/acme...other",
+            "/acme/repo/compare/main...dev",
+        ] {
+            assert_eq!(comparison_at(path), None, "{path}");
+        }
+        // Not dashboards either.
+        assert_eq!(dashboard_at("/-/compare/acme...other"), None);
+        assert_eq!(redirect("/-/compare/owner/repo...other/repo"), None);
     }
 
     #[test]

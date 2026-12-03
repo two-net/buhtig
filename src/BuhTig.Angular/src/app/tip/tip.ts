@@ -16,6 +16,20 @@ export interface TipContent {
   label: string;
   /** The mark's color, to key the tooltip to it, if it has one of its own. */
   color?: string;
+  /**
+   * The figures of the marks at the same place, one per line, in place of `value`, as of the
+   * two sides of a comparison, each keyed by its color and line (FR-COMP-03).
+   */
+  rows?: TipRow[];
+}
+
+/** One line of a tooltip of several marks: what it is of, its figure, and its key. */
+export interface TipRow {
+  label: string;
+  value: string;
+  color: string;
+  /** Whether its mark is a dashed line, as the second side of a comparison is. */
+  dashed?: boolean;
 }
 
 interface Shown extends TipContent {
@@ -53,13 +67,28 @@ export class Tip {
   template: `
     <div #tip class="tip" [class.on]="shown()" aria-hidden="true">
       @if (shown(); as shown) {
-        <strong>{{ shown.value }}</strong>
-        <span>
-          @if (shown.color) {
-            <i class="k" [style.background]="shown.color"></i>
+        @if (shown.rows; as rows) {
+          <span>{{ shown.label }}</span>
+          @for (row of rows; track $index) {
+            <span class="tip-row">
+              <i
+                class="k"
+                [class.dashed]="row.dashed"
+                [style.background]="row.dashed ? null : row.color"
+                [style.color]="row.color"
+              ></i>
+              {{ row.label }} <strong>{{ row.value }}</strong>
+            </span>
           }
-          {{ shown.label }}
-        </span>
+        } @else {
+          <strong>{{ shown.value }}</strong>
+          <span>
+            @if (shown.color) {
+              <i class="k" [style.background]="shown.color"></i>
+            }
+            {{ shown.label }}
+          </span>
+        }
       }
     </div>
   `,

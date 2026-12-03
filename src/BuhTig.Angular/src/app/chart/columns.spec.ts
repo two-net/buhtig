@@ -1,8 +1,10 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Tip } from '../tip/tip';
-import { Column, ColumnChart, Tick, niceMax } from './columns';
+import { Column, ColumnChart, Tick, Unit, niceMax } from './columns';
 import { READ_WITH_KEYS } from './messages';
+
+const commits: Unit = (count) => (count === 1 ? 'commit' : 'commits');
 
 @Component({
   imports: [ColumnChart],
@@ -27,7 +29,7 @@ class Host {
     { at: 0, label: 'Oct', minor: false },
     { at: 3, label: 'Nov', minor: true },
   ]);
-  readonly unit = signal('commits');
+  readonly unit = signal<Unit | undefined>(commits);
   readonly caps = signal(false);
 }
 
@@ -164,9 +166,15 @@ describe('ColumnChart', () => {
   });
 
   it('tells a figure without a unit as it is', async () => {
-    await set((host) => host.unit.set(''));
+    await set((host) => host.unit.set(undefined));
     columns()[0].dispatchEvent(new MouseEvent('pointermove'));
     expect(told()).toBe('1,234 · Week of Oct 5, 2026');
+  });
+
+  it('names the unit as the figure takes it, one or more', async () => {
+    await set((host) => host.columns.set([{ value: 1, label: 'Week of Oct 5, 2026' }]));
+    columns()[0].dispatchEvent(new MouseEvent('pointermove'));
+    expect(told()).toBe('1 commit · Week of Oct 5, 2026');
   });
 
   it('is read along by keyboard once it has focus (NFR-UX-03)', async () => {

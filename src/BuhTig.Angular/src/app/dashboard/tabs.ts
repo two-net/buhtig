@@ -115,13 +115,15 @@ export function organizationMatcher(segments: UrlSegment[]): UrlMatchResult | nu
 
 /**
  * Which dashboard `url` is of, whatever its tab and the letter case of its names, such as
- * `repository:owner/repo`, or `undefined` for a page that is no dashboard's.
+ * `repository:owner/repo`, or which comparison, such as `comparison:-/compare/a/b...c/d`
+ * (FR-COMP-01), or `undefined` for a page that is neither's. A comparison that moves to its
+ * names as GitHub spells them stays the same page.
  */
 export function dashboardOf(url: string): string | undefined {
   const segments = url.split(/[?#]/)[0].split('/').filter(Boolean);
   const [first, second] = segments;
   if (first === undefined || first === '-') {
-    return undefined;
+    return second === 'compare' ? `comparison:${segments.join('/').toLowerCase()}` : undefined;
   }
   // `/orgs` alone is the dashboard of an organization of that name, as the routes take it.
   if (first.toLowerCase() === 'orgs' && second !== undefined) {
