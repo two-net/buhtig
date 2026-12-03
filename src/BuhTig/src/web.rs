@@ -252,6 +252,14 @@ pub fn router(
             "/-/api/surprise",
             get(surprise::pick).with_state(cache.clone()),
         )
+        .route(
+            "/-/api/surprise/{org}",
+            get(surprise::organization).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/surprise/{owner}/{repo}",
+            get(surprise::repository).with_state(cache.clone()),
+        )
         .route("/-/api/recent", get(recent::list).with_state(cache))
         .fallback(get(page).with_state(pages))
         .with_state(health);

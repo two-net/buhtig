@@ -113,7 +113,7 @@ describe('VisitorHome', () => {
     fixture.componentInstance.recent.set([opened('acme/a')]);
     await fixture.whenStable();
     expect(more().querySelector('button')).toBeNull();
-    await surprise({ name: 'owner/repo' });
+    await surprise({ picks: [{ kind: 'repository', name: 'owner/repo' }] });
     const button = more().querySelector('button')!;
     expect(button.textContent?.trim()).toBe('Surprise me');
     expect(tries()).toEqual([['acme/a', '/acme/a']]);

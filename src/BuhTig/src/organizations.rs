@@ -806,7 +806,9 @@ fn top_language<'a>(repositories: &[&'a Value]) -> Option<&'a str> {
 
 /// How many repositories have each primary language, the language of the most first, and of
 /// those with as many the first by name.
-fn language_counts<'a>(repositories: impl IntoIterator<Item = &'a Value>) -> Vec<(&'a str, usize)> {
+pub(crate) fn language_counts<'a>(
+    repositories: impl IntoIterator<Item = &'a Value>,
+) -> Vec<(&'a str, usize)> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for repository in repositories {
         if let Some(language) = text(repository, "language") {

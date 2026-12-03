@@ -509,7 +509,24 @@ a.sha:hover{color:var(--fg-accent);text-decoration:none}
 .hero-more a:hover,.hero-more button:hover{border-color:#9198a1;text-decoration:none}
 @media (max-width:560px){.hero{padding:48px 16px 64px}.hero-form .row{flex-direction:column}.hero-form .btn.lg{width:100%}}
 .wordmark{font-family:var(--display);font-weight:800;font-size:clamp(64px,12vw,104px);line-height:.92;letter-spacing:-.035em;user-select:none;-webkit-user-select:none}
-.wordmark .letters{display:block;perspective:700px}
+.wordmark .letters{position:relative;display:block;width:fit-content;margin-inline:auto;perspective:700px}
+.season-art{position:absolute;inset:0;pointer-events:none}
+.season-art .bit{position:absolute;width:.07em;height:.15em;border-radius:.02em;background:#4493f8;translate:-50% -50%}
+.season-art .bit:nth-child(4n+2){width:.09em;height:.09em;border-radius:50%;background:#f778ba}
+.season-art .bit:nth-child(4n+3){background:#e3b341}
+.season-art .bit:nth-child(4n){background:#3fb950}
+.season-art .hat{position:absolute;left:-.1em;top:-.3em;width:.36em;rotate:-18deg}
+.season-art .brace{position:absolute;top:0;color:#4493f8;font-weight:500}
+.season-art .open{right:100%;margin-right:.06em}.season-art .close{left:100%;margin-left:.06em}
+[data-motion="full"] .season-art .bit{animation:sdrop .5s var(--ease) both;animation-delay:calc(var(--i) * 20ms)}
+[data-motion="full"] .season-art .hat{animation:shat .45s .3s var(--ease) both}
+[data-motion="full"] .season-art .open{animation:sopen .45s .3s var(--ease) both}
+[data-motion="full"] .season-art .close{animation:sclose .45s .3s var(--ease) both}
+@keyframes sdrop{from{opacity:0;transform:translateY(-.4em)}}
+@keyframes shat{from{opacity:0;transform:translateY(-.3em) scale(.6)}}
+@keyframes sopen{from{opacity:0;transform:translateX(.25em)}}
+@keyframes sclose{from{opacity:0;transform:translateX(-.25em)}}
+.brandmark .season{width:14px;height:14px;margin-left:2px;color:var(--fg-done);vertical-align:top}
 .wordmark .ch{display:inline-block;transform-origin:50% 58%}
 .wordmark .mirror-wrap{display:block;height:.4em;overflow:hidden;margin-top:-.1em;pointer-events:none}
 .wordmark .mirror{display:block;transform:scaleY(-1);opacity:.2;-webkit-mask-image:linear-gradient(to top,#000 0,transparent 52%);mask-image:linear-gradient(to top,#000 0,transparent 52%)}
@@ -823,6 +840,9 @@ const ICONS = {
   up: ['M7 14l5-5 5 5'],
   down: ['M7 10l5 5 5-5'],
   sparkle: ['M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9zM18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z'],
+  confetti: ['M5 5l2 3M17 4l-1.5 3M12 9v3M5.5 15.5l3-1M18.5 13.5l-3 1.5M9 20.5l1.5-2.5M16.5 20l-1-2.5', C(11, 4.5, 0.6), C(20, 9, 0.6), C(4, 11, 0.6)],
+  party: ['M5.5 20.5L12 6l6.5 14.5z', 'M8.2 14.5h7.6M9.8 10.5h4.4', C(12, 4, 1.4)],
+  braces: ['M9 4C7 4 6.5 5 6.5 7v2c0 1.5-.8 3-2.5 3 1.7 0 2.5 1.5 2.5 3v2c0 2 .5 3 2.5 3', 'M15 4c2 0 2.5 1 2.5 3v2c0 1.5.8 3 2.5 3-1.7 0-2.5 1.5-2.5 3v2c0 2-.5 3-2.5 3'],
   history: ['M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9M12 8v4.2l3 1.8'],
   table: ['M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14'],
   chart: ['M5 20V11M10 20V5M15 20v-7M20 20V8'],
@@ -920,7 +940,7 @@ const sess = {
 
 /* Demo state: stands in for BuhTig's server, database and config file */
 const ACCOUNTS = { alice: { login: 'alice', name: 'Alice Moreau' }, bob: { login: 'bob', name: 'Bob Okafor' } };
-const DEFAULT_SETTINGS = { accessMode: 'public', allowed: 'all', network: 'fast', motion: 'system', theme: 'system', visitorLimit: 30 };
+const DEFAULT_SETTINGS = { accessMode: 'public', allowed: 'all', network: 'fast', motion: 'system', theme: 'system', visitorLimit: 30, season: '' };
 const S = {
   settings: Object.assign({}, DEFAULT_SETTINGS, store.get('settings', {})),
   session: store.get('session', null),
@@ -1235,11 +1255,6 @@ function seedCache() {
     if (res.status === 'ok') cache.set(cacheKey('shared', 'repo', full), { res, fetchedAt: Date.now() - mins * MIN });
   });
 }
-function sharedPublicRepos() {
-  const out = [];
-  for (const [k, entry] of cache) if (k.startsWith('shared|repo|') && entry.res.data && entry.res.data.basics.visibility === 'public') out.push(entry.res.data.basics.full);
-  return out;
-}
 /* =====================================================================
    3. Input parsing, routing, access gate
    ===================================================================== */
@@ -1420,7 +1435,8 @@ function renderHeader(o = {}) {
     o.crumbs.map((c, i) => [i ? h('span', { class: 'slash', 'aria-hidden': 'true' }, '/') : null, h('a', { href: '#/' + c.path }, c.label)])) : null;
   return h('header', { class: 'app-hdr hdr' },
     h('div', { class: 'hdr-bar' },
-      h('a', { class: 'brandmark', href: '#/', 'aria-label': 'BuhTig home' }, 'BuhTig'),
+      h('a', { class: 'brandmark', href: '#/', 'aria-label': 'BuhTig home' }, 'BuhTig',
+        o.season ? h('span', { class: 'season', 'aria-hidden': 'true' }, icon(SEASON_ICONS[o.season])) : null),
       crumbs,
       h('div', { class: 'hdr-search' }, search.el),
       h('div', { class: 'hdr-right' }, accountArea())),
@@ -1481,31 +1497,99 @@ function toggleMenu(wrap, btn) {
 }
 function closeMenus() { $$('.menu').forEach(m => m.remove()); $$('.avatar-btn').forEach(b => b.setAttribute('aria-expanded', 'false')); }
 
-function wordmark(play) {
+function wordmark(play, season) {
   return h('div', { class: 'wordmark' + (play ? ' play' : ''), role: 'img', 'aria-label': 'BuhTig' },
-    h('span', { class: 'letters', 'aria-hidden': 'true' }, [...'BuhTig'].map((c, i) => h('span', { class: 'ch', style: { '--i': i } }, c))),
+    h('span', { class: 'letters', 'aria-hidden': 'true' }, [...'BuhTig'].map((c, i) => h('span', { class: 'ch', style: { '--i': i } }, c)), season ? seasonArt(season) : null),
     h('span', { class: 'mirror-wrap', 'aria-hidden': 'true' }, h('span', { class: 'mirror' }, 'BuhTig')));
 }
-const surpriseGo = box => { const s = sharedPublicRepos(); if (!s.length) return; if (box) glideFrom = box.getBoundingClientRect(); go(pick(Math.random, s)); };
+
+/* Playful mode (FR-PLAY-01): off unless turned on on the About page, kept in the browser */
+const playful = () => store.get('playful', false) === true;
+
+/* Seasons (FR-PLAY-04), by the browser's date, or the one Demo controls preview */
+const SEASON_ICONS = { 'new-year': 'confetti', anniversary: 'party', 'programmers-day': 'braces' };
+function seasonOn(d) {
+  const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+  if ((m === 11 && day === 31) || (m === 0 && day <= 2)) return 'new-year';
+  if (m === 9 && day === 20 && y > 2026) return 'anniversary';
+  return (Date.UTC(y, m, day) - Date.UTC(y, 0, 0)) / 864e5 === 256 ? 'programmers-day' : null;
+}
+const seasonToday = () => (playful() ? S.settings.season || seasonOn(new Date()) : null);
+const CONFETTI = [[-7, 10, 20], [3, -24, -35], [13, 98, 50], [24, -28, 10], [37, 106, -20], [50, -32, 65], [62, 102, 30], [74, -26, -50], [86, 100, 15], [97, -20, 40], [106, 28, -25], [-10, 72, 55], [109, 80, 5], [31, -14, 80]];
+function seasonArt(season) {
+  const art = h('span', { class: 'season-art' });
+  if (season === 'new-year') CONFETTI.forEach(([x, y, r], i) => art.append(h('i', { class: 'bit', style: { left: x + '%', top: y + '%', rotate: r + 'deg', '--i': i } })));
+  else if (season === 'anniversary') art.innerHTML = '<svg class="hat" viewBox="0 0 24 30"><path d="M3 28L12 7l9 21z" fill="#8957e5"/><path d="M7.3 18h9.4M5.2 23h13.6" fill="none" stroke="#f0f6fc" stroke-width="1.6"/><circle cx="12" cy="5" r="3" fill="#e3b341"/></svg>';
+  else art.append(h('span', { class: 'brace open' }, '{'), h('span', { class: 'brace close' }, '}'));
+  return art;
+}
+
+/* "Surprise me" (FR-SRCH-10): a public repository or organization from the shared cache, now and
+   then naming a repository's language, passing over the last 50 it opened, which the browser keeps */
+function sharedPicks() {
+  const out = [];
+  for (const [k, entry] of cache) {
+    const d = entry.res.data;
+    if (!d) continue;
+    if (k.startsWith('shared|repo|') && d.basics.visibility === 'public') out.push({ kind: 'repo', name: d.basics.full, language: d.basics.language, data: d });
+    else if (k.startsWith('shared|org|')) out.push({ kind: 'org', name: d.org.login, data: d });
+  }
+  return out;
+}
+function chooseSurprise() {
+  const picks = sharedPicks(), seen = store.get('surprised', []), key = p => p.name.toLowerCase();
+  if (!picks.length) return null;
+  const fresh = picks.filter(p => !seen.includes(key(p)));
+  let p;
+  if (fresh.length) {
+    const orgs = fresh.filter(x => x.kind === 'org'), repos = fresh.filter(x => x.kind === 'repo');
+    p = pick(Math.random, orgs.length && (!repos.length || Math.random() < 1 / 4) ? orgs : repos);
+  } else p = picks.reduce((a, b) => (seen.indexOf(key(b)) < seen.indexOf(key(a)) ? b : a));
+  return { pick: p, language: p.kind === 'repo' && p.language && Math.random() < 1 / 3 ? p.language : null };
+}
+/* In playful mode, one line about what it opened, from what is cached (FR-PLAY-03) */
+const nfPct = new Intl.NumberFormat(undefined, { style: 'percent' });
+function insightOf(p) {
+  if (p.kind === 'repo') {
+    const d = p.data.details, w = d.weekly;
+    let best = -1;
+    w.forEach((n, i) => { if (n > 0 && (best < 0 || n >= w[best])) best = i; });
+    return best < 0 ? null : `Its busiest week of the past year began ${dfDate.format(d.weekStart[best])}, with ${fmtInt(w[best])} commit${w[best] === 1 ? '' : 's'}.`;
+  }
+  const counts = {};
+  p.data.repos.forEach(r => { if (r.language) counts[r.language] = (counts[r.language] || 0) + 1; });
+  const [lang, n] = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] || [];
+  const share = n / p.data.repos.length;
+  return p.data.repos.length >= 4 && share >= 0.5 ? `${nfPct.format(share)} of its repositories are written mostly in ${lang}.` : null;
+}
+function surpriseGo(chosen, box) {
+  const path = chosen.pick.name, name = path.toLowerCase();
+  store.set('surprised', store.get('surprised', []).filter(n => n !== name).concat(name).slice(-50));
+  if (box) glideFrom = box.getBoundingClientRect();
+  const line = playful() ? insightOf(chosen.pick) : null;
+  go(path);
+  if (line) setTimeout(() => { if (currentPath() === path) toast(line, 'sparkle', 6000); }, 700);
+}
 
 function viewHome(app) {
   document.title = 'BuhTig';
   if (me()) { viewDashboardHome(app); return; }
   const play = motionOK() && !sess.get('wordmark-played');
   sess.set('wordmark-played', '1');
+  const surprise = chooseSurprise();
   const search = createSearch({ variant: 'hero', button: 'Show dashboard', onBeforeGo: box => { glideFrom = box.getBoundingClientRect(); } });
   const hdr = h('header', { class: 'site-hdr' },
     h('a', { class: 'brandmark', href: '#/', 'aria-label': 'BuhTig home' }, 'BuhTig'),
     h('nav', { 'aria-label': 'Site' }, h('a', { href: '#/-/about' }, 'About'), h('a', { href: '#/-/privacy' }, 'Privacy')),
     h('div', { class: 'hdr-right' }, accountArea()));
   const hero = h('section', { class: 'hero', 'aria-labelledby': 'hero-title' },
-    wordmark(play),
+    wordmark(play, seasonToday()),
     h('h1', { id: 'hero-title' }, 'Every GitHub repository, at a glance'),
     h('p', { class: 'lede' }, 'Paste a repository or organization URL to see its activity, languages, contributors, issues and releases on one animated dashboard.'),
     h('div', { class: 'hero-form home-search' }, search.el),
     h('div', { class: 'hero-more' }, h('span', null, 'Try'),
       ['acme/rocket', 'nimbus-labs', 'hyperion'].map(p => h('a', { href: '#/' + p }, p)),
-      sharedPublicRepos().length ? h('button', { type: 'button', onclick: () => surpriseGo(search.box) }, icon('sparkle'), 'Surprise me') : null));
+      surprise ? h('button', { type: 'button', onclick: () => surpriseGo(surprise, search.box) }, icon('sparkle'), surprise.language ? 'Surprise me in ' + surprise.language : 'Surprise me') : null));
   const feat = (ic, title, text) => h('div', { class: 'feature' }, h('div', { class: 'f-icon' }, icon(ic)), h('h2', null, title), h('p', null, text));
   const main = h('main', { id: 'main', tabindex: '-1' }, hero,
     h('section', { class: 'features', 'aria-label': 'What BuhTig shows' },
@@ -1535,7 +1619,7 @@ function shortcutItems(limit) {
 }
 function viewDashboardHome(app) {
   const u = me();
-  const header = renderHeader({});
+  const header = renderHeader({ season: seasonToday() });
   const items = shortcutItems(12);
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Find a dashboard…', 'aria-label': 'Filter your dashboards' });
   const list = h('ul', { class: 'side-repos' });
@@ -1778,10 +1862,10 @@ function widget(title, span = 6) {
 function notice(kind, iconName, ...content) {
   return h('div', { class: 'notice ' + kind, role: kind === 'crit' ? 'alert' : 'status' }, icon(iconName), h('div', { class: 'grow' }, content));
 }
-function toast(msg, iconName = 'check') {
+function toast(msg, iconName = 'check', ms = 3200) {
   const t = h('div', { class: 'toast', role: 'status' }, icon(iconName), h('span', null, msg));
   $('#toasts').append(t);
-  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3200);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, ms);
 }
 
 let modalEl = null, modalReturn = null;
@@ -3096,6 +3180,11 @@ function viewAbout(main) {
       h('li', null, h('kbd', null, 'Enter'), ' opens a dashboard; ', h('kbd', null, 'Esc'), ' clears the box.'),
       h('li', null, 'In a chart, ', h('kbd', null, '←'), ' and ', h('kbd', null, '→'), ' read each value. Every chart also has a table view.'),
       h('li', null, 'Replace “github.com” with BuhTig’s address in any GitHub link to open its dashboard.')),
+    h('h2', null, 'Playful mode'),
+    h('p', null, 'In playful mode, when “Surprise me” opens a dashboard, BuhTig tells you something about it, from what it has already read from GitHub. The wordmark also dresses up on a few days of the year. With playful mode off, BuhTig looks as it always does.'),
+    h('p', null, h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: playful(), onchange: e => { store.set('playful', e.target.checked); } }),
+      h('span', null, 'Playful mode'))),
     h('h2', null, 'About this demo'),
     h('p', null, 'Everything here runs in this one page. Repositories and organizations are generated from their names, so the numbers aren’t real GitHub data. Use Demo controls in the corner to sign in as a sample user, switch to private mode, slow down or cut off GitHub, and try reduced motion.'),
     h('p', null, 'BuhTig is an independent product. It isn’t affiliated with or endorsed by GitHub.')));
@@ -3108,6 +3197,7 @@ function viewPrivacy(main) {
     h('p', null, 'BuhTig stores as little as it can, and only to make dashboards work.'),
     h('h2', null, 'If you only visit'),
     h('p', null, 'Nothing is stored about you beyond short-lived counters that limit fresh GitHub lookups, and standard request logs.'),
+    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, and whether you turned on playful mode. Neither ever leaves your browser.'),
     h('h2', null, 'If you sign in'),
     h('ul', null,
       h('li', null, 'Your GitHub user ID, login, display name and avatar URL.'),
@@ -3159,6 +3249,7 @@ function paintPanel() {
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { S.visitorUsed = 0; saveState(); paintPanel(); } }, 'Reset'))),
     seg('Motion', [['system', 'Follow system'], ['full', 'Full'], ['reduced', 'Reduced']], S.settings.motion, v => setSetting('motion', v, false)),
     seg('Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], S.settings.theme, v => setSetting('theme', v, false)),
+    seg('Season, in playful mode', [['', 'By date'], ['new-year', 'New year'], ['anniversary', 'Anniversary'], ['programmers-day', 'Programmers’ Day']], S.settings.season, v => setSetting('season', v)),
     h('div', { class: 'grp' }, h('div', { class: 'lbl' }, h('span', null, 'Saved dashboards (cache)'), h('span', null, String(cache.size))),
       h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { cache.clear(); toast('Cache cleared', 'trash'); paintPanel(); } }, 'Clear cache'))),
     h('div', { class: 'grp' }, h('div', { class: 'lbl' }, h('span', null, 'Try these')),

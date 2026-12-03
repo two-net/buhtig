@@ -23,7 +23,8 @@ export class Toasts {
   private readonly shown = signal<Toast[]>([]);
   readonly toasts = this.shown.asReadonly();
 
-  show(message: string, icon: IconName = 'check'): void {
+  /** Shows `message` for `ms`, by default for `TOAST_MS`, and then lets it fade away. */
+  show(message: string, icon: IconName = 'check', ms = TOAST_MS): void {
     const id = this.next++;
     this.shown.update((toasts) => [...toasts, { id, message, icon, leaving: false }]);
     setTimeout(() => {
@@ -34,7 +35,7 @@ export class Toasts {
         () => this.shown.update((toasts) => toasts.filter((toast) => toast.id !== id)),
         LEAVE_MS,
       );
-    }, TOAST_MS);
+    }, ms);
   }
 }
 

@@ -11,6 +11,7 @@ import { RecentRepository } from '../recent/recent';
 import { Search } from '../search/search';
 import { Shortcut as SlashShortcut } from '../search/shortcut';
 import { Session } from '../session/session';
+import { Seasons } from '../surprise/seasons';
 import { HomeStyles } from '../styles/styles';
 import { Personal } from '../shortcuts/personal';
 import { pick } from '../shortcuts/pick';
@@ -43,6 +44,9 @@ import {
 export class SignedInHome {
   private readonly session = inject(Session);
   private readonly slash = inject(SlashShortcut).enabled;
+
+  /** The day the header's wordmark marks, in playful mode (FR-PLAY-04). */
+  protected readonly season = inject(Seasons).season;
 
   /** What others opened here lately, once known. */
   readonly recent = input<RecentRepository[] | undefined>(undefined);

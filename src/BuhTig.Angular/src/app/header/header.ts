@@ -1,7 +1,9 @@
 import { Component, input, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Account } from '../account/account';
+import { Icon } from '../icon/icon';
 import { Search } from '../search/search';
+import { SEASON_ICONS, Season } from '../surprise/seasons';
 
 /** A step of the breadcrumbs, such as a repository's owner. */
 export interface Crumb {
@@ -17,11 +19,12 @@ export interface Crumb {
  */
 @Component({
   selector: 'app-header',
-  imports: [Account, RouterLink, Search],
+  imports: [Account, Icon, RouterLink, Search],
   template: `
     <header class="app-hdr">
       <div class="hdr-bar">
-        <a class="brandmark" routerLink="/" aria-label="BuhTig home">BuhTig</a>
+        <!-- prettier-ignore -->
+        <a class="brandmark" routerLink="/" aria-label="BuhTig home">BuhTig@if (season(); as season) {<app-icon class="season" [name]="SEASON_ICONS[season]" />}</a>
         @if (crumbs().length > 0) {
           <nav class="crumbs" aria-label="Breadcrumb">
             @for (crumb of crumbs(); track crumb.link; let first = $first) {
@@ -40,7 +43,17 @@ export interface Crumb {
       <ng-content />
     </header>
   `,
-  styles: ':host { display: contents; }',
+  styles: `
+    :host {
+      display: contents;
+    }
+    .season {
+      --icon: 14px;
+      margin-left: 2px;
+      color: var(--fg-done);
+      vertical-align: top;
+    }
+  `,
 })
 export class Header {
   readonly crumbs = input<Crumb[]>([]);
@@ -48,6 +61,13 @@ export class Header {
   readonly prefill = input('');
   /** Whether `/` focuses its search box, unless the page has another. */
   readonly slash = input(true);
+  /**
+   * The day that a mark beside the wordmark celebrates, as on the signed-in home page in playful
+   * mode (FR-PLAY-04). It is decoration, which assistive technology skips.
+   */
+  readonly season = input<Season | undefined>(undefined);
+
+  protected readonly SEASON_ICONS = SEASON_ICONS;
 
   readonly search = viewChild.required(Search);
 }

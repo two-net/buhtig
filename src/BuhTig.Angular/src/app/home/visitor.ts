@@ -1,9 +1,10 @@
-import { Component, input, viewChild } from '@angular/core';
+import { Component, inject, input, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Account } from '../account/account';
 import { Icon } from '../icon/icon';
 import { RecentRepository } from '../recent/recent';
 import { Search } from '../search/search';
+import { Seasons } from '../surprise/seasons';
 import { Surprise } from '../surprise/surprise';
 import { Wordmark } from '../wordmark/wordmark';
 import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY } from './messages';
@@ -28,7 +29,7 @@ import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY } from './messages';
     </header>
     <main id="main" tabindex="-1">
       <section class="hero" aria-labelledby="hero-title">
-        <app-wordmark [play]="entrance()" />
+        <app-wordmark [play]="entrance()" [season]="season()" />
         <h1 id="hero-title">{{ HEADLINE }}</h1>
         <p class="lede">{{ LEDE }}</p>
         <div class="hero-form">
@@ -41,7 +42,9 @@ import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY } from './messages';
               <a [routerLink]="'/' + repository.name">{{ repository.name }}</a>
             }
           }
-          <app-surprise />
+          @defer (on immediate) {
+            <app-surprise />
+          }
         </div>
       </section>
       <section class="features" aria-label="What BuhTig shows">
@@ -71,6 +74,9 @@ export class VisitorHome {
   readonly entrance = input(false);
 
   readonly search = viewChild.required(Search);
+
+  /** The day the wordmark marks, in playful mode (FR-PLAY-04). */
+  protected readonly season = inject(Seasons).season;
 
   /** The 3 repositories opened here last, to try. */
   protected tries(): RecentRepository[] {

@@ -66,6 +66,15 @@ describe('Toasts (NFR-UX-02)', () => {
     expect(toasts.toasts()).toEqual([]);
   });
 
+  it('stays as long as it is told to', () => {
+    toasts.show('Something to read', 'sparkle', 6_000);
+    fixture.detectChanges();
+    wait(5_999);
+    expect(shown()).toEqual([['Something to read', false]]);
+    wait(1);
+    expect(shown()).toEqual([['Something to read', true]]);
+  });
+
   it('shows several at once, each going in its own time', () => {
     toasts.show('Pinned acme/rocket');
     wait(1_000);

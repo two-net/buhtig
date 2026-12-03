@@ -3,12 +3,14 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, signal, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { Icon } from '../icon/icon';
+import { Season } from '../surprise/seasons';
 import { Crumb, Header } from './header';
 
 @Component({
   imports: [Header],
   template: `
-    <app-header [crumbs]="crumbs()" [prefill]="prefill()" [slash]="slash()">
+    <app-header [crumbs]="crumbs()" [prefill]="prefill()" [slash]="slash()" [season]="season()">
       <nav class="below">Tabs</nav>
     </app-header>
   `,
@@ -17,6 +19,7 @@ class Host {
   readonly crumbs = signal<Crumb[]>([]);
   readonly prefill = signal('');
   readonly slash = signal(true);
+  readonly season = signal<Season | undefined>(undefined);
   readonly header = viewChild.required(Header);
 }
 
@@ -56,6 +59,31 @@ describe('Header (UI-03)', () => {
     const home = header().querySelector('a.brandmark')!;
     expect(home.getAttribute('href')).toBe('/');
     expect(home.getAttribute('aria-label')).toBe('BuhTig home');
+  });
+
+  it('marks the day of a season beside the wordmark, for the eye alone (FR-PLAY-04)', async () => {
+    http.expectOne('/-/api/session');
+    const home = header().querySelector('a.brandmark')!;
+    const mark = () => home.querySelector('app-icon');
+    expect(home.textContent).toBe('BuhTig');
+    expect(mark()).toBeNull();
+    for (const [season, icon] of [
+      ['new-year', 'confetti'],
+      ['anniversary', 'party'],
+      ['programmers-day', 'braces'],
+    ] as const) {
+      await set(() => fixture.componentInstance.season.set(season));
+      expect(mark()?.getAttribute('aria-hidden')).toBe('true');
+      expect(
+        fixture.debugElement
+          .query((node) => node.nativeElement === mark())
+          .injector.get(Icon)
+          .name(),
+      ).toBe(icon);
+      expect(home.getAttribute('aria-label')).toBe('BuhTig home');
+    }
+    await set(() => fixture.componentInstance.season.set(undefined));
+    expect(mark()).toBeNull();
   });
 
   it("shows a compact search box, filled in with the dashboard's resource", async () => {

@@ -78,6 +78,15 @@ and their languages, or, for organizations, their repositories, stars, forks, to
 last pushes. It shows how they differ, never which is better. Each side shows only what the
 viewer may see of it, as its dashboard would.
 
+"Surprise me", on a visitor's home page, opens the dashboard of a public repository or
+organization that someone opened on the instance, picked at random; now and then its label
+names the repository's language, as "Surprise me in Rust". The browser remembers the last 50
+it opened, and passes over them while there are others. Playful mode, off unless turned on on
+the About page, adds a line about each surprise once its dashboard is open, such as how many of
+its commits landed on weekends, from what BuhTig has cached of it, and it dresses up the
+wordmark on a few days: the turn of the year, BuhTig's anniversary on 20 October, and
+Programmers' Day. Neither picking nor telling ever asks GitHub for anything.
+
 ## Build
 
 ```sh

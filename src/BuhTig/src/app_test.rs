@@ -482,6 +482,8 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
         "/-/api/accounts/octo",
         "/-/api/users/octo/repositories",
         "/-/api/surprise",
+        "/-/api/surprise/octo",
+        "/-/api/surprise/octo/public",
         "/-/api/recent",
     ] {
         let answer = served.get(&VISITOR, path).await;
@@ -917,6 +919,53 @@ async fn what_a_pat_fetched_is_never_offered_as_viewed_last() {
         served.credentials_for("/repos/octo/public"),
         [format!("Bearer {HUBOTS_PAT}").as_str(), APP]
     );
+}
+
+/// FR-SRCH-10, FR-DATA-04: "Surprise me" picks only what was read without a PAT, and tells
+/// nothing of what only a PAT read.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_pat_fetched_is_never_a_surprise() {
+    let served = serve("public").await;
+    let hubot = served.hubot().await;
+    let picked = async || {
+        let surprise = served.get(&VISITOR, "/-/api/surprise").await;
+        if surprise.status == 404 {
+            return Vec::new();
+        }
+        assert_eq!(surprise.status, 200, "{surprise:?}");
+        let mut names: Vec<String> = surprise.json()["picks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pick| pick["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let read = async |viewer: &Viewer| {
+        for path in [
+            "/-/api/repositories/octo/public",
+            "/-/api/repositories/octo/secret",
+            "/-/api/repositories/octo/inner",
+            "/-/api/repositories/octo/secret/commit-activity",
+            "/-/api/organizations/octo",
+        ] {
+            served.get(viewer, path).await;
+        }
+    };
+
+    read(&hubot).await;
+    assert_eq!(picked().await, Vec::<String>::new());
+    for path in ["/-/api/surprise/octo", "/-/api/surprise/octo/secret"] {
+        let answer = served.get(&VISITOR, path).await;
+        assert_eq!(answer.status, 404, "{path}: {answer:?}");
+    }
+
+    // A visitor reads them too, which GitHub answers as not found for the private ones.
+    read(&VISITOR).await;
+    assert_eq!(picked().await, ["octo", "octo/public"]);
+    let answer = served.get(&VISITOR, "/-/api/surprise/octo/secret").await;
+    assert_eq!(answer.status, 404, "{answer:?}");
 }
 
 /// FR-DATA-04: once visitors, signed-in users and a token user have all looked at

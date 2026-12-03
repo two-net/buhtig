@@ -636,7 +636,7 @@ pub async fn hours(
         Ok(repository) => repository,
         Err(code) => return status(code),
     };
-    let path = repository.path(&["stats", "punch_card"]);
+    let path = punch_card_path(&repository.name);
     let card = cache
         .get(&repository.viewer, &repository.dashboard, &path)
         .await;
@@ -758,6 +758,12 @@ pub(crate) fn latest_release(name: &str) -> github::Path {
 /// The path of the commit activity of the repository `name`, as GitHub spells it.
 pub(crate) fn activity(name: &str) -> github::Path {
     path_under(name, &["stats", "commit_activity"])
+}
+
+/// The path of the punch card of the repository `name`, as GitHub spells it, that its
+/// Highlights read (FR-HIGH-05).
+pub(crate) fn punch_card_path(name: &str) -> github::Path {
+    path_under(name, &["stats", "punch_card"])
 }
 
 /// The search for the open pull requests of the repository `name`, as GitHub spells it.
@@ -1074,36 +1080,12 @@ fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
     };
     let commits: u64 = weeks.iter().map(|week| week.commits).sum();
     let active = weeks.iter().filter(|week| week.commits > 0).count();
-    // The latest of the busiest, so `>=`.
-    let busiest_week = weeks
-        .iter()
-        .filter(|week| week.commits > 0)
-        .fold(None::<&Week>, |busiest, week| match busiest {
-            Some(busiest) if busiest.commits > week.commits => Some(busiest),
-            _ => Some(week),
-        })
+    let busiest_week = busiest_week(weeks)
         .map(|week| json!({ "week": date(week.start), "commits": week.commits }));
-    let weekdays = weeks.iter().try_fold([0u64; 7], |mut sums, week| {
-        for (sum, day) in sums.iter_mut().zip(week.days?) {
-            *sum = sum.saturating_add(day);
-        }
-        Some(sums)
-    });
-    // The first from Sunday of the busiest, so `>`.
-    let busiest_weekday = weekdays.and_then(|weekdays| {
-        let (day, commits) =
-            weekdays
-                .iter()
-                .enumerate()
-                .fold((0, 0), |(best, most), (day, commits)| {
-                    if *commits > most {
-                        (day, *commits)
-                    } else {
-                        (best, most)
-                    }
-                });
-        (commits > 0).then(|| json!({ "day": day, "commits": commits }))
-    });
+    let weekdays = weekdays(weeks);
+    let busiest_weekday = weekdays
+        .and_then(|weekdays| busiest_weekday(&weekdays))
+        .map(|(day, commits)| json!({ "day": day, "commits": commits }));
     json!({
         "from": date(from),
         "to": date(to),
@@ -1115,6 +1097,49 @@ fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
         "longest_run": longest_run(weeks),
         "releases": shipped(releases, from),
     })
+}
+
+/// The week of `weeks` with the most commits, the latest of those with as many, as
+/// Highlights name it (FR-HIGH-02), unless no week had any.
+pub(crate) fn busiest_week(weeks: &[Week]) -> Option<&Week> {
+    // The latest of the busiest, so `>=`.
+    weeks.iter().filter(|week| week.commits > 0).fold(
+        None::<&Week>,
+        |busiest, week| match busiest {
+            Some(busiest) if busiest.commits > week.commits => Some(busiest),
+            _ => Some(week),
+        },
+    )
+}
+
+/// The commits of `weeks` on each day of the week, Sunday first, as GitHub counts them, or
+/// `None` if GitHub did not count some week's by day.
+pub(crate) fn weekdays(weeks: &[Week]) -> Option<[u64; 7]> {
+    weeks.iter().try_fold([0u64; 7], |mut sums, week| {
+        for (sum, day) in sums.iter_mut().zip(week.days?) {
+            *sum = sum.saturating_add(day);
+        }
+        Some(sums)
+    })
+}
+
+/// The day of `weekdays`, Sunday `0`, with the most commits, and those commits: the first
+/// from Sunday of those with as many, as Highlights name it (FR-HIGH-02), unless none had
+/// any.
+pub(crate) fn busiest_weekday(weekdays: &[u64; 7]) -> Option<(usize, u64)> {
+    // The first from Sunday of the busiest, so `>`.
+    let (day, commits) =
+        weekdays
+            .iter()
+            .enumerate()
+            .fold((0, 0), |(best, most), (day, commits)| {
+                if *commits > most {
+                    (day, *commits)
+                } else {
+                    (best, most)
+                }
+            });
+    (commits > 0).then_some((day, commits))
 }
 
 /// The longest run of weeks in a row with commits, the latest of those as long, as
@@ -1292,9 +1317,10 @@ fn top_committers(kept: &Value) -> Option<Value> {
     }))
 }
 
-/// What [`hours`] answers, from GitHub's punch card: `[day, hour, commits]` for each hour
-/// of the week. `None` unless it is one, or nothing, as for an empty repository.
-fn punch_card(card: &Value) -> Option<Value> {
+/// The commits of GitHub's punch card in each hour of each day of the week, Sunday first,
+/// in each committer's local time, from its `[day, hour, commits]` for each hour. `None`
+/// unless it is one, or nothing, as for an empty repository.
+pub(crate) fn punch_hours(card: &Value) -> Option<[[u64; 24]; 7]> {
     let entries = match card {
         Value::Array(entries) => entries.as_slice(),
         Value::Null => &[],
@@ -1311,6 +1337,12 @@ fn punch_card(card: &Value) -> Option<Value> {
         let cell = hours.get_mut(day)?.get_mut(hour)?;
         *cell = cell.saturating_add(commits.as_u64()?);
     }
+    Some(hours)
+}
+
+/// What [`hours`] answers, from GitHub's punch card, as [`punch_hours`] reads it.
+fn punch_card(card: &Value) -> Option<Value> {
+    let hours = punch_hours(card)?;
     /// The first of the counts with the most commits, unless none has any.
     fn busiest<K>(counts: impl Iterator<Item = (K, u64)>) -> Option<(K, u64)> {
         // The first, so only a count above the best replaces it.

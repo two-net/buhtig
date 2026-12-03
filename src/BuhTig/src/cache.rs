@@ -45,7 +45,7 @@ use crate::config::{CacheConfig, LimitsConfig, Secret};
 use crate::entity::cache_entry::{self, Scope};
 use crate::github::{self, Credential, List, Path, Reply};
 use crate::visitors::{Held, Visitor, Visitors};
-use crate::{repositories, session, tokens};
+use crate::{accounts, repositories, session, tokens};
 
 /// FR-DATA-07: a dashboard may be refreshed at most once a minute.
 const REFRESH_INTERVAL: TimeDelta = TimeDelta::minutes(1);
@@ -184,6 +184,15 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// A repository picked at random from the shared cache, for "Surprise me" (FR-SRCH-10).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picked {
+    /// `owner/repo`, as GitHub spells it.
+    pub name: String,
+    /// Its primary language, if GitHub names one.
+    pub language: Option<String>,
+}
 
 /// Why a dashboard cannot be refreshed now (FR-DATA-07).
 #[derive(Debug, PartialEq)]
@@ -543,13 +552,49 @@ impl Cache {
         self.refresh_at(viewer, dashboard, ChronoUtc::now())
     }
 
-    /// The name of a repository picked at random from the shared cache, which holds only
-    /// public ones (FR-DATA-04), or `None` while it holds none (FR-SRCH-10).
+    /// Up to `limit` repositories picked at random from the shared cache, which holds only
+    /// public ones (FR-DATA-04), each with its primary language: none while it holds none
+    /// (FR-SRCH-10).
     ///
     /// Only repositories read whole count, as their dashboards read them, however old: not
-    /// those that only appear in a list. The name is `full_name`, as GitHub returns it
-    /// (FR-NAV-04), whatever case the path was asked for in.
-    pub async fn random_repository(&self) -> Result<Option<String>, DbErr> {
+    /// those that only appear in a list. Each is named by its `full_name`, as GitHub returns
+    /// it (FR-NAV-04), and comes up once, whatever case its path was asked for in. As a
+    /// safeguard, one that GitHub marks private or internal never does, as in
+    /// [`Cache::recent_repositories`].
+    pub async fn random_repositories(&self, limit: usize) -> Result<Vec<Picked>, DbErr> {
+        use cache_entry::Column;
+
+        // More than `limit`, since a few may be the same repository.
+        let batch = u64::try_from(limit.saturating_mul(3)).unwrap_or(u64::MAX);
+        let entries = cache_entry::Entity::find()
+            .filter(Column::Scope.eq(Scope::Shared.key()))
+            // `/repos/{owner}/{repo}`, and not what is under it, such as its languages.
+            .filter(Column::ResourceKey.like("/repos/%/%"))
+            .filter(Column::ResourceKey.not_like("/repos/%/%/%"))
+            .order_by(Func::random(), Order::Asc)
+            .limit(batch)
+            .all(&self.db)
+            .await?;
+        let mut names = HashSet::new();
+        Ok(entries
+            .into_iter()
+            .filter(|entry| is_public_repository(&entry.data))
+            .filter_map(|entry| {
+                let name = entry.data.get("full_name").and_then(Value::as_str)?;
+                repositories::names(name)?;
+                names.insert(name.to_ascii_lowercase()).then(|| Picked {
+                    name: name.to_owned(),
+                    language: repositories::text(&entry.data, "language").map(str::to_owned),
+                })
+            })
+            .take(limit)
+            .collect())
+    }
+
+    /// Up to `limit` organizations picked at random from the shared cache, as their
+    /// dashboards read them, however old: each by its `login`, as GitHub returns it, and
+    /// once, whatever case its path was asked for in (FR-SRCH-10).
+    pub async fn random_organizations(&self, limit: usize) -> Result<Vec<String>, DbErr> {
         // Here alone: `ExprTrait` gives `String` methods that shadow those of `str`, such
         // as `matches`.
         use sea_orm::sea_query::ExprTrait;
@@ -557,19 +602,28 @@ impl Cache {
 
         use cache_entry::Column;
 
-        let name = Expr::col(Column::Data).cast_json_field("full_name");
-        cache_entry::Entity::find()
+        let batch = u64::try_from(limit.saturating_mul(3)).unwrap_or(u64::MAX);
+        let login = Expr::col(Column::Data).cast_json_field("login");
+        let logins: Vec<String> = cache_entry::Entity::find()
             .select_only()
-            .expr(name.clone())
+            .expr(login.clone())
             .filter(Column::Scope.eq(Scope::Shared.key()))
-            // `/repos/{owner}/{repo}`, and not what is under it, such as its languages.
-            .filter(Column::ResourceKey.like("/repos/%/%"))
-            .filter(Column::ResourceKey.not_like("/repos/%/%/%"))
-            .filter(name.is_not_null())
+            // `/orgs/{org}`, and not what is under it, such as its repositories.
+            .filter(Column::ResourceKey.like("/orgs/%"))
+            .filter(Column::ResourceKey.not_like("/orgs/%/%"))
+            .filter(login.is_not_null())
             .order_by(Func::random(), Order::Asc)
+            .limit(batch)
             .into_tuple()
-            .one(&self.db)
-            .await
+            .all(&self.db)
+            .await?;
+        let mut names = HashSet::new();
+        Ok(logins
+            .into_iter()
+            .filter(|login| accounts::is_account_name(login))
+            .filter(|login| names.insert(login.to_ascii_lowercase()))
+            .take(limit)
+            .collect())
     }
 
     /// Up to `limit` of the repositories that the shared cache holds, which are only public
@@ -577,7 +631,7 @@ impl Cache {
     /// as GitHub gave it. Nothing is fetched, so no visitor's load counts, and `stale` is
     /// `None`.
     ///
-    /// Only repositories read whole count, as [`Cache::random_repository`] picks them, and
+    /// Only repositories read whole count, as [`Cache::random_repositories`] picks them, and
     /// each once, whatever case its path was asked for in, or whichever name it was asked for
     /// by, if it was renamed: by its `full_name`, which must be a repository's. As a
     /// safeguard, one that GitHub marks private or internal is never among them, nor is one
@@ -679,6 +733,23 @@ impl Cache {
     ) -> Result<Option<Option<Value>>, Error> {
         let value = self.stored_shared_value(Fetch::Optional(path)).await?;
         Ok(value.and_then(value_optional))
+    }
+
+    /// A list, as [`Cache::stored_shared`] reads one, however old, and as
+    /// [`Cache::get_list_of`] stores it: of at most `limit` items with only their `fields`.
+    pub async fn stored_shared_list_of(
+        &self,
+        path: &Path,
+        limit: usize,
+        fields: &[&str],
+    ) -> Result<Option<List>, Error> {
+        let fetch = Fetch::List {
+            path,
+            limit,
+            fields,
+        };
+        let value = self.stored_shared_value(fetch).await?;
+        Ok(value.and_then(value_list))
     }
 
     async fn stored_shared_value(&self, fetch: Fetch<'_>) -> Result<Option<Value>, Error> {
@@ -3008,14 +3079,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_random_repository_is_a_public_one_read_whole() {
+    async fn random_repositories_are_public_ones_read_whole() {
         let setup = setup().await;
         let cache = &setup.cache;
         let store = |scope: Scope, key: &'static str, data: Value| async move {
             let pat = scope.user_id().map(|_| setup.alice_pat);
             cache.store(scope, pat, key, &data, None, at(0)).await;
         };
-        assert_eq!(cache.random_repository().await.unwrap(), None);
+        assert_eq!(cache.random_repositories(10).await.unwrap(), []);
 
         // Not an account, part of a repository, a list, or a repository that only a token
         // user may see.
@@ -3043,29 +3114,94 @@ mod tests {
             json!({"full_name": "owner/secret", "private": true}),
         )
         .await;
-        assert_eq!(cache.random_repository().await.unwrap(), None);
+        assert_eq!(cache.random_repositories(10).await.unwrap(), []);
 
-        // Each repository may come up, named as GitHub names it.
+        // Each repository comes up once, named as GitHub names it, with its language.
         store(
             Scope::Shared,
             "/repos/Owner/Repo",
-            json!({"full_name": "owner/repo", "private": false}),
+            json!({"full_name": "owner/repo", "private": false, "language": "Rust"}),
+        )
+        .await;
+        store(
+            Scope::Shared,
+            "/repos/owner/repo",
+            json!({"full_name": "owner/repo", "private": false, "language": "Rust"}),
         )
         .await;
         store(
             Scope::Shared,
             "/repos/acme/widget",
-            json!({"full_name": "acme/widget", "private": false}),
+            json!({"full_name": "acme/widget", "private": false, "language": null}),
         )
         .await;
+        let mut picked = cache.random_repositories(10).await.unwrap();
+        picked.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(
+            picked,
+            [
+                Picked {
+                    name: "acme/widget".to_owned(),
+                    language: None
+                },
+                Picked {
+                    name: "owner/repo".to_owned(),
+                    language: Some("Rust".to_owned())
+                },
+            ]
+        );
+
+        // At most as many as asked for, each of them in turn.
         let mut names = HashSet::new();
         for _ in 0..64 {
-            names.insert(cache.random_repository().await.unwrap().unwrap());
+            let picked = cache.random_repositories(1).await.unwrap();
+            assert_eq!(picked.len(), 1);
+            names.insert(picked[0].name.clone());
         }
         assert_eq!(
             names,
             HashSet::from(["owner/repo".to_owned(), "acme/widget".to_owned()])
         );
+    }
+
+    #[tokio::test]
+    async fn random_organizations_are_those_read_whole() {
+        let setup = setup().await;
+        let cache = &setup.cache;
+        let store = |key: &'static str, data: Value| async move {
+            cache
+                .store(Scope::Shared, None, key, &data, None, at(0))
+                .await;
+        };
+        assert_eq!(
+            cache.random_organizations(4).await.unwrap(),
+            Vec::<String>::new()
+        );
+
+        // Not an account the search box asked about, nor an organization's list.
+        store(
+            "/users/acme",
+            json!({"login": "acme", "type": "Organization"}),
+        )
+        .await;
+        store(
+            "/orgs/acme/repos?sort=pushed limit=1000",
+            json!({"items": [{"login": "widget"}], "truncated": false}),
+        )
+        .await;
+        assert_eq!(
+            cache.random_organizations(4).await.unwrap(),
+            Vec::<String>::new()
+        );
+
+        // Each organization comes up once, named as GitHub names it.
+        store("/orgs/ACME", json!({"login": "acme"})).await;
+        store("/orgs/acme", json!({"login": "acme"})).await;
+        store("/orgs/hubot", json!({"login": "hubot"})).await;
+        let mut picked = cache.random_organizations(4).await.unwrap();
+        picked.sort();
+        assert_eq!(picked, ["acme", "hubot"]);
+        assert_eq!(cache.random_organizations(1).await.unwrap().len(), 1);
     }
 
     #[tokio::test]

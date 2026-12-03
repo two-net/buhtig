@@ -111,6 +111,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Highlights:** a year in review of a repository or an organization, laid out to screenshot and share (§4.15).
 - **Comparison:** two repositories or two organizations side by side (§4.16).
 - **Streaks and milestones:** callouts of runs of weeks with commits, record weeks, and milestone releases (§4.17).
+- **Surprises:** "Surprise me", and an optional playful mode with insights and seasonal touches (§4.18).
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
@@ -284,7 +285,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | FR-SRCH-07 | On desktop, the input shall be focused when the home page loads. Pressing `/` outside a text field shall focus it, and Esc shall clear it. | Should |
 | FR-SRCH-08 | Signed-in users' home page shall list up to 12 shortcuts beside the input, which they can filter by name: pinned dashboards first, then recent ones (§4.8). | Should |
 | FR-SRCH-09 | As the user types, the input shall show what it recognizes (e.g., "Repository · owner/repo" or "Organization · org") or why the input is invalid. | Could |
-| FR-SRCH-10 | A secondary "Surprise me" button shall open the dashboard of a random public repository from the shared cache. The button shall be hidden while that cache is empty. | Could |
+| FR-SRCH-10 | A secondary "Surprise me" button shall open the dashboard of a public repository or organization picked at random from the shared cache (FR-PLAY-02). Now and then its label shall name the language of the repository it opens, as "Surprise me in Rust". The browser shall remember the last 50 it opened, which BuhTig never sees (NFR-PRIV-01), and pass over them while there are others. The button shall be hidden while that cache holds neither. | Could |
 | FR-SRCH-11 | The signed-in home page shall list up to 8 public repositories whose dashboards were opened on the instance lately, from the shared cache only, with their description, language, stars, forks and last push. The visitor's home page shall offer the first 3 to try. Neither shall call GitHub, nor show anything fetched with a PAT (FR-DATA-04). | Could |
 
 **Table 4-1. Accepted input**
@@ -561,6 +562,19 @@ Dashboards call out streaks, records and milestones from what they already read,
 | FR-STRK-05 | Once a row of an organization's repository list has loaded its commit activity (FR-ORG-03), the row shall mark a repository on a current streak of at least 4 weeks, as FR-STRK-01 tells it, over all the weeks read, not only those its sparkline shows, such as "12-week streak". | Could |
 | FR-STRK-06 | Callouts and marks shall be text, never color or an icon alone (NFR-UX-05), and read by assistive technology in full (NFR-UX-02). They shall show only once their widget's data does: not while it loads, while GitHub is still computing it (FR-REPO-10), or for a repository without commits (FR-REPO-11). The callouts shall stay while a chart's table shows (NFR-UX-04), and fade in as the chart animates (§4.10). | Could |
 
+### 4.18 Surprises and playful mode
+
+"Surprise me" (FR-SRCH-10) takes visitors somewhere they did not think to look. Playful mode adds small touches for those who want them: a line about each surprise, and a decorated wordmark on a few days of the year. It is off unless turned on, so that BuhTig stays as plain as UI-01 asks.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-PLAY-01 | Playful mode shall be off unless the user turns it on, on the About page. The browser shall keep the choice, which BuhTig never sees (NFR-PRIV-01). With it off, nothing of FR-PLAY-03 to FR-PLAY-05 shall show. | Could |
+| FR-PLAY-02 | "Surprise me" shall pick only what the shared cache holds as public (FR-DATA-04), however old: repositories and organizations whose dashboards someone opened, read whole, each once whatever case it was opened in, and named as GitHub names it (FR-NAV-04). Picking shall not call GitHub, nor count towards a visitor's limit (FR-DATA-10). | Could |
+| FR-PLAY-03 | In playful mode, once the dashboard that "Surprise me" opened is shown, a toast shall say one line about its resource, for 6 seconds, which assistive technology announces (NFR-UX-02). The line shall come from the shared cache alone, however old, without calling GitHub. Of a repository, it shall tell the first that holds: that 30% or more of its commits were made from 22:00 to 06:00, from its punch card (FR-HIGH-05), if cached, in each committer's local time, as GitHub counts it; that 40% or more of the commits of its commit activity (FR-REPO-03) were made on Saturdays and Sundays, or 30% or more on one day of the week, as GitHub counts days; or else its busiest week (FR-HIGH-02). A share shall be told only of 20 commits or more. Of an organization, it shall tell the primary language of half or more of its repositories, of 4 or more, as its dashboard read them, unless they are more than it reads (FR-ORG-08). With nothing to tell, or once the dashboard has been left, nothing shall show. | Could |
+| FR-PLAY-04 | In playful mode, by the browser's date, the wordmark on the visitor's home page shall wear a decoration on the turn of the year, from 31 December to 2 January; on BuhTig's anniversary, 20 October, from 2027; and on Programmers' Day, the 256th day of the year. On those days, the signed-in home page shall show a small mark beside the header's wordmark. Dashboards and other pages shall not. | Could |
+| FR-PLAY-05 | Decorations shall be BuhTig's own art (CON-10), drawn without assets from other origins (NFR-SEC-06). They shall be hidden from assistive technology, let the pointer through, take no room of their own (NFR-PERF-05), and never hide or crowd the primary action (UI-01). They may come in with an entrance of at most 800 ms, only where motion is welcome (FR-ANIM-10), and shall never block input (FR-ANIM-11). | Could |
+| FR-PLAY-06 | "Surprise me" and the decorations shall load apart from the rest of the home page, which shall keep to its transfer budget (NFR-PERF-02). | Could |
+
 ---
 
 ## 5. Data requirements
@@ -643,7 +657,7 @@ The design targets one instance with up to 10,000 users, up to 100,000 cache ent
 |---|---|---|
 | NFR-PRIV-01 | BuhTig shall collect only the data in §5.1 and use no analytics or third-party tracking. It shall set only strictly necessary cookies: the session cookie and a short-lived sign-in state cookie. | Must |
 | NFR-PRIV-02 | For visitors, BuhTig shall keep no server-side records other than transient rate-limit counters and standard request logs. | Must |
-| NFR-PRIV-03 | The Privacy page shall state what BuhTig stores, why, for how long, and how to delete it, and that public repositories opened on the instance are listed on its home pages (FR-SRCH-11). | Should |
+| NFR-PRIV-03 | The Privacy page shall state what BuhTig stores, why, for how long, and how to delete it, and that public repositories opened on the instance are listed on its home pages (FR-SRCH-11). It shall also say what BuhTig notes in the browser's storage (FR-SRCH-10, FR-PLAY-01). | Should |
 
 ### 6.6 Usability and accessibility
 
@@ -691,6 +705,7 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-16 | Public mode. A visitor who may load two more dashboards opens `/-/compare/owner/repo...other/repo`, of two public repositories that no one has opened lately, and then the dashboard of a third. | The comparison shows both repositories' figures in pairs, both commit activities on one chart, and both repositories' languages. The third dashboard asks the visitor to sign in to keep exploring. |
 | AC-17 | Public mode. A visitor opens `/-/compare/owner/repo...owner/secret-repo`, where the second repository is private. | The first side shows `owner/repo`. The second shows "Not found or private" with a sign-in prompt, and nothing about the repository. Neither pairs nor charts are shown, and the page has no link preview. |
 | AC-18 | Public mode. `owner/repo` had commits in each of the last 12 weeks, the week in progress among them, its busiest week of the last 52, and has 100 releases. A visitor opens `/owner/repo`, then its Activity tab. | The overview's commit activity calls out the 12 weeks in a row with commits, through this week, and the busiest week, and its latest release is marked "100th release". The Activity tab adds the longest streak, unless it is this one. GitHub receives no request for them beyond the overview's. |
+| AC-19 | Public mode. Playful mode is on. The shared cache holds `owner/repo`, half of whose 40 commits of the last 52 weeks were made on weekends, and nothing else. On 31 December, a visitor opens the home page and clicks "Surprise me". | The wordmark wears confetti, which assistive technology does not read. "Surprise me" opens `/owner/repo`, and once it is open, a toast says that 50% of its commits landed on a Saturday or a Sunday. GitHub receives no request for either. With playful mode off, there is neither confetti nor toast. |
 
 ---
 
