@@ -37,22 +37,22 @@ const FIGURE_MIN: f32 = 140.0;
 const TOP: usize = 5;
 
 /// A theme's colors, from the UI's (`src/styles.css`).
-struct Palette {
+pub(super) struct Palette {
     /// `--bg`.
-    bg: &'static str,
+    pub(super) bg: &'static str,
     /// `--fg`.
-    fg: &'static str,
+    pub(super) fg: &'static str,
     /// `--fg-muted`.
-    muted: &'static str,
+    pub(super) muted: &'static str,
     /// `--border`.
-    border: &'static str,
+    pub(super) border: &'static str,
     /// `--fg-accent`, which BuhTig's mark is on, as in the favicon.
-    accent: &'static str,
+    pub(super) accent: &'static str,
     /// `--s1`, the first of the charts' series.
-    series: &'static str,
+    pub(super) series: &'static str,
 }
 
-const LIGHT: Palette = Palette {
+pub(super) const LIGHT: Palette = Palette {
     bg: "#ffffff",
     fg: "#1f2328",
     muted: "#59636e",
@@ -304,17 +304,11 @@ impl Svg {
     fn header(&mut self, kind: &str) {
         let Palette { accent, bg, fg, .. } = self.palette;
         let size = 44.0;
+        mark(&mut self.out, MARGIN, at::MARK, size, accent, bg);
         let _ = write!(
             self.out,
-            "<g transform=\"translate({MARGIN} {}) scale({})\">\
-             <circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"{accent}\"/>\
-             <path d=\"M0 70V0H19.5A16 16 0 0 1 19.5 32H0M19.5 32H21.5A19 19 0 0 1 21.5 70H0\" \
-             transform=\"translate(12 8.65) scale(0.21)\" fill=\"none\" stroke=\"{bg}\" \
-             stroke-width=\"16.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\
-             <text x=\"{}\" y=\"{}\" font-family=\"'{DISPLAY}'\" font-size=\"36\" \
+            "<text x=\"{}\" y=\"{}\" font-family=\"'{DISPLAY}'\" font-size=\"36\" \
              font-weight=\"800\" fill=\"{fg}\">BuhTig</text>",
-            at::MARK,
-            size / 32.0,
             MARGIN + size + 14.0,
             at::WORDMARK,
         );
@@ -535,6 +529,20 @@ impl Svg {
     }
 }
 
+/// BuhTig's mark, as its favicon draws it, `size` pixels square with its top left at `x`,
+/// `y`: a "B" in `bg` on a disc of `accent`.
+pub(super) fn mark(out: &mut String, x: f32, y: f32, size: f32, accent: &str, bg: &str) {
+    let _ = write!(
+        out,
+        "<g transform=\"translate({x} {y}) scale({})\">\
+         <circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"{accent}\"/>\
+         <path d=\"M0 70V0H19.5A16 16 0 0 1 19.5 32H0M19.5 32H21.5A19 19 0 0 1 21.5 70H0\" \
+         transform=\"translate(12 8.65) scale(0.21)\" fill=\"none\" stroke=\"{bg}\" \
+         stroke-width=\"16.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>",
+        size / 32.0,
+    );
+}
+
 /// The largest of [`TITLE_SIZES`] that `title` fits at, or else the smallest.
 fn title_size(title: &str) -> f32 {
     TITLE_SIZES
@@ -544,7 +552,7 @@ fn title_size(title: &str) -> f32 {
 }
 
 /// `text` as wide as `width` at most at `size`, cut with "…" if it is wider.
-fn fit(face: &Face, text: &str, size: f32, width: f32) -> String {
+pub(super) fn fit(face: &Face, text: &str, size: f32, width: f32) -> String {
     if face.width(text, size) <= width {
         return text.to_owned();
     }

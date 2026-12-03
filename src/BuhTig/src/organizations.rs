@@ -372,7 +372,7 @@ async fn member_list(cache: &Cache, viewer: &Viewer, org: &str) -> Result<Value,
 fn members_path(viewer: &Viewer, login: &str) -> github::Path {
     let list = match viewer {
         Viewer::TokenUser { .. } => "members",
-        Viewer::Visitor(_) | Viewer::SignedIn { .. } => "public_members",
+        Viewer::Visitor(_) | Viewer::Badge | Viewer::SignedIn { .. } => "public_members",
     };
     github::Path::new(["orgs", login, list]).expect("an account name is neither empty nor dots")
 }

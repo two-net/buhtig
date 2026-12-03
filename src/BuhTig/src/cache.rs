@@ -19,7 +19,8 @@
 //! (FR-PAT-07).
 //!
 //! Visitors may fetch only so much from GitHub (FR-DATA-10, FR-DATA-11). Once they may not,
-//! they are served what the cache has, however old, as during an outage.
+//! they are served what the cache has, however old, as during an outage. Badges fetch as
+//! visitors do, held back only by the reserve (FR-SHARE-08).
 //!
 //! Requests that miss the same data in the same scope at the same time wait for one fetch
 //! (FR-DATA-08). Those fetches, and the marks that limit refreshes (FR-DATA-07), are held
@@ -74,20 +75,26 @@ pub enum Viewer {
         pat: Secret<String>,
         sign_in: Secret<String>,
     },
+    /// A badge, for whoever shows it (FR-SHARE-08): no user, the shared cache, and BuhTig's
+    /// application credential, as for a visitor. Unlike a visitor's, its fetches count
+    /// towards no one's limit, since an image proxy makes all of a badge's readers one
+    /// visitor. They are held back only by the reserve (FR-DATA-11), and a badge bounds
+    /// them itself.
+    Badge,
 }
 
 impl Viewer {
     /// The signed-in user's `users.id`, unless the viewer is a visitor.
     pub fn user_id(&self) -> Option<i64> {
         match self {
-            Viewer::Visitor(_) => None,
+            Viewer::Visitor(_) | Viewer::Badge => None,
             Viewer::SignedIn { user_id, .. } | Viewer::TokenUser { user_id, .. } => Some(*user_id),
         }
     }
 
     fn scope(&self) -> Scope {
         match self {
-            Viewer::Visitor(_) | Viewer::SignedIn { .. } => Scope::Shared,
+            Viewer::Visitor(_) | Viewer::Badge | Viewer::SignedIn { .. } => Scope::Shared,
             Viewer::TokenUser { user_id, .. } => Scope::User(*user_id),
         }
     }
@@ -95,7 +102,7 @@ impl Viewer {
     /// The token the viewer's requests carry, if any.
     fn token(&self) -> Option<&Secret<String>> {
         match self {
-            Viewer::Visitor(_) => None,
+            Viewer::Visitor(_) | Viewer::Badge => None,
             Viewer::SignedIn { sign_in, .. } => Some(sign_in),
             Viewer::TokenUser { pat, .. } => Some(pat),
         }
@@ -112,7 +119,7 @@ impl Viewer {
     fn pat(&self) -> Option<i64> {
         match self {
             Viewer::TokenUser { credential_id, .. } => Some(*credential_id),
-            Viewer::Visitor(_) | Viewer::SignedIn { .. } => None,
+            Viewer::Visitor(_) | Viewer::Badge | Viewer::SignedIn { .. } => None,
         }
     }
 }
@@ -607,6 +614,32 @@ impl Cache {
         Ok(value.and_then(value_list))
     }
 
+    /// One resource as the shared cache holds it, however old, without asking GitHub: what
+    /// a badge shows of a repository that it may not refresh just now, and how it tells
+    /// that the repository was opened on this BuhTig at all (FR-SHARE-08). Like
+    /// [`Cache::fresh_shared`], it holds public data alone (FR-DATA-04).
+    pub async fn stored_shared(&self, path: &Path) -> Result<Option<Value>, Error> {
+        self.stored_shared_value(Fetch::One(path)).await
+    }
+
+    /// A resource that may not exist, as [`Cache::stored_shared`] reads one, and as
+    /// [`Cache::fresh_shared_optional`] tells it.
+    pub async fn stored_shared_optional(
+        &self,
+        path: &Path,
+    ) -> Result<Option<Option<Value>>, Error> {
+        let value = self.stored_shared_value(Fetch::Optional(path)).await?;
+        Ok(value.and_then(value_optional))
+    }
+
+    async fn stored_shared_value(&self, fetch: Fetch<'_>) -> Result<Option<Value>, Error> {
+        let entry = self.stored(Scope::Shared, &fetch.key(), fetch).await?;
+        // As a safeguard, as in `shared_value`.
+        Ok(entry
+            .map(|entry| entry.data)
+            .filter(|data| !marks_private(data)))
+    }
+
     async fn shared(
         &self,
         dashboard: &str,
@@ -734,7 +767,7 @@ impl Cache {
         dashboard: &str,
         now: DateTimeUtc,
     ) -> Result<(), Refused> {
-        if matches!(viewer, Viewer::Visitor(_)) {
+        if matches!(viewer, Viewer::Visitor(_) | Viewer::Badge) {
             return Err(Refused::SignInRequired);
         }
         let id = (viewer.scope(), mark(dashboard));
@@ -811,19 +844,24 @@ impl Cache {
                             }
                         }
                         stored => {
-                            if let Viewer::Visitor(visitor) = viewer
-                                && let Err(held) = self.visitors.admit(
+                            let admitted = match viewer {
+                                Viewer::Visitor(visitor) => self.visitors.admit(
                                     visitor,
                                     dashboard,
                                     self.github.visitor_rate_limit(),
                                     clock(),
-                                )
-                            {
-                                // The hold is this visitor's alone, so it does not land:
+                                ),
+                                Viewer::Badge => {
+                                    self.visitors.reserve(self.github.visitor_rate_limit())
+                                }
+                                Viewer::SignedIn { .. } | Viewer::TokenUser { .. } => Ok(()),
+                            };
+                            if let Err(held) = admitted {
+                                // The hold is this viewer's alone, so it does not land:
                                 // the requests waiting for it start over, each to be let
                                 // through or held back on its own.
                                 drop(lead);
-                                debug!(key, "served a visitor from the cache only: {held}");
+                                debug!(key, "served from the cache only: {held}");
                                 return match stored {
                                     Some(entry) => {
                                         Ok(Outcome::Data(cached(entry, Some(Stale::Held(held)))))

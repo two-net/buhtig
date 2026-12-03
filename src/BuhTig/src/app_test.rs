@@ -87,6 +87,7 @@ fn repository(name: &str) -> Value {
         "visibility": visibility,
         "default_branch": "main",
         "pushed_at": "2026-10-01T00:00:00Z",
+        "stargazers_count": 7,
     })
 }
 
@@ -121,6 +122,11 @@ impl Answer {
 }
 
 async fn serve(mode: &str) -> Served {
+    serve_with(mode, "").await
+}
+
+/// BuhTig in `mode`, as [`serve`] serves it, with the config file's `more` sections too.
+async fn serve_with(mode: &str, more: &str) -> Served {
     let database = cluster().create_database();
     let config = Config::parse(&format!(
         r#"
@@ -139,6 +145,8 @@ async fn serve(mode: &str) -> Served {
 
         [access]
         mode = "{mode}"
+
+        {more}
         "#,
         cluster().url(&database)
     ))
@@ -289,6 +297,7 @@ impl Served {
             status: response.status().as_u16(),
             content_type,
             cache_control,
+            headers: response.headers().clone(),
             bytes: response.bytes().await.unwrap().to_vec(),
         }
     }
@@ -346,6 +355,7 @@ struct Image {
     status: u16,
     content_type: Option<String>,
     cache_control: Option<String>,
+    headers: reqwest::header::HeaderMap,
     bytes: Vec<u8>,
 }
 
@@ -558,17 +568,84 @@ async fn public_dashboards_have_cards() {
     assert_eq!(served.stub.urls(), read);
 }
 
-/// FR-SHARE-03: in private mode, there are no cards. Visitors are sent to sign in, as from
-/// any other page, and signed-in users get none either.
+/// FR-SHARE-07, FR-SHARE-08 and FR-SHARE-10: in public mode, a public repository that was
+/// opened on BuhTig has badges, which other sites may show, served as cards are. They set
+/// no cookie, and they are images, not pages, so nothing may frame them still (NFR-SEC-07).
+/// A repository that no one opened, or a private one, has none, and asking for one costs
+/// GitHub nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn private_mode_has_no_cards() {
+async fn public_repositories_have_badges() {
+    let served = serve("public").await;
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/octo/leaky",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let read = served.stub.urls();
+
+    let image = served.image("/-/badge/octo/public/stars.svg?v=2").await;
+    assert_eq!(image.status, 200, "{image:?}");
+    assert_eq!(image.content_type.as_deref(), Some("image/svg+xml"));
+    assert_eq!(image.cache_control.as_deref(), Some("public, max-age=300"));
+    assert!(
+        image.bytes.starts_with(
+            b"<svg role=\"img\" aria-label=\"octo/public has 7 stars. Badge by BuhTig.\""
+        ),
+        "{}",
+        String::from_utf8_lossy(&image.bytes)
+    );
+    assert_eq!(image.headers["x-frame-options"], "DENY");
+    assert_eq!(image.headers["x-content-type-options"], "nosniff");
+    assert!(!image.headers.contains_key("set-cookie"));
+
+    for (path, status) in [
+        ("/-/badge/octo/public/forks.svg", 404),
+        ("/-/badge/octo/public/stars.png", 404),
+        ("/-/badge/-octo/public/stars.svg", 400),
+        ("/-/badge/octo/a%20b/stars.svg", 400),
+        ("/-/badge/octo/secret/stars.svg", 404),
+        ("/-/badge/octo/leaky/stars.svg", 404),
+        ("/-/badge/octo/unopened/stars.svg", 404),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, status, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    assert_eq!(served.stub.urls(), read);
+}
+
+/// FR-SHARE-10: an operator may turn badges off. Cards stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn operators_may_turn_badges_off() {
+    let served = serve_with("public", "[sharing]\nembeds = false").await;
+    served
+        .get(&VISITOR, "/-/api/repositories/octo/public")
+        .await;
+    let image = served.image("/-/badge/octo/public/stars.svg").await;
+    assert_eq!(image.status, 404, "{image:?}");
+    assert_eq!(image.cache_control.as_deref(), Some("no-store"));
+    let card = served.image("/-/card/octo/public").await;
+    assert_eq!(card.status, 200, "{card:?}");
+}
+
+/// FR-SHARE-03 and FR-SHARE-10: in private mode, there are no cards and no badges. Visitors
+/// are sent to sign in, as from any other page, and signed-in users get none either.
+#[tokio::test(flavor = "multi_thread")]
+async fn private_mode_has_no_cards_nor_badges() {
     let served = serve("private").await;
-    let answer = served.get(&VISITOR, "/-/card/octo/public").await;
-    assert_eq!(answer.status, 303, "{answer:?}");
+    for path in ["/-/card/octo/public", "/-/badge/octo/public/stars.svg"] {
+        let answer = served.get(&VISITOR, path).await;
+        assert_eq!(answer.status, 303, "{path}: {answer:?}");
+    }
     let mona = served.mona().await;
     let public = served.get(&mona, "/-/api/repositories/octo/public").await;
     assert_eq!(public.status, 200, "{public:?}");
-    for path in ["/-/card/octo/public", "/-/card/octo?format=png"] {
+    for path in [
+        "/-/card/octo/public",
+        "/-/card/octo?format=png",
+        "/-/badge/octo/public/stars.svg",
+    ] {
         assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
     }
     let page = served.get(&mona, "/octo/public").await;

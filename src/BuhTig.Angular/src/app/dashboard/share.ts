@@ -3,27 +3,51 @@ import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
 import { Toasts } from '../toast/toasts';
 import {
+  BADGE,
+  BADGE_FIGURE,
   CARD,
   CARD_COPIED,
   CARD_COPY_FAILED,
   CARD_THEME,
+  CODE_COPIED,
+  CODE_COPY_FAILED,
+  CODE_FORMAT,
+  COMMITS,
+  COPY_CODE,
   COPY_IMAGE,
   COPY_LINK,
   DARK,
   DONE,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
+  EMBED_CODE,
+  HTML,
   LIGHT,
   LINK,
   LINK_COPIED,
   LINK_COPY_FAILED,
+  MARKDOWN,
+  NO_BADGE,
   NO_CARD,
+  PULLS,
+  RELEASE,
   SHARE,
+  STARS,
+  badgeAlt,
   cardAlt,
   shareHeading,
 } from './messages';
 
 export type Theme = 'light' | 'dark';
+
+/** The figure that a repository's badge shows (FR-SHARE-07), as its file is named. */
+export type Metric = 'stars' | 'commits' | 'release' | 'pulls';
+
+/** The kind of code that shows a badge on another site (FR-SHARE-09). */
+export type CodeFormat = 'markdown' | 'html';
+
+/** What is loaded of an image: it is loading, shown, or missing, as when the server has none. */
+type Loading = 'loading' | 'shown' | 'missing';
 
 let count = 0;
 
@@ -33,6 +57,11 @@ let count = 0;
  * (FR-SHARE-01). The card is offered for a public resource alone, and only once the server has
  * one to show: it has none when the shared cache holds nothing fresh of the dashboard, as when a
  * token user's PAT fetched it, nor in private mode (FR-SHARE-03).
+ *
+ * For a public repository, the dialog also offers a badge of one of its figures, and the code, in
+ * Markdown or HTML, that shows it on another site, linked to the dashboard (FR-SHARE-09). It too
+ * is offered only once the server has the badge, which it has not when the shared cache does not
+ * hold the repository, when the instance has badges turned off, or in private mode (FR-SHARE-10).
  */
 @Component({
   selector: 'app-share',
@@ -104,6 +133,67 @@ let count = 0;
               }
             }
           }
+          @if (badge(); as badge) {
+            <div class="share-head">
+              <span class="share-label" [id]="id + '-badge'">{{ BADGE }}</span>
+              <div class="seg" role="radiogroup" [attr.aria-label]="BADGE_FIGURE">
+                @for (option of metrics; track option.metric) {
+                  <label>
+                    <input
+                      type="radio"
+                      [name]="id + '-metric'"
+                      [value]="option.metric"
+                      [checked]="metric() === option.metric"
+                      (change)="metric.set(option.metric)"
+                    />{{ option.label }}
+                  </label>
+                }
+              </div>
+            </div>
+            @if (badgeState() === 'missing') {
+              <p class="share-none">{{ NO_BADGE }}</p>
+            } @else {
+              <div class="share-badge" [class.skel]="badgeState() === 'loading'">
+                <img
+                  [src]="badge.src"
+                  [alt]="badge.alt"
+                  height="20"
+                  (load)="badgeState.set('shown')"
+                  (error)="badgeState.set('missing')"
+                />
+              </div>
+              @if (badgeState() === 'shown') {
+                <div class="share-head">
+                  <label class="share-label" [for]="id + '-code'">{{ EMBED_CODE }}</label>
+                  <div class="seg" role="radiogroup" [attr.aria-label]="CODE_FORMAT">
+                    @for (option of formats; track option.format) {
+                      <label>
+                        <input
+                          type="radio"
+                          [name]="id + '-format'"
+                          [value]="option.format"
+                          [checked]="format() === option.format"
+                          (change)="format.set(option.format)"
+                        />{{ option.label }}
+                      </label>
+                    }
+                  </div>
+                </div>
+                <div class="share-link">
+                  <input
+                    class="input"
+                    readonly
+                    [id]="id + '-code'"
+                    [value]="badge.code"
+                    (focus)="select($event)"
+                  />
+                  <button type="button" class="btn sm" (click)="copyCode(badge.code)">
+                    <app-icon name="copy" />{{ COPY_CODE }}
+                  </button>
+                </div>
+              }
+            }
+          }
         </div>
         <button actions type="button" class="btn" (click)="open.set(false)">{{ DONE }}</button>
       </app-dialog>
@@ -143,6 +233,38 @@ export class Share {
   /** The page's own URL, as the address bar had it when the dialog opened, bare. */
   protected readonly link = signal('');
 
+  /** Where BuhTig is, as the address bar had it when the dialog opened, such as `https://host`. */
+  private readonly origin = signal('');
+
+  /** The figure the badge shows, and the kind of code offered for it. */
+  protected readonly metric = signal<Metric>('stars');
+  protected readonly format = signal<CodeFormat>('markdown');
+
+  /** Whether the badge of the figure has loaded, or is missing, which it is of every figure. */
+  protected readonly badgeState = linkedSignal<Metric, Loading>({
+    source: this.metric,
+    computation: (_, previous) => (previous?.value === 'missing' ? 'missing' : 'loading'),
+  });
+
+  /**
+   * The badge of the figure, of a public repository alone: where it is, what it shows in words,
+   * and the code that shows it on another site, linked to the dashboard.
+   */
+  protected readonly badge = computed(() => {
+    const card = this.card();
+    if (this.kind() !== 'repository' || card === undefined) {
+      return undefined;
+    }
+    const path = `/-/badge${card}/${this.metric()}.svg`;
+    const alt = badgeAlt(this.metric(), this.name());
+    const [src, href] = [`${this.origin()}${path}`, `${this.origin()}${card}`];
+    const code =
+      this.format() === 'markdown'
+        ? `[![${markdown(alt)}](${src})](${href})`
+        : `<a href="${html(href)}"><img src="${html(src)}" alt="${html(alt)}"></a>`;
+    return { src: path, alt, code };
+  });
+
   /** Where the card is, as an SVG and as a PNG, in the theme. */
   protected readonly urls = computed(() => {
     const card = this.card();
@@ -165,11 +287,25 @@ export class Share {
     { theme: 'dark', label: DARK },
   ];
 
-  /** Opens the dialog, which asks for the card anew. */
+  protected readonly metrics: { metric: Metric; label: string }[] = [
+    { metric: 'stars', label: STARS },
+    { metric: 'commits', label: COMMITS },
+    { metric: 'release', label: RELEASE },
+    { metric: 'pulls', label: PULLS },
+  ];
+
+  protected readonly formats: { format: CodeFormat; label: string }[] = [
+    { format: 'markdown', label: MARKDOWN },
+    { format: 'html', label: HTML },
+  ];
+
+  /** Opens the dialog, which asks for the card and the badge anew. */
   protected show(): void {
     const { origin, pathname } = this.document.location;
     this.link.set(`${origin}${pathname}`);
+    this.origin.set(origin);
     this.state.set('loading');
+    this.badgeState.set('loading');
     this.open.set(true);
   }
 
@@ -188,6 +324,15 @@ export class Share {
     copied.then(
       () => this.toasts.show(LINK_COPIED, 'link'),
       () => this.toasts.show(LINK_COPY_FAILED, 'alert'),
+    );
+  }
+
+  protected copyCode(code: string): void {
+    const clipboard = navigator.clipboard;
+    const copied = clipboard ? clipboard.writeText(code) : Promise.reject();
+    copied.then(
+      () => this.toasts.show(CODE_COPIED),
+      () => this.toasts.show(CODE_COPY_FAILED, 'alert'),
     );
   }
 
@@ -226,5 +371,25 @@ export class Share {
   protected readonly DOWNLOAD_PNG = DOWNLOAD_PNG;
   protected readonly DOWNLOAD_SVG = DOWNLOAD_SVG;
   protected readonly NO_CARD = NO_CARD;
+  protected readonly BADGE = BADGE;
+  protected readonly BADGE_FIGURE = BADGE_FIGURE;
+  protected readonly NO_BADGE = NO_BADGE;
+  protected readonly EMBED_CODE = EMBED_CODE;
+  protected readonly CODE_FORMAT = CODE_FORMAT;
+  protected readonly COPY_CODE = COPY_CODE;
   protected readonly DONE = DONE;
+}
+
+/** `text` as Markdown shows it, in a link's or an image's text. */
+function markdown(text: string): string {
+  return text.replace(/[\\[\]]/g, '\\$&');
+}
+
+/** `text` as an HTML attribute's value, in double quotes. */
+function html(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
 }

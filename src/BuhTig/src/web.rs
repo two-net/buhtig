@@ -31,6 +31,7 @@ use crate::access;
 use crate::accounts;
 use crate::auth::{self, Auth};
 use crate::cache::Cache;
+use crate::card::badge::{self, Badges};
 use crate::card::{self, Cards};
 use crate::config::AccessMode;
 use crate::health::{self, Health};
@@ -75,6 +76,7 @@ pub fn router(
     cache: Arc<Cache>,
     previews: Option<Previews>,
     cards: Option<Cards>,
+    badges: Option<Badges>,
     sessions: Arc<Sessions>,
     auth: Arc<Auth>,
     tokens: Arc<Tokens>,
@@ -87,6 +89,7 @@ pub fn router(
         animations,
     };
     let cards = cards.map(Arc::new);
+    let badges = badges.map(Arc::new);
     let router = Router::new()
         .route("/-/health", get(health::check))
         .route(
@@ -96,6 +99,10 @@ pub fn router(
         .route(
             "/-/card/{owner}/{repo}",
             get(card::repository).with_state(cards),
+        )
+        .route(
+            "/-/badge/{owner}/{repo}/{file}",
+            get(badge::repository).with_state(badges),
         )
         .route(
             "/-/auth/sign-in",

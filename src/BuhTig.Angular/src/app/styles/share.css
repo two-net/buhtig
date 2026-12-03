@@ -1,4 +1,5 @@
-/* Share: the dashboard's link and its summary card (FR-SHARE-06). */
+/* Share: the dashboard's link, its summary card (FR-SHARE-06), and a repository's badges
+   (FR-SHARE-09). */
 .share-label {
   display: block;
   margin-bottom: 6px;
@@ -63,6 +64,22 @@
   height: auto;
 }
 .share-card.skel img {
+  visibility: hidden;
+}
+.share-badge {
+  display: flex;
+  min-height: 20px;
+}
+.share-badge img {
+  display: block;
+  height: 20px;
+  width: auto;
+}
+.share-badge.skel {
+  width: 140px;
+  border-radius: 3px;
+}
+.share-badge.skel img {
   visibility: hidden;
 }
 .share-acts {

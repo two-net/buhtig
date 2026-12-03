@@ -5,8 +5,8 @@ one application plus one PostgreSQL database, configured by one file. What it mu
 in [SRS.md](SRS.md).
 
 - `src/BuhTig`: the server (Rust). It serves the UI, talks to GitHub and PostgreSQL, and
-  draws dashboards' summary cards, in fonts it embeds: the wordmark's, and Noto Sans, under
-  the SIL Open Font License (`fonts/`).
+  draws dashboards' summary cards and repositories' badges, in fonts it embeds: the
+  wordmark's, and Noto Sans, under the SIL Open Font License (`fonts/`).
 - `src/BuhTig.Angular`: the UI (Angular). It is built into the server, not deployed on
   its own. It looks like GitHub, after its open-source Primer design system, and sets its
   wordmark in Bricolage Grotesque, under the SIL Open Font License (`public/fonts/OFL.txt`).
@@ -43,6 +43,20 @@ the link and the card, or downloads the card.
 A card shows only what BuhTig fetched in the last `cache.ttl`, and serving it never calls
 GitHub, so a dashboard that no one opened lately has none. To put a card in a README, download
 it from Share and commit it, rather than linking to it.
+
+Each public repository also has badges, which READMEs and other sites can link to and which
+keep themselves up to date: `/-/badge/{owner}/{repo}/stars.svg`, and `commits.svg` (commits in
+the last 4 weeks), `release.svg` (the latest release) and `pulls.svg` (open pull requests).
+Share, on a repository's dashboard, copies a badge's Markdown or HTML, linked to the dashboard:
+
+```markdown
+[![Stars of tokio-rs/axum, on BuhTig](https://buhtig.example.com/-/badge/tokio-rs/axum/stars.svg)](https://buhtig.example.com/tokio-rs/axum)
+```
+
+A badge shows only repositories that someone opened on the instance. It asks GitHub for its
+figure at most once per `cache.ttl`, however many people see it, and shows the last figure it
+had while GitHub is unreachable. To turn badges off, set `[sharing] embeds = false`. Private
+instances have none.
 
 ## Build
 

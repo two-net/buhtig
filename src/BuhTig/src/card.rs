@@ -15,7 +15,10 @@
 //! Cards are drawn in process (CON-06), in [`render`], which costs some CPU, so no more
 //! than [`RENDERS`] are drawn at once, and the last [`MEMO`] that were drawn are kept, to
 //! be served again while what they show has not changed (NFR-CAP-01).
+//!
+//! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
+pub mod badge;
 mod draw;
 mod render;
 
@@ -312,8 +315,66 @@ struct Repositories {
     top: Vec<(String, u64)>,
 }
 
-/// A card as drawn.
-type Drawn = ((Card, Theme, Format), Bytes);
+/// Images drawn in process, such as cards and badges, each `K` once while it is among the
+/// last `memo` drawn, and no more than [`RENDERS`] at once (NFR-CAP-01).
+struct Drawer<K> {
+    memo: usize,
+    renders: Semaphore,
+    /// The images last drawn, the last last.
+    drawn: Mutex<VecDeque<(K, Bytes)>>,
+}
+
+impl<K: Clone + PartialEq + Send + 'static> Drawer<K> {
+    fn new(memo: usize) -> Drawer<K> {
+        Drawer {
+            memo,
+            renders: Semaphore::new(RENDERS),
+            drawn: Mutex::new(VecDeque::with_capacity(memo)),
+        }
+    }
+
+    /// The image of `key`, drawn by `draw` unless it was lately, or why it cannot be.
+    async fn image(
+        &self,
+        key: K,
+        draw: impl FnOnce(&K) -> Result<Vec<u8>, String> + Send + 'static,
+    ) -> Result<Bytes, String> {
+        if let Some(image) = self.drawn(&key) {
+            return Ok(image);
+        }
+        let _permit = self.renders.acquire().await.expect("never closed");
+        // Another request may have drawn it while this one waited.
+        if let Some(image) = self.drawn(&key) {
+            return Ok(image);
+        }
+        let drawing = key.clone();
+        let image = tokio::task::spawn_blocking(move || draw(&drawing))
+            .await
+            .map_err(|error| error.to_string())??;
+        let image = Bytes::from(image);
+        self.keep(key, image.clone());
+        Ok(image)
+    }
+
+    /// The image of `key`, if it was drawn lately, which is then the last drawn.
+    fn drawn(&self, key: &K) -> Option<Bytes> {
+        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = drawn.iter().position(|(drawn, _)| drawn == key)?;
+        let entry = drawn.remove(at)?;
+        let image = entry.1.clone();
+        drawn.push_back(entry);
+        Some(image)
+    }
+
+    /// Keeps the image of `key`, in place of the one drawn longest ago if there are `memo`.
+    fn keep(&self, key: K, image: Bytes) {
+        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        if drawn.len() == self.memo {
+            drawn.pop_front();
+        }
+        drawn.push_back((key, image));
+    }
+}
 
 pub struct Cards {
     cache: Arc<Cache>,
@@ -321,9 +382,7 @@ pub struct Cards {
     public_url: Url,
     /// How long, in seconds, those who fetch a card may keep it.
     max_age: u64,
-    renders: Semaphore,
-    /// The cards last drawn, the last last.
-    drawn: Mutex<VecDeque<Drawn>>,
+    drawer: Drawer<(Card, Theme, Format)>,
 }
 
 impl Cards {
@@ -333,9 +392,8 @@ impl Cards {
         Cards {
             cache,
             public_url,
-            max_age: ttl.min(MAX_AGE).as_secs(),
-            renders: Semaphore::new(RENDERS),
-            drawn: Mutex::new(VecDeque::with_capacity(MEMO)),
+            max_age: max_age(ttl),
+            drawer: Drawer::new(MEMO),
         }
     }
 
@@ -518,72 +576,42 @@ impl Cards {
         let Some(card) = card else {
             return status(StatusCode::NOT_FOUND);
         };
-        let key = (card, theme, format);
-        if let Some(image) = self.drawn(&key) {
-            return self.image(format, image);
-        }
-        let _permit = self.renders.acquire().await.expect("never closed");
-        // Another request may have drawn it while this one waited.
-        if let Some(image) = self.drawn(&key) {
-            return self.image(format, image);
-        }
-        let (card, ..) = key.clone();
-        let drawn = tokio::task::spawn_blocking(move || {
-            let source = draw::source(&card, theme);
-            match format {
-                Format::Svg => render::svg(&source, &card.alt()),
-                Format::Png => render::png(&source),
-            }
-        })
-        .await;
+        let drawn = self
+            .drawer
+            .image((card, theme, format), |(card, theme, format)| {
+                let source = draw::source(card, *theme);
+                match format {
+                    Format::Svg => render::svg(&source, &card.alt()),
+                    Format::Png => render::png(&source),
+                }
+            })
+            .await;
         match drawn {
-            Ok(Ok(image)) => {
-                let image = Bytes::from(image);
-                self.keep(key, image.clone());
-                self.image(format, image)
-            }
-            Ok(Err(error)) => {
-                error!("cannot draw a summary card: {error}");
-                status(StatusCode::INTERNAL_SERVER_ERROR)
-            }
+            Ok(image) => image_response(format.content_type(), self.max_age, image),
             Err(error) => {
                 error!("cannot draw a summary card: {error}");
                 status(StatusCode::INTERNAL_SERVER_ERROR)
             }
         }
     }
+}
 
-    fn image(&self, format: Format, image: Bytes) -> Response {
-        let max_age = format!("public, max-age={}", self.max_age);
-        (
-            [
-                (header::CONTENT_TYPE, format.content_type().to_owned()),
-                (header::CACHE_CONTROL, max_age),
-            ],
-            image,
-        )
-            .into_response()
-    }
+/// How long, in seconds, those who fetch an image of what the cache holds may keep it: no
+/// longer than it stays fresh, `ttl`, and not over [`MAX_AGE`].
+fn max_age(ttl: Duration) -> u64 {
+    ttl.min(MAX_AGE).as_secs()
+}
 
-    /// The image of `key`, if it was drawn lately, which is then the last drawn.
-    fn drawn(&self, key: &(Card, Theme, Format)) -> Option<Bytes> {
-        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = drawn.iter().position(|(drawn, _)| drawn == key)?;
-        let entry = drawn.remove(at)?;
-        let image = entry.1.clone();
-        drawn.push_back(entry);
-        Some(image)
-    }
-
-    /// Keeps the image of `key`, in place of the one drawn longest ago if there are
-    /// [`MEMO`].
-    fn keep(&self, key: (Card, Theme, Format), image: Bytes) {
-        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-        if drawn.len() == MEMO {
-            drawn.pop_front();
-        }
-        drawn.push_back((key, image));
-    }
+/// `image`, of `content_type`, which those who fetch it may keep for `max_age` seconds.
+fn image_response(content_type: &'static str, max_age: u64, image: Bytes) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type.to_owned()),
+            (header::CACHE_CONTROL, format!("public, max-age={max_age}")),
+        ],
+        image,
+    )
+        .into_response()
 }
 
 impl Card {
@@ -695,12 +723,19 @@ mod tests {
     use crate::visitors::Visitor;
 
     /// The first week of the stub's commit activity, a Sunday.
-    const WEEK: i64 = 1_730_592_000;
+    pub(super) const WEEK: i64 = 1_730_592_000;
 
     /// A stub GitHub with a repository that has all a card shows, others with less, and an
     /// organization. Like GitHub, it ignores the case of names.
-    fn github() -> Arc<Stub> {
-        Stub::new(|request| {
+    pub(super) fn github() -> Arc<Stub> {
+        Stub::new(answers)
+    }
+
+    /// How the stub GitHub of [`github`] answers `request`.
+    pub(super) fn answers(
+        request: &axum::http::Request<Bytes>,
+    ) -> Result<axum::http::Response<Bytes>, github::Error> {
+        {
             let path = request.uri().path().to_ascii_lowercase();
             let query = request.uri().query().unwrap_or_default().to_owned();
             match path.as_str() {
@@ -769,7 +804,7 @@ mod tests {
                 ),
                 _ => answer(404, &[], r#"{"message": "Not Found"}"#),
             }
-        })
+        }
     }
 
     /// Cards from a cache on a database of its own, in front of `stub`, that keeps data
@@ -800,7 +835,7 @@ mod tests {
         (Cards::new(cache.clone(), public_url, ttl), cache)
     }
 
-    fn visitor() -> Viewer {
+    pub(super) fn visitor() -> Viewer {
         Viewer::Visitor(Visitor::of(
             "203.0.113.1".parse().unwrap(),
             &HeaderMap::new(),
@@ -810,10 +845,21 @@ mod tests {
     /// Reads what a visitor's dashboard of the repository at `/{owner}/{repo}` reads, into
     /// the shared cache: the repository, and if `all`, what its stat cards and its
     /// commit-activity chart read under it too.
-    async fn view_repository(cache: &Cache, owner: &str, repo: &str, all: bool) {
+    pub(super) async fn view_repository(cache: &Cache, owner: &str, repo: &str, all: bool) {
+        view_repository_as(cache, &visitor(), owner, repo, all).await;
+    }
+
+    /// Reads what the dashboard of `viewer` reads, as [`view_repository`] does.
+    pub(super) async fn view_repository_as(
+        cache: &Cache,
+        viewer: &Viewer,
+        owner: &str,
+        repo: &str,
+        all: bool,
+    ) {
         let dashboard = format!("/{owner}/{repo}");
         let path = github::Path::new(["repos", owner, repo]).unwrap();
-        let data = cache.get(&visitor(), &dashboard, &path).await.unwrap();
+        let data = cache.get(viewer, &dashboard, &path).await.unwrap();
         if !all {
             return;
         }
@@ -822,14 +868,14 @@ mod tests {
         };
         let name = data.data["full_name"].as_str().unwrap().to_owned();
         let pulls = repositories::open_pulls(&name);
-        cache.get(&visitor(), &dashboard, &pulls).await.unwrap();
+        cache.get(viewer, &dashboard, &pulls).await.unwrap();
         let latest = repositories::latest_release(&name);
         cache
-            .get_optional(&visitor(), &dashboard, &latest)
+            .get_optional(viewer, &dashboard, &latest)
             .await
             .unwrap();
         let activity = repositories::activity(&name);
-        cache.get(&visitor(), &dashboard, &activity).await.unwrap();
+        cache.get(viewer, &dashboard, &activity).await.unwrap();
     }
 
     /// Reads what a visitor's dashboard of the organization `org` reads, into the shared
@@ -996,7 +1042,7 @@ mod tests {
         assert_eq!(card.description, None);
     }
 
-    async fn body(response: Response) -> (StatusCode, HeaderMap, Bytes) {
+    pub(super) async fn body(response: Response) -> (StatusCode, HeaderMap, Bytes) {
         let (parts, body) = response.into_parts();
         let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
         (parts.status, parts.headers, body)
@@ -1037,7 +1083,7 @@ mod tests {
                 "{theme:?}"
             );
         }
-        assert_eq!(cards.drawn.lock().unwrap().len(), 3);
+        assert_eq!(cards.drawer.drawn.lock().unwrap().len(), 3);
     }
 
     #[tokio::test]
@@ -1051,7 +1097,7 @@ mod tests {
         assert_eq!(headers[header::CACHE_CONTROL], "public, max-age=60");
         let (_, _, again) = body(cards.serve(card.clone(), Theme::Dark, Format::Png).await).await;
         assert_eq!(first, again);
-        assert_eq!(cards.drawn.lock().unwrap().len(), 1);
+        assert_eq!(cards.drawer.drawn.lock().unwrap().len(), 1);
         let (status, headers, _) = body(cards.serve(None, Theme::Dark, Format::Png).await).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
@@ -1072,14 +1118,38 @@ mod tests {
             day: day.to_string(),
         };
         for day in 0..=MEMO {
-            cards.keep((card(day), Theme::Light, Format::Svg), Bytes::new());
+            cards
+                .drawer
+                .keep((card(day), Theme::Light, Format::Svg), Bytes::new());
         }
-        assert!(cards.drawn(&(card(0), Theme::Light, Format::Svg)).is_none());
-        assert!(cards.drawn(&(card(1), Theme::Light, Format::Svg)).is_some());
+        assert!(
+            cards
+                .drawer
+                .drawn(&(card(0), Theme::Light, Format::Svg))
+                .is_none()
+        );
+        assert!(
+            cards
+                .drawer
+                .drawn(&(card(1), Theme::Light, Format::Svg))
+                .is_some()
+        );
         // That one is now the last drawn, so it stays when another is kept.
-        cards.keep((card(MEMO + 1), Theme::Light, Format::Svg), Bytes::new());
-        assert!(cards.drawn(&(card(1), Theme::Light, Format::Svg)).is_some());
-        assert!(cards.drawn(&(card(2), Theme::Light, Format::Svg)).is_none());
+        cards
+            .drawer
+            .keep((card(MEMO + 1), Theme::Light, Format::Svg), Bytes::new());
+        assert!(
+            cards
+                .drawer
+                .drawn(&(card(1), Theme::Light, Format::Svg))
+                .is_some()
+        );
+        assert!(
+            cards
+                .drawer
+                .drawn(&(card(2), Theme::Light, Format::Svg))
+                .is_none()
+        );
     }
 
     #[test]

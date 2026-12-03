@@ -54,6 +54,7 @@ use tracing::{debug, error, info, warn};
 use crate::auth::Auth;
 use crate::cache::Cache;
 use crate::card::Cards;
+use crate::card::badge::Badges;
 use crate::config::{AccessMode, Config, LogLevel};
 use crate::crypto::Sealer;
 use crate::health::Health;
@@ -230,6 +231,9 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
             config.cache.ttl,
         )
     });
+    // Nor any badge, and the operator may turn them off (FR-SHARE-10).
+    let badges =
+        (public && config.sharing.embeds).then(|| Badges::new(cache.clone(), config.cache.ttl));
     // One for sign-in credentials and PATs alike (DR-03).
     let sealer = Arc::new(Sealer::new(config.security.encryption_key.expose()));
     let sessions = Arc::new(Sessions::new(
@@ -256,6 +260,7 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         cache,
         previews,
         cards,
+        badges,
         sessions,
         auth,
         tokens,

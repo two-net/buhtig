@@ -208,6 +208,37 @@ export const NO_CARD =
   'No summary card of this dashboard right now. Cards show only public data that BuhTig ' +
   'fetched lately without a personal access token, and private instances have none.';
 
+/** FR-SHARE-09: a repository's badges, and the code that shows one on another site. */
+export const BADGE = 'Badge';
+export const BADGE_FIGURE = 'Figure that the badge shows';
+export const STARS = 'Stars';
+export const COMMITS = 'Commits';
+export const RELEASE = 'Release';
+export const PULLS = 'Pull requests';
+export const EMBED_CODE = 'Embed code';
+export const CODE_FORMAT = 'Format of the embed code';
+export const MARKDOWN = 'Markdown';
+export const HTML = 'HTML';
+export const COPY_CODE = 'Copy code';
+export const CODE_COPIED = 'Embed code copied';
+export const CODE_COPY_FAILED = "BuhTig couldn't copy the code. Select it and copy it yourself.";
+
+/** FR-SHARE-08, FR-SHARE-10: a repository that has no badges, as one fetched with a PAT. */
+export const NO_BADGE =
+  'No badges of this repository right now. Badges show only public data that BuhTig fetched ' +
+  'without a personal access token, and some instances have them turned off.';
+
+/** FR-SHARE-09: what a badge of `metric` shows of the repository `name`, as its alt text. */
+export function badgeAlt(metric: 'stars' | 'commits' | 'release' | 'pulls', name: string): string {
+  const what = {
+    stars: 'Stars',
+    commits: 'Commits in the last 4 weeks',
+    release: 'Latest release',
+    pulls: 'Open pull requests',
+  }[metric];
+  return `${what} of ${name}, on BuhTig`;
+}
+
 /** FR-SHARE-05: what a card shows, as the server says it in a link preview. */
 export function cardAlt(kind: 'repository' | 'organization', name: string): string {
   return kind === 'repository'

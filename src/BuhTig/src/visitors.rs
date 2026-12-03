@@ -200,19 +200,7 @@ impl Visitors {
     ) -> Result<(), Held> {
         let mut counters = self.counters();
         // First, so that a visitor held back for everyone's sake loses none of their own.
-        if let Some(reading) =
-            reading.filter(|limit| u64::from(limit.remaining) * 10 < u64::from(limit.limit))
-        {
-            let until = reading.reset;
-            if counters.reserve_logged.replace(until) != Some(until) {
-                warn!(
-                    %until,
-                    "less than 10% of visitors' GitHub rate limit remains; until it resets, \
-                     visitors are served from the cache only"
-                );
-            }
-            return Err(Held::Reserve { until });
-        }
+        Self::keep_reserve(&mut counters, reading)?;
 
         let key = self.hasher.hash_one(visitor.0);
         // GitHub's names ignore case.
@@ -239,6 +227,33 @@ impl Visitors {
         }
         loads.push(Load { dashboard, at: now });
         Ok(())
+    }
+
+    /// Lets a badge fetch from GitHub for its figures, or says why not (FR-SHARE-08). A badge
+    /// is held back only while less than a tenth of visitors' shared rate limit remains
+    /// (FR-DATA-11), and never by a visitor's own limit (FR-DATA-10): an image proxy, such
+    /// as GitHub's for READMEs, makes all of a badge's readers one visitor. What bounds a
+    /// badge's fetches instead is that it asks at most once per `cache.ttl` for each figure.
+    pub fn reserve(&self, reading: Option<RateLimit>) -> Result<(), Held> {
+        Self::keep_reserve(&mut self.counters(), reading)
+    }
+
+    /// Holds back fetches while less than a tenth of `reading` remains, until it resets.
+    fn keep_reserve(counters: &mut Counters, reading: Option<RateLimit>) -> Result<(), Held> {
+        let Some(reading) =
+            reading.filter(|limit| u64::from(limit.remaining) * 10 < u64::from(limit.limit))
+        else {
+            return Ok(());
+        };
+        let until = reading.reset;
+        if counters.reserve_logged.replace(until) != Some(until) {
+            warn!(
+                %until,
+                "less than 10% of visitors' GitHub rate limit remains; until it resets, \
+                 visitors are served from the cache only"
+            );
+        }
+        Err(Held::Reserve { until })
     }
 
     /// The counters, even if a thread panicked while it held them: every change to them
@@ -372,6 +387,20 @@ mod tests {
             2,
             "{log}"
         );
+    }
+
+    /// FR-SHARE-08: badges keep off the reserve too, but have no limit of their own, and
+    /// count towards no visitor's.
+    #[test]
+    fn badges_keep_off_the_reserve_alone() {
+        let visitors = Visitors::new(0);
+        assert_eq!(visitors.reserve(None), Ok(()));
+        assert_eq!(visitors.reserve(remaining(500)), Ok(()));
+        assert_eq!(
+            visitors.reserve(remaining(499)),
+            Err(Held::Reserve { until: at(60) })
+        );
+        assert!(visitors.counters().loads.is_empty());
     }
 
     #[test]

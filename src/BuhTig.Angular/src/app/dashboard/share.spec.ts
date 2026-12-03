@@ -2,18 +2,27 @@ import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Toasts } from '../toast/toasts';
 import {
+  BADGE_FIGURE,
   CARD_COPIED,
   CARD_COPY_FAILED,
+  CODE_COPIED,
+  CODE_COPY_FAILED,
+  COMMITS,
+  COPY_CODE,
   COPY_IMAGE,
   DARK,
   DONE,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
   LIGHT,
+  HTML,
   LINK_COPIED,
   LINK_COPY_FAILED,
+  NO_BADGE,
   NO_CARD,
+  RELEASE,
   SHARE,
+  badgeAlt,
   cardAlt,
   shareHeading,
 } from './messages';
@@ -74,6 +83,15 @@ describe('Share', () => {
     await fixture.whenStable();
   }
 
+  const badge = () => element().querySelector<HTMLImageElement>('.share-badge img');
+  const code = () => element().querySelector<HTMLInputElement>('.share-link input[id$="-code"]');
+
+  async function badgeLoaded(event: 'load' | 'error'): Promise<void> {
+    badge()!.dispatchEvent(new Event(event));
+    await fixture.whenStable();
+  }
+
+  /** Chooses the option `label` of one of the dialog's radio groups. */
   async function theme(label: string): Promise<void> {
     const radio = [...element().querySelectorAll<HTMLLabelElement>('.seg label')]
       .find((option) => option.textContent?.trim() === label)!
@@ -217,6 +235,98 @@ describe('Share', () => {
       button(COPY_IMAGE)!.click();
       await vi.waitFor(() => expect(toasts()).toEqual([[CARD_COPY_FAILED, 'alert']]));
     });
+  });
+
+  it("offers a repository's badges, and the code that shows them elsewhere (FR-SHARE-09)", async () => {
+    const origin = location.origin;
+    await open();
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/stars.svg');
+    expect(badge()?.alt).toBe(badgeAlt('stars', 'Acme/Widget'));
+    // A placeholder until it has loaded, and no code for it yet.
+    expect(badge()?.parentElement?.classList).toContain('skel');
+    expect(code()).toBeNull();
+    await badgeLoaded('load');
+    expect(badge()?.parentElement?.classList).not.toContain('skel');
+    expect(code()?.readOnly).toBe(true);
+    expect(code()?.value).toBe(
+      `[![Stars of Acme/Widget, on BuhTig](${origin}/-/badge/acme/widget/stars.svg)]` +
+        `(${origin}/acme/widget)`,
+    );
+
+    await theme(COMMITS);
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/commits.svg');
+    expect(code()).toBeNull();
+    await badgeLoaded('load');
+    await theme(HTML);
+    expect(code()?.value).toBe(
+      `<a href="${origin}/acme/widget"><img src="${origin}/-/badge/acme/widget/commits.svg" ` +
+        'alt="Commits in the last 4 weeks of Acme/Widget, on BuhTig"></a>',
+    );
+  });
+
+  it('escapes what the code says', async () => {
+    fixture.componentInstance.name.set('Acme/<[w]> & "x"');
+    await open();
+    await badgeLoaded('load');
+    expect(code()?.value).toContain('[![Stars of Acme/<\\[w\\]> & "x", on BuhTig](');
+    await theme(HTML);
+    expect(code()?.value).toContain(
+      'alt="Stars of Acme/&lt;[w]&gt; &amp; &quot;x&quot;, on BuhTig"',
+    );
+  });
+
+  it('copies the code', async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    clipboard({ writeText });
+    await open();
+    await badgeLoaded('load');
+    button(COPY_CODE)!.click();
+    await vi.waitFor(() => expect(toasts()).toEqual([[CODE_COPIED, 'check']]));
+    expect(writeText).toHaveBeenCalledWith(code()!.value);
+  });
+
+  it('says when the code cannot be copied, so that it is copied by hand (NFR-UX-06)', async () => {
+    clipboard({ writeText: () => Promise.reject(new Error('denied')) });
+    await open();
+    await badgeLoaded('load');
+    button(COPY_CODE)!.click();
+    await vi.waitFor(() => expect(toasts()).toEqual([[CODE_COPY_FAILED, 'alert']]));
+  });
+
+  it('offers no badge of an organization, nor of a private repository', async () => {
+    const figures = () => dialog()?.querySelector(`[aria-label="${BADGE_FIGURE}"]`);
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    await open();
+    expect(badge()).toBeNull();
+    expect(figures()).toBeNull();
+    button(DONE)!.click();
+    await fixture.whenStable();
+
+    fixture.componentInstance.kind.set('repository');
+    fixture.componentInstance.card.set(undefined);
+    await open();
+    expect(badge()).toBeNull();
+    expect(figures()).toBeNull();
+    expect(dialog()?.textContent).not.toContain(NO_BADGE);
+  });
+
+  it('says when the server has no badges, of any figure (FR-SHARE-10)', async () => {
+    await open();
+    await badgeLoaded('error');
+    expect(badge()).toBeNull();
+    expect(dialog()?.textContent).toContain(NO_BADGE);
+    expect(button(COPY_CODE)).toBeUndefined();
+    await theme(RELEASE);
+    expect(dialog()?.textContent).toContain(NO_BADGE);
+    // The card is offered as it was.
+    expect(image()).not.toBeNull();
+    // Asked for anew when the dialog opens again.
+    button(DONE)!.click();
+    await fixture.whenStable();
+    await open();
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/release.svg');
   });
 
   it('offers to copy the card only where the browser can', async () => {

@@ -33,6 +33,7 @@ pub struct Config {
     pub cache: CacheConfig,
     pub limits: LimitsConfig,
     pub ui: UiConfig,
+    pub sharing: SharingConfig,
     pub log: LogConfig,
 }
 
@@ -105,6 +106,13 @@ pub struct LimitsConfig {
 #[derive(Debug, PartialEq)]
 pub struct UiConfig {
     pub animations: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct SharingConfig {
+    /// Whether public repositories have badges for other sites (FR-SHARE-10). Private mode
+    /// has none, whatever this says.
+    pub embeds: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -245,11 +253,14 @@ impl Config {
         let mut ui = Section::take(&mut root, "ui");
         let animations = ui.optional("animations", true, boolean);
 
+        let mut sharing = Section::take(&mut root, "sharing");
+        let embeds = sharing.optional("embeds", true, boolean);
+
         let mut log = Section::take(&mut root, "log");
         let level = log.optional("level", LogLevel::Info, log_level);
 
         let mut issues: Vec<Issue> = [
-            server, database, github, security, access, auth, cache, limits, ui, log,
+            server, database, github, security, access, auth, cache, limits, ui, sharing, log,
         ]
         .into_iter()
         .flat_map(Section::finish)
@@ -297,6 +308,7 @@ impl Config {
                     visitor_fetches_per_hour,
                 },
                 ui: UiConfig { animations },
+                sharing: SharingConfig { embeds },
                 log: LogConfig { level },
             }),
             _ => Err(issues),
@@ -686,13 +698,13 @@ mod tests {
         "security.encryption_key",
     ];
 
-    const SECTIONS: [&str; 10] = [
+    const SECTIONS: [&str; 11] = [
         "server", "database", "github", "security", "access", "auth", "cache", "limits", "ui",
-        "log",
+        "sharing", "log",
     ];
 
     /// Every key in Table 4-3.
-    const KEYS: [&str; 18] = [
+    const KEYS: [&str; 19] = [
         "server.public_url",
         "server.listen",
         "database.url",
@@ -710,6 +722,7 @@ mod tests {
         "limits.org_repositories",
         "limits.visitor_fetches_per_hour",
         "ui.animations",
+        "sharing.embeds",
         "log.level",
     ];
 
@@ -780,6 +793,7 @@ mod tests {
         assert_eq!(config.limits.org_repositories, 1000);
         assert_eq!(config.limits.visitor_fetches_per_hour, 30);
         assert!(config.ui.animations);
+        assert!(config.sharing.embeds);
         assert_eq!(config.log.level, LogLevel::Info);
     }
 
@@ -895,6 +909,7 @@ mod tests {
             ("limits.org_repositories", 0.into(), "must be a whole number from 1"),
             ("limits.visitor_fetches_per_hour", (-1).into(), "must be a whole number from 0"),
             ("ui.animations", "false".into(), "must be true or false"),
+            ("sharing.embeds", "no".into(), "must be true or false"),
             ("log.level", "trace".into(), r#"must be "debug", "info", "warn" or "error""#),
         ];
         for (key, value, problem) in cases {
@@ -934,6 +949,7 @@ mod tests {
         let table = set(table, "cache.ttl", "30s");
         let table = set(table, "limits.visitor_fetches_per_hour", 0);
         let table = set(table, "ui.animations", false);
+        let table = set(table, "sharing.embeds", false);
         let table = set(table, "log.level", "debug");
         let config = parse(table).unwrap();
 
@@ -961,6 +977,7 @@ mod tests {
         assert_eq!(config.cache.ttl, Duration::from_secs(30));
         assert_eq!(config.limits.visitor_fetches_per_hour, 0);
         assert!(!config.ui.animations);
+        assert!(!config.sharing.embeds);
         assert_eq!(config.log.level, LogLevel::Debug);
     }
 
@@ -1040,12 +1057,13 @@ mod tests {
     /// a number, a boolean or a list of logins is, `${...}` is simply not one.
     #[test]
     fn substitution_is_not_supported() {
-        const NOT_STRINGS: [&str; 5] = [
+        const NOT_STRINGS: [&str; 6] = [
             "database.max_connections",
             "access.allowed_users",
             "limits.org_repositories",
             "limits.visitor_fetches_per_hour",
             "ui.animations",
+            "sharing.embeds",
         ];
         for key in KEYS {
             let value = if key == "access.allowed_users" {

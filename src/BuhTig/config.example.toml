@@ -92,6 +92,14 @@ encryption_key = "CHANGE-ME"
 # reduced-motion setting does for the person using it.
 # animations = true
 
+[sharing]
+# true gives each public repository badges of its figures, such as its stars,
+# that other sites and READMEs can show: /-/badge/{owner}/{repo}/stars.svg.
+# A badge shows what the cache holds of a repository already opened here, and
+# asks GitHub at most once per cache.ttl for each figure, however often it is
+# shown. false turns badges off. In private mode there are none either way.
+# embeds = true
+
 [log]
 # "debug", "info", "warn" or "error".
 # level = "info"

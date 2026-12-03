@@ -110,7 +110,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
-- **Sharing:** links to dashboards, and summary cards of public ones as images (§4.14).
+- **Sharing:** links to dashboards, summary cards of public ones as images, and badges of public repositories' figures for other sites (§4.14).
 - **Data:** GitHub retrieval with caching in PostgreSQL (§4.9).
 - **Motion:** animation throughout the UI (§4.10).
 - **Operation:** one config file, auto-migration, and a health check (§4.11–§4.13).
@@ -225,7 +225,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | UI-04 | Page titles shall be "BuhTig" on the home page and "{owner}/{repo} · BuhTig" or "{org} · BuhTig" on dashboards. | Must |
 | UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. | Must |
 | UI-06 | Large numbers shall be shown compactly (e.g., 12.3k) and dates relatively (e.g., "3 days ago"). Exact values shall appear on hover and focus. All numbers and dates shall be formatted for the browser's locale. | Must |
-| UI-07 | Light and dark themes shall follow the operating system's preference. Summary cards are offered in either theme, whatever that preference (FR-SHARE-01). | Should |
+| UI-07 | Light and dark themes shall follow the operating system's preference. Summary cards are offered in either theme, whatever that preference (FR-SHARE-01), and badges read on light and dark pages alike (FR-SHARE-07). | Should |
 | UI-08 | The visitor's home-page footer shall link to the About and Privacy pages and state that BuhTig is not affiliated with GitHub. | Should |
 
 ### 3.2 Software interfaces
@@ -391,8 +391,8 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | FR-DATA-07 | Signed-in users shall be able to refresh a dashboard on demand, at most once per minute per dashboard. | Should |
 | FR-DATA-08 | Concurrent requests for the same uncached data in the same cache scope shall result in a single GitHub fetch. | Should |
 | FR-DATA-09 | BuhTig shall use conditional requests where GitHub supports them, so that unchanged data costs as little of the rate limit as possible. | Should |
-| FR-DATA-10 | Each visitor shall be limited to `limits.visitor_fetches_per_hour` (default 30) dashboard loads that need a GitHub fetch. Loads served from cache are not limited. A visitor who reaches the limit shall see a "Sign in to keep exploring" prompt. | Should |
-| FR-DATA-11 | When less than 10% of the rate limit available for visitor requests remains, BuhTig shall serve visitors from cache only, with a sign-in prompt, until the limit resets. | Should |
+| FR-DATA-10 | Each visitor shall be limited to `limits.visitor_fetches_per_hour` (default 30) dashboard loads that need a GitHub fetch. Loads served from cache are not limited. A visitor who reaches the limit shall see a "Sign in to keep exploring" prompt. A badge's fetches count towards no visitor's limit; FR-SHARE-08 bounds them instead. | Should |
+| FR-DATA-11 | When less than 10% of the rate limit available for visitor requests remains, BuhTig shall serve visitors from cache only, with a sign-in prompt, until the limit resets. Badges shall then show what the cache holds too (FR-SHARE-08). | Should |
 | FR-DATA-12 | In-app housekeeping shall delete cache entries fetched more than `cache.retention` ago (default 30 days). | Must |
 
 ### 4.10 Animation
@@ -447,6 +447,7 @@ Motion is part of BuhTig's character, but it must feel fast and stay out of the 
 | `limits.org_repositories` | No | `1000` | Maximum number of repositories analyzed per organization. |
 | `limits.visitor_fetches_per_hour` | No | `30` | Uncached dashboard loads per visitor per hour. |
 | `ui.animations` | No | `true` | `false` turns off non-essential motion for everyone. |
+| `sharing.embeds` | No | `true` | `false` turns off badges (FR-SHARE-10). |
 | `log.level` | No | `info` | `debug`, `info`, `warn`, or `error`. |
 
 ### 4.12 Persistence and auto-migration
@@ -476,7 +477,7 @@ Motion is part of BuhTig's character, but it must feel fast and stay out of the 
 
 ### 4.14 Sharing
 
-A summary card is an image of a dashboard's headline figures that people can post in chat tools and on social sites, or put in a README.
+A summary card is an image of a dashboard's headline figures that people can post in chat tools and on social sites, or put in a README. A badge is a small image of one of a public repository's figures that other sites and READMEs can show, linked to its dashboard, and keep up to date.
 
 | ID | Requirement | Priority |
 |---|---|---|
@@ -486,6 +487,10 @@ A summary card is an image of a dashboard's headline figures that people can pos
 | FR-SHARE-04 | BuhTig shall draw cards itself (CON-06), with fonts it embeds, so that a card looks the same wherever it is shown. Text from GitHub shall be escaped (NFR-SEC-03). Characters that the fonts cannot draw shall be left out rather than shown as boxes, and a description that would lose letters shall be left out whole. Drawing cards shall not keep BuhTig from serving other requests (NFR-CAP-01). | Could |
 | FR-SHARE-05 | A card shall say what it shows in text: as the title of its SVG, and as the alt text of a link preview's image and of the card in the Share dialog (NFR-UX-02). | Could |
 | FR-SHARE-06 | The dashboard header shall have a Share button. It shall open a dialog to copy the dashboard's link and, for a public resource, to see its card in either theme, and to copy it, where the browser allows, or download it as PNG or SVG. | Could |
+| FR-SHARE-07 | Each public repository shall have badges at `/-/badge/{owner}/{repo}/{metric}.svg`, of its stars (`stars`), its commits in the last 4 weeks (`commits`), its latest release's tag (`release`), or its open pull requests (`pulls`). A badge shall show BuhTig's mark, what it shows, and the figure, or that the repository has made no release, or that the figure is not known yet. It shall be drawn as cards are (FR-SHARE-04), in colors that read on light and dark pages alike, with a contrast of 4.5:1 at least, and say what it shows in words as the title of its SVG (FR-SHARE-05). | Could |
+| FR-SHARE-08 | A badge shall show what the shared cache holds (FR-DATA-04), and only of a repository that the shared cache holds, however old, so that asking for a badge of any other costs GitHub nothing. When a figure is older than `cache.ttl`, BuhTig shall fetch it again, at most once per figure per `cache.ttl`, however often the badge is shown, as one fetch for concurrent requests (FR-DATA-08). Those fetches shall be held back while visitors are (FR-DATA-11), but by no visitor's limit (FR-DATA-10), since an image proxy, such as GitHub's for READMEs, makes all of a badge's readers one visitor. When BuhTig cannot fetch a figure, a badge shall show the one it has, however old (FR-DATA-05). Those who fetch a badge may keep it for `cache.ttl` at most, and for a minute at most if it shows a figure that is not fresh, or none. A repository that the shared cache does not hold, a private one, or one whose data only a PAT fetched shall have no badge. | Could |
+| FR-SHARE-09 | For a public repository, the Share dialog (FR-SHARE-06) shall show its badge of a figure that the user chooses, and the code that shows it on another site, as Markdown or HTML, with alt text and linked to the dashboard, to copy. | Could |
+| FR-SHARE-10 | `sharing.embeds` shall turn badges off, and in private mode there shall be none. A badge shall be the same for everyone: BuhTig shall read no session for it, set no cookie, and keep no record of who sees it but the request log (NFR-PRIV-01, NFR-PRIV-02). | Could |
 
 ---
 
@@ -611,6 +616,7 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-10 | A user enters `gitlab.com/owner/repo`. | The inline message "BuhTig supports github.com URLs only." appears, and the page does not navigate. |
 | AC-11 | Alice removes her PAT. | Her private cache is deleted at once. Her private dashboards now show "Not found or private" with an add-token prompt. |
 | AC-12 | Public mode. A visitor has opened `/owner/repo`. A chat tool then reads the link to `/owner/repo` and the image that it names. | The page names `/-/card/owner/repo?format=png` as its image, a PNG of the repository's figures. GitHub receives no request for either. |
+| AC-13 | Public mode. A visitor opened `/owner/repo` more than `cache.ttl` ago, and its README shows `/-/badge/owner/repo/stars.svg`. Within `cache.ttl`, GitHub's image proxy fetches the badge 1,000 times, and someone asks for `/-/badge/owner/unopened/stars.svg`. | Every fetch of the badge gets an SVG of the repository's stars, and GitHub receives one request for them. The other badge is not found, and GitHub receives no request for it. |
 
 ---
 
@@ -624,7 +630,8 @@ These items are not part of this release; they are candidates for later versions
 - Rendering READMEs or any other Markdown or HTML from GitHub.
 - Data that needs bulk crawling or elevated access, such as star history and traffic (views and clones).
 - Real-time updates through webhooks, notifications, and email.
-- Custom dashboard layouts, comparing resources side by side, and exporting data. The summary cards of §4.14 are the only images BuhTig exports.
+- Custom dashboard layouts, comparing resources side by side, and exporting data. The summary cards and badges of §4.14 are the only images BuhTig exports.
+- Widgets for other sites to frame. No page of BuhTig's may be framed (NFR-SEC-07); other sites show its badges instead (§4.14).
 - An administration UI, teams, and sharing private dashboards with other users.
 - Native mobile apps and a public API.
 - Horizontal scaling, partitioning, external caches, and queues. These are excluded by design (CON-05, CON-06).
