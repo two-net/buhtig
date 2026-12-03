@@ -9,6 +9,7 @@ import { exactDay, exactTime } from '../format/format';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { Enter } from '../motion/entrance';
+import { milestoneOf } from '../streaks/streaks';
 import {
   LATEST,
   NO_CODE,
@@ -23,9 +24,9 @@ import {
 /**
  * What a repository's Overview tab shows beside its widgets (FR-REPO-01): its description,
  * homepage and topics, license, figures, default branch, and when it was created and last pushed
- * to. Then its latest release and how many it has (FR-REPO-08), its contributors' avatars and how
- * many there are (FR-REPO-05), and its languages as a split bar (FR-REPO-04), whose legend names
- * each with its share (NFR-UX-05).
+ * to. Then its latest release, marked if it is a milestone (FR-STRK-04), and how many it has
+ * (FR-REPO-08), its contributors' avatars and how many there are (FR-REPO-05), and its languages
+ * as a split bar (FR-REPO-04), whose legend names each with its share (NFR-UX-05).
  */
 @Component({
   selector: 'app-repository-sidebar',
@@ -49,6 +50,17 @@ export class RepositorySidebar {
   protected readonly languages = computed(() => ready(this.languagesLoader.state()));
 
   protected readonly latest = computed(() => this.stats()?.latestRelease);
+
+  /**
+   * What marks the release shown as a milestone, such as "100th release", if it is one
+   * (FR-STRK-04): GitHub's latest, by its place among those listed, or else the newest.
+   */
+  protected readonly milestone = computed(() => {
+    const releases = this.releases()?.releases ?? [];
+    const tag = this.latest()?.tag;
+    const shown = tag === undefined ? releases[0] : releases.find((release) => release.tag === tag);
+    return shown && milestoneOf(shown);
+  });
 
   protected link(tab: 'releases' | 'contributors'): string {
     return repositoryTabPath(this.data.name(), tab);

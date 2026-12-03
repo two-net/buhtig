@@ -109,12 +109,12 @@ describe("A repository's Highlights", () => {
     const tiles = () =>
       [...element().querySelectorAll('.stat')].map((tile) => [...tile.children].map(shown));
 
-    it("tell the year's commits, active weeks, busiest week and longest run (FR-HIGH-02)", async () => {
+    it("tell the year's commits, weeks with commits, busiest week and longest run (FR-HIGH-02)", async () => {
       expect(element().querySelector('.skel')).not.toBeNull();
       await answer(fixture, YEAR);
       expect(tiles().slice(0, 4)).toEqual([
         ['Commits', compactNumber(12_345), 'In the last 52 weeks'],
-        ['Active weeks', '51 of 52'],
+        ['Weeks with commits', '51 of 52'],
         ['Busiest week', '240', weekOf(YEAR.busiestWeek!.start)],
         ['Longest streak', '40 weeks', runOf(YEAR.longestRun!.from, YEAR.longestRun!.to)],
       ]);

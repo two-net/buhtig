@@ -29,11 +29,12 @@ describe('repository messages', () => {
     expect(weekOf(new Date('2025-10-26'))).toBe(`Week of ${weekDate(new Date('2025-10-26'))}`);
   });
 
-  it('describes commit activity, the busiest week first among equals, and its branch', () => {
+  it('describes commit activity, the busiest week the latest among equals, and its branch', () => {
+    // As Highlights name the busiest week (FR-HIGH-02).
     const activity = { weeks: [week(4, 1), week(11, 1), week(18, 0)], total: 2 };
     expect(activityDescription(activity, 'main')).toBe(
       '2 commits to main in the last 52 weeks. The busiest week was that of ' +
-        `${weekDate(activity.weeks[0].start)}, with 1 commit.`,
+        `${weekDate(activity.weeks[1].start)}, with 1 commit.`,
     );
     expect(activityDescription({ weeks: [week(4, 1_234)], total: 1_234 }, undefined)).toBe(
       `${exactNumber(1_234)} commits in the last 52 weeks. The busiest week was that of ` +

@@ -19,6 +19,7 @@ const RELEASES: Releases = {
       prerelease: true,
       url: 'https://github.com/acme/widget/releases/tag/v3.0.0-rc.1',
       target: 'main',
+      number: 42,
     },
     {
       tag: 'v2.1.0',
@@ -27,6 +28,7 @@ const RELEASES: Releases = {
       prerelease: false,
       url: 'https://github.com/acme/widget/releases/tag/v2.1.0',
       target: undefined,
+      number: 41,
     },
     {
       tag: 'v1',
@@ -35,6 +37,7 @@ const RELEASES: Releases = {
       prerelease: false,
       url: undefined,
       target: 'release/1.x',
+      number: 40,
     },
   ],
   count: 42,
@@ -138,6 +141,22 @@ describe('RepositoryReleasesTab', () => {
     statsState.set({ status: 'ready', data: stats(undefined) });
     await fixture.whenStable();
     expect(labels()).toEqual([[PRERELEASE], [], []]);
+  });
+
+  it('marks a release that is a milestone, such as the 50th, in words (FR-STRK-04)', async () => {
+    /** The releases, each in the place of `numbers`. */
+    const numbered = (numbers: (number | undefined)[]): Releases => ({
+      ...RELEASES,
+      releases: RELEASES.releases.map((release, index) => ({ ...release, number: numbers[index] })),
+    });
+    await answer(numbered([51, 50, 49]));
+    expect(labels()).toEqual([[PRERELEASE], ['50th release'], []]);
+    statsState.set({ status: 'ready', data: stats('v2.1.0') });
+    await fixture.whenStable();
+    expect(labels()).toEqual([[PRERELEASE], [LATEST, '50th release'], []]);
+    // A pre-release may be one too, and a release whose place the server cannot tell is none.
+    await answer(numbered([100, 99, undefined]));
+    expect(labels()).toEqual([[PRERELEASE, '100th release'], [LATEST], []]);
   });
 
   it('says when there are no releases (FR-REPO-11)', async () => {

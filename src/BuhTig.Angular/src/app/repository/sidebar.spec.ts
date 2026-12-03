@@ -52,6 +52,7 @@ const RELEASES: Releases = {
       prerelease: true,
       url: undefined,
       target: undefined,
+      number: 42,
     },
   ],
   count: 42,
@@ -238,6 +239,34 @@ describe('RepositorySidebar', () => {
       `v3.0.0-rc.1 ${exactDay(RELEASES.releases[0].publishedAt!)}`,
     );
     expect(section('releases').querySelector('a.small-link')?.textContent).toBe('+ 1 release');
+  });
+
+  it('marks the release shown when it is a milestone, such as the 25th (FR-STRK-04)', async () => {
+    await ready();
+    const release = (tag: string, number: number) => ({ ...RELEASES.releases[0], tag, number });
+    releases.set({
+      status: 'ready',
+      data: { releases: [release('v3.0.0-rc.1', 26), release('v2.1.0', 25)], count: 26 },
+    });
+    await fixture.whenStable();
+    // GitHub's latest, by its place among those listed.
+    expect(words(section('releases').querySelector('.side-release'))).toBe(
+      `v2.1.0 ${LATEST} 25th release ${exactDay(STATS.latestRelease!.publishedAt!)}`,
+    );
+    // Else the newest, which is no milestone.
+    stats.set({ status: 'ready', data: { ...STATS, latestRelease: undefined } });
+    await fixture.whenStable();
+    expect(section('releases').querySelector('.side-release .label')).toBeNull();
+    releases.set({
+      status: 'ready',
+      data: { releases: [release('v3.0.0-rc.1', 25)], count: 25 },
+    });
+    await fixture.whenStable();
+    expect(words(section('releases').querySelector('.side-release .label'))).toBe('25th release');
+    // Nor is GitHub's latest when it is not among those listed.
+    stats.set({ status: 'ready', data: STATS });
+    await fixture.whenStable();
+    expect(section('releases').querySelector('.side-release .label:not(.success)')).toBeNull();
   });
 
   it('says when no release is published', async () => {

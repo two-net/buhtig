@@ -42,7 +42,7 @@ export const YEAR_IN_FIGURES = 'The year in figures';
 
 /** FR-HIGH-02: the tiles of a repository's Highlights. */
 export const COMMITS = 'Commits';
-export const ACTIVE_WEEKS = 'Active weeks';
+export const ACTIVE_WEEKS = 'Weeks with commits';
 export const BUSIEST_WEEK = 'Busiest week';
 export const LONGEST_RUN = 'Longest streak';
 export const RELEASES = 'Releases';

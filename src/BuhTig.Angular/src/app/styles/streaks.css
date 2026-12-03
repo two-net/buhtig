@@ -1,0 +1,38 @@
+/*
+ * Streaks and milestones (§4.17), all in text, never color alone (NFR-UX-05).
+ *
+ * What commit activity calls out below its chart (FR-STRK-01 to FR-STRK-03), each with an icon.
+ * They fade in once its columns have grown (FR-ANIM-06).
+ */
+.callouts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0 16px 16px;
+  list-style: none;
+}
+.callouts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 2em;
+  background: var(--bg-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.callouts app-icon {
+  --icon: 14px;
+  color: var(--fg-muted);
+}
+.entering .callouts {
+  animation: fade 0.3s 0.45s both;
+}
+/* A repository on a streak, beside its sparkline, and in its place where it hides (FR-STRK-05). */
+.repo-row .streak {
+  flex: none;
+  align-self: center;
+}

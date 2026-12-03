@@ -2,6 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RepositoryData } from '../dashboard/data';
 import { exactDay, exactTime } from '../format/format';
 import { Icon } from '../icon/icon';
+import { milestoneOf } from '../streaks/streaks';
 import { emptyWhen } from '../widget/load';
 import { Loaded, Widget } from '../widget/widget';
 import { LATEST, NO_RELEASES, PRERELEASE } from './messages';
@@ -9,7 +10,8 @@ import { LATEST, NO_RELEASES, PRERELEASE } from './messages';
 /**
  * A repository's Releases tab: its 5 latest releases (FR-REPO-08), each with its tag, linking to
  * its page on GitHub (FR-REPO-12), its name, the date it was published, and what it was made
- * from. The one GitHub marks as the latest says so.
+ * from. The one GitHub marks as the latest says so, and so does one that is a milestone, such as
+ * the 100th (FR-STRK-04).
  */
 @Component({
   selector: 'app-repository-releases-tab',
@@ -38,6 +40,9 @@ import { LATEST, NO_RELEASES, PRERELEASE } from './messages';
                   }
                   @if (release.prerelease) {
                     <span class="label attention">{{ PRERELEASE }}</span>
+                  }
+                  @if (milestoneOf(release); as milestone) {
+                    <span class="label"><app-icon name="sparkle" />{{ milestone }}</span>
                   }
                 </h3>
                 @if (release.name) {
@@ -84,6 +89,7 @@ export class RepositoryReleasesTab {
 
   protected readonly exactDay = exactDay;
   protected readonly exactTime = exactTime;
+  protected readonly milestoneOf = milestoneOf;
   protected readonly NO_RELEASES = NO_RELEASES;
   protected readonly LATEST = LATEST;
   protected readonly PRERELEASE = PRERELEASE;

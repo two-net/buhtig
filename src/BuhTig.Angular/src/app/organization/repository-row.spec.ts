@@ -251,6 +251,60 @@ describe('RepositoryRow and RepositoryCard', () => {
       );
     });
 
+    describe('a streak (FR-STRK-05)', () => {
+      const marker = () => row().querySelector('.label.streak');
+
+      /** The row's streak once `commits` of each of 52 weeks load, to the week of `NOW`. */
+      async function load(commits: number[], repository = WIDGET): Promise<void> {
+        await show([repository]);
+        http.expectOne(activity(repository.name)).flush(weeks(commits));
+        await fixture.whenStable();
+      }
+
+      it('marks a repository with commits 4 weeks in a row or more, in words', async () => {
+        await load([...Array(48).fill(0), 1, 1, 1, 1]);
+        expect(shown(marker()!)).toBe('4-week streak');
+        // Assistive technology and hover read it in full.
+        expect(marker()!.querySelector('.sr')!.textContent).toBe(
+          'Commits 4 weeks in a row, through this week',
+        );
+        expect(marker()!.getAttribute('title')).toBe(marker()!.querySelector('.sr')!.textContent);
+        expect(marker()!.querySelector('[aria-hidden="true"]')!.textContent).toBe('4-week streak');
+      });
+
+      it('goes on through the week in progress while it has no commits yet', async () => {
+        await load([...Array(47).fill(0), 1, 1, 1, 1, 0]);
+        expect(marker()!.querySelector('.sr')!.textContent).toBe(
+          'Commits 4 weeks in a row, through last week',
+        );
+      });
+
+      it('counts all the weeks loaded, not only the 26 drawn', async () => {
+        await load([...Array(22).fill(0), ...Array(30).fill(1)]);
+        expect(shown(marker()!)).toBe('30-week streak');
+        expect(row().querySelectorAll('polyline')).toHaveLength(1);
+        await load(Array(52).fill(1));
+        // It may have begun before them.
+        expect(shown(marker()!)).toBe('52+ week streak');
+      });
+
+      it('marks none under 4 weeks, nor for an archived repository', async () => {
+        await load([...Array(49).fill(0), 1, 1, 1]);
+        expect(marker()).toBeNull();
+        await load(Array(52).fill(1), { ...WIDGET, archived: true });
+        expect(marker()).toBeNull();
+        expect(row().querySelector('.spark-wrap')).not.toBeNull();
+      });
+
+      it('marks none until its commits load, or when they fail to', async () => {
+        await show([WIDGET]);
+        expect(marker()).toBeNull();
+        http.expectOne(activity('widget')).flush(null, { status: 502, statusText: 'Bad Gateway' });
+        await fixture.whenStable();
+        expect(marker()).toBeNull();
+      });
+    });
+
     it('shows no sparkline when its commits could not be loaded', async () => {
       await show([WIDGET]);
       http.expectOne(activity('widget')).flush(null, { status: 502, statusText: 'Bad Gateway' });

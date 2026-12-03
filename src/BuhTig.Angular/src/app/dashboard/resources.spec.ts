@@ -388,7 +388,7 @@ describe('Resources', () => {
     ]);
   });
 
-  it('gives the latest releases, what each was made from, and how many there are', () => {
+  it('gives the latest releases, what each was made from, its place, and how many there are', () => {
     const seen = outcome(resources.releases('acme', 'widget'));
     http.expectOne(`${WIDGET}/releases`).flush({
       releases: [
@@ -399,11 +399,12 @@ describe('Resources', () => {
           prerelease: true,
           url: 'https://github.com/acme/widget/releases/tag/v3.0.0-rc.1',
           target: 'main',
+          number: 40,
         },
       ],
       count: 42,
     });
-    expect(seen.value).toEqual({
+    expect(seen.value).toStrictEqual({
       releases: [
         {
           tag: 'v3.0.0-rc.1',
@@ -412,6 +413,7 @@ describe('Resources', () => {
           prerelease: true,
           url: 'https://github.com/acme/widget/releases/tag/v3.0.0-rc.1',
           target: 'main',
+          number: 40,
         },
       ],
       count: 42,
@@ -428,6 +430,8 @@ describe('Resources', () => {
     });
     expect(seen.value?.count).toBe(2);
     expect(seen.value?.releases.map((release) => release.target)).toEqual([undefined, undefined]);
+    // Nor what place each has.
+    expect(seen.value?.releases.map((release) => release.number)).toEqual([undefined, undefined]);
   });
 
   it("gives an organization's repository's commit activity, or Computing", () => {

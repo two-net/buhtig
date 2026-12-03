@@ -311,6 +311,11 @@ export interface ListedRelease extends Release {
   prerelease: boolean;
   /** The branch or commit it was made from. */
   target: string | undefined;
+  /**
+   * Its place among the repository's releases, oldest first, drafts left out, unless the server
+   * cannot tell, for its milestones (FR-STRK-04).
+   */
+  number: number | undefined;
 }
 
 /** A repository's latest releases (FR-REPO-08). */
@@ -602,6 +607,7 @@ interface ReleasesAnswer {
     prerelease: boolean;
     url: string | null;
     target?: string | null;
+    number?: number | null;
   }[];
   count?: number;
 }
@@ -981,6 +987,7 @@ export class Resources {
           prerelease: release.prerelease === true,
           url: link(release.url, ['https:']),
           target: release.target || undefined,
+          number: typeof release.number === 'number' ? release.number : undefined,
         }));
         return { releases, count: Math.max(answer.count ?? 0, releases.length) };
       }),

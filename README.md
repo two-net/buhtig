@@ -64,6 +64,13 @@ the longest run of weeks with commits, releases, top committers and peak hours, 
 organization, its most active and fastest-growing repositories. The panel names what it shows
 and where it is from, in the light or dark theme.
 
+Dashboards also call out streaks and milestones, from what they read anyway, so that they cost
+no request to GitHub. A repository's commit activity tells its current run of weeks with
+commits, which the week in progress doesn't break until it ends, and a record week while it is
+recent; the Activity tab adds the longest run of the last 52 weeks. Releases are marked at
+milestones, such as the 100th. An organization's repository list marks the repositories on a
+run of 4 weeks or more, once their sparklines load.
+
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
 their figures in pairs, with the difference between them, both commit activities on one chart

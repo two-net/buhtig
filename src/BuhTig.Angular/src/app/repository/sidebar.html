@@ -76,6 +76,9 @@
             <div class="tag-line">
               <strong>{{ release.tag }}</strong
               ><span class="label success">{{ LATEST }}</span>
+              @if (milestone(); as milestone) {
+                <span class="label"><app-icon name="sparkle" />{{ milestone }}</span>
+              }
             </div>
             @if (release.publishedAt; as publishedAt) {
               <div class="muted small">{{ exactDay(publishedAt) }}</div>
@@ -86,7 +89,12 @@
         <div class="side-release">
           <app-icon name="tag" />
           <div>
-            <strong>{{ release.tag }}</strong>
+            <div class="tag-line">
+              <strong>{{ release.tag }}</strong>
+              @if (milestone(); as milestone) {
+                <span class="label"><app-icon name="sparkle" />{{ milestone }}</span>
+              }
+            </div>
             @if (release.publishedAt; as publishedAt) {
               <div class="muted small">{{ exactDay(publishedAt) }}</div>
             }

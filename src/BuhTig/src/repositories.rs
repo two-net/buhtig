@@ -417,7 +417,7 @@ pub async fn commits(
 ///
 /// ```json
 /// {"releases": [{"tag": …, "name": …, "published_at": …, "prerelease": false,
-///                "target": "main" | null, "url": …}, …],
+///                "target": "main" | null, "url": …, "number": 12 | null}, …],
 ///  "count": 12}
 /// ```
 ///
@@ -428,6 +428,12 @@ pub async fn commits(
 /// lists to the viewer, drafts among them for one who may see them, as GitHub counts them.
 /// The releases are read a page of 100 at a time, which Highlights count too (FR-HIGH-04).
 /// GitHub tells no count, so it is asked for apart when there are more than 100.
+///
+/// `number` is the release's place among those the widget would list, oldest first, so
+/// that milestones such as the 100th release can be marked (FR-STRK-04): `count`, less the
+/// drafts and releases without a tag on the page read, less the newer ones listed before
+/// it. Up to 100 releases it is exact. Past them, drafts beyond the page are not seen, and
+/// the count may be older than the page, so it may be off by those.
 ///
 /// Its statuses are those of [`commit_activity`]. A failure to count the releases is 502.
 pub async fn releases(
@@ -457,11 +463,24 @@ pub async fn releases(
     } else {
         listed(&list)
     };
+    // The releases that the widget would list of all those counted: none of the drafts and
+    // releases without a tag of the page read.
+    let left_out = list
+        .items
+        .iter()
+        .filter(|release| listed_release(release).is_none())
+        .count();
+    let listable = count.saturating_sub(u64::try_from(left_out).unwrap_or(u64::MAX));
     let releases: Vec<Value> = list
         .items
         .iter()
         .filter_map(listed_release)
         .take(RELEASES)
+        .zip(0u64..)
+        .map(|(mut release, newer)| {
+            release["number"] = listable.checked_sub(newer).filter(|n| *n > 0).into();
+            release
+        })
         .collect();
     respond(json!({ "releases": releases, "count": count }))
 }
@@ -2558,6 +2577,23 @@ mod tests {
             ),
             (5, &json!(137))
         );
+        // The latest of 137, numbered from the count, since no draft is on the page read.
+        let numbers: Vec<&Value> = releases["releases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|release| &release["number"])
+            .collect();
+        assert_eq!(
+            numbers,
+            [
+                &json!(137),
+                &json!(136),
+                &json!(135),
+                &json!(134),
+                &json!(133)
+            ]
+        );
         // Both are then cached.
         assert_eq!(
             ask(&cache, Api::Releases, "acme", "crowded").await,
@@ -2826,6 +2862,8 @@ mod tests {
                             "prerelease": true,
                             "target": "next",
                             "url": "https://github.com/Acme/Widget/releases/tag/v3.0.0-rc.1",
+                            // The third of the three listed, oldest first.
+                            "number": 3,
                         },
                         {
                             "tag": "v2.1.0",
@@ -2834,6 +2872,7 @@ mod tests {
                             "prerelease": false,
                             "target": "main",
                             "url": "https://github.com/Acme/Widget/releases/tag/v2.1.0",
+                            "number": 2,
                         },
                         {
                             "tag": "v2.0.0",
@@ -2842,6 +2881,7 @@ mod tests {
                             "prerelease": false,
                             "target": null,
                             "url": null,
+                            "number": 1,
                         },
                     ],
                     // As GitHub lists them, the draft and the release without a tag too.

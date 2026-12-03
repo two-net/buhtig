@@ -3,6 +3,7 @@
 
 import { CommitActivity, IssueOrPullRequest } from '../dashboard/resources';
 import { exactNumber, percent, weekDate } from '../format/format';
+import { busiestWeek } from '../streaks/streaks';
 
 /** "commit" or "commits", as a count of them, such as 12, takes. */
 export function commitsLabel(count: number): string {
@@ -29,17 +30,17 @@ export const ACTIVITY_HEADERS = ['Week of', 'Commits'] as const;
 
 /**
  * NFR-UX-04: the commit-activity chart in a sentence, such as "312 commits to main in the last
- * 52 weeks. The busiest week was that of Oct 26, 2025, with 24 commits."
+ * 52 weeks. The busiest week was that of Oct 26, 2025, with 24 commits." Of weeks with as many,
+ * the busiest is the latest, as Highlights and the record week tell it (FR-HIGH-02, FR-STRK-02).
  */
 export function activityDescription(activity: CommitActivity, branch: string | undefined): string {
-  const busiest = activity.weeks.reduce((busiest, week) =>
-    week.commits > busiest.commits ? week : busiest,
-  );
   const to = branch ? ` to ${branch}` : '';
-  return (
-    `${commits(activity.total)}${to} in the last 52 weeks. The busiest week was that of ` +
-    `${weekDate(busiest.start)}, with ${commits(busiest.commits)}.`
-  );
+  const total = `${commits(activity.total)}${to} in the last 52 weeks.`;
+  const busiest = busiestWeek(activity.weeks);
+  return busiest
+    ? `${total} The busiest week was that of ${weekDate(busiest.start)}, with ` +
+        `${commits(busiest.commits)}.`
+    : total;
 }
 
 /** FR-REPO-03, FR-REPO-11: no commits in the last year. */

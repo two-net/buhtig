@@ -13,11 +13,14 @@ import { RouterLink } from '@angular/router';
 import { Sparkline } from '../chart/sparkline';
 import { OrganizationData } from '../dashboard/data';
 import { ListedRepository, Resources } from '../dashboard/resources';
+import { Clock } from '../format/clock';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber } from '../format/format';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { VISIBILITY } from '../repository/head';
+import { currentStreakText, streakMarker } from '../streaks/messages';
+import { MIN_STREAK, currentStreak, weekStart } from '../streaks/streaks';
 import { load } from '../widget/load';
 import { NO_DESCRIPTION, OPEN_ISSUES_AND_PULL_REQUESTS, sparklineLabel } from './messages';
 
@@ -29,6 +32,9 @@ const WEEKS = 26;
  * loads only once the row comes into view, so that a page of repositories asks GitHub for no
  * more than the user sees, and counts as a load of the organization's dashboard
  * (FR-DATA-10). While GitHub computes it, it waits, and asks again (FR-REPO-10).
+ *
+ * Once loaded, a repository on a streak of weeks with commits is marked so in text, over all
+ * the weeks loaded, as its own dashboard tells it, unless it is archived (FR-STRK-05).
  */
 @Component({
   selector: 'app-repository-sparkline',
@@ -36,6 +42,12 @@ const WEEKS = 26;
   template: `
     @switch (activity.state().status) {
       @case ('ready') {
+        @if (streak(); as streak) {
+          <span class="label streak" [title]="streak.text"
+            ><span aria-hidden="true">{{ streak.marker }}</span
+            ><span class="sr">{{ streak.text }}</span></span
+          >
+        }
         <span class="spark-wrap" role="img" [attr.aria-label]="label()">
           <app-sparkline [values]="weeks()" />
         </span>
@@ -51,9 +63,12 @@ const WEEKS = 26;
 })
 export class RepositorySparkline {
   private readonly resources = inject(Resources);
+  private readonly clock = inject(Clock);
 
   readonly org = input.required<string>();
   readonly repo = input.required<string>();
+  /** Whether the repository is archived, so that it cannot go on with a streak. */
+  readonly archived = input(false);
 
   /** Whether the row has come into view, after which it stays loaded. */
   private readonly seen = signal(false);
@@ -73,6 +88,22 @@ export class RepositorySparkline {
   protected readonly label = computed(() =>
     sparklineLabel(this.weeks().reduce((total, commits) => total + commits, 0)),
   );
+
+  /** The streak the repository is on, as its row marks it and says it in full, if it is on one. */
+  protected readonly streak = computed(() => {
+    const state = this.activity.state();
+    if (state.status !== 'ready' || this.archived()) {
+      return undefined;
+    }
+    const now = this.clock.now();
+    const streak = currentStreak(state.data.weeks, now);
+    return streak && streak.weeks >= MIN_STREAK
+      ? {
+          marker: streakMarker(streak),
+          text: currentStreakText(streak, streak.to.getTime() >= weekStart(now), false),
+        }
+      : undefined;
+  });
 
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -143,7 +174,11 @@ export class RepositorySparkline {
         }
       </div>
     </div>
-    <app-repository-sparkline [org]="data.login()" [repo]="shown.name" />
+    <app-repository-sparkline
+      [org]="data.login()"
+      [repo]="shown.name"
+      [archived]="shown.archived"
+    />
   `,
   host: { class: 'repo-row' },
 })

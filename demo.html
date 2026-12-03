@@ -353,6 +353,8 @@ a.hbar:hover .lab span,a.hbar:focus-visible .lab span{color:var(--fg-accent);tex
 .anim.in .colchart .col i{transform-origin:bottom;animation:growy .5s var(--ease) both;animation-delay:calc(var(--i) * 5ms)}
 .anim:not(.in) .colchart .col b{opacity:0}
 .anim.in .colchart .col b{animation:fade .3s .45s both}
+.anim:not(.in) .callouts{opacity:0}
+.anim.in .callouts{animation:fade .3s .45s both}
 .anim:not(.in) .hbar .track i{transform:scaleX(0)}
 .anim.in .hbar .track i{transform-origin:left;animation:growx .5s var(--ease) both;animation-delay:calc(var(--i) * 30ms)}
 .anim:not(.in) .stack{clip-path:inset(0 100% 0 0)}
@@ -398,6 +400,11 @@ a.sha:hover{color:var(--fg-accent);text-decoration:none}
 .spark polyline{fill:none;stroke:var(--s1);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
 .spark path{fill:var(--s1);opacity:.1}
 @media (max-width:640px){.spark{display:none}}
+/* Streaks and milestones (§4.17): text, never color alone (NFR-UX-05) */
+.callouts{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0 16px 16px;list-style:none}
+.callouts li{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:2px 10px;border:1px solid var(--border);border-radius:2em;background:var(--bg-muted);font-size:12px;line-height:18px}
+.callouts .icon{width:14px;height:14px;color:var(--fg-muted)}
+.repo-row .streak{flex:none;align-self:center}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 @media (max-width:640px){.cards{grid-template-columns:minmax(0,1fr)}}
 .card{display:flex;flex-direction:column;padding:16px;border:1px solid var(--border);border-radius:6px;min-width:0}
@@ -1065,7 +1072,7 @@ function repoBasics(owner, name) {
 function repoDetails(b) {
   const r = rng('repo-d:' + b.key);
   const sq = Math.sqrt(b.stars + 1);
-  if (b.empty) return { contributors: [], weekly: new Array(52).fill(0), weekStart: weekStarts(), commits: [], releases: [], activity: [], closedIssues: 0, mergedPRs: 0, closedPRs: 0 };
+  if (b.empty) return { contributors: [], weekly: new Array(52).fill(0), weekStart: weekStarts(), commits: [], releases: [], releaseCount: 0, activity: [], closedIssues: 0, mergedPRs: 0, closedPRs: 0 };
   const nC = between(r, 3, 10);
   const logins = new Set();
   while (logins.size < nC) logins.add(makeLogin(r));
@@ -1084,6 +1091,9 @@ function repoDetails(b) {
   let pushWeek = -1;
   weekStart.forEach((ws, i) => { if (ws > b.pushedAt) weekly[i] = 0; else pushWeek = i; });
   if (pushWeek >= 0 && b.pushedAt >= weekStart[0] && !b.archived) weekly[pushWeek] = Math.max(1, weekly[pushWeek]);
+  // Now and then a record week of late, as commit activity calls out (FR-STRK-02).
+  const rs = rng('repo-rec:' + b.key);
+  if (!b.archived && pushWeek >= 48 && rs() < 0.3) weekly[between(rs, 48, pushWeek)] = Math.max(...weekly) + between(rs, 1, 12);
   const authors = contributors.map(x => x.login);
   let t = b.pushedAt;
   const commits = Array.from({ length: 10 }, () => {
@@ -1100,6 +1110,9 @@ function repoDetails(b) {
     if (patch > 0) patch--; else if (minor > 0) { minor--; patch = between(r, 1, 6); } else if (major > 0) { major--; minor = between(r, 3, 12); }
     return item;
   });
+  // How many releases there are in all, the 5 above the latest, so that some reach a milestone among them (FR-STRK-04).
+  const rr = rng('repo-rel:' + b.key);
+  const releaseCount = !releases.length ? 0 : rr() < 0.35 ? pick(rr, [10, 25, 50, 100, 250]) + between(rr, 0, 4) : between(rr, 5, Math.max(8, Math.round(sq * 4)));
   const closedIssues = Math.round(b.openIssues * (2 + r() * 9));
   const mergedPRs = Math.round(sq * (3 + r() * 20));
   const closedPRs = Math.round(mergedPRs * (0.08 + r() * 0.25));
@@ -1113,7 +1126,7 @@ function repoDetails(b) {
     num -= between(r, 1, 9); ut -= HOUR * (0.5 + r() * 30);
     return item;
   });
-  return { contributors, weekly, weekStart, commits, releases, activity, closedIssues, mergedPRs, closedPRs };
+  return { contributors, weekly, weekStart, commits, releases, releaseCount, activity, closedIssues, mergedPRs, closedPRs };
 }
 function weekStarts() {
   const d = new Date(); d.setHours(0, 0, 0, 0);
@@ -1987,9 +2000,9 @@ function repoSidebar(b, d, lc, animate) {
         h('li', null, icon('calendar'), 'Created', timeAbs(b.createdAt)),
         h('li', null, icon('clock'), 'Last push', timeEl(b.pushedAt)))),
     h('section', { class: 'side-sec', 'aria-label': 'Releases' },
-      h('h2', null, h('a', { href: '#/' + b.full + '/releases' }, 'Releases'), h('span', { class: 'counter' }, d.releases.length)),
-      rel ? h('div', { class: 'side-release' }, icon('tag'), h('div', null, h('div', null, h('strong', null, rel.tag), ' ', h('span', { class: 'label success' }, 'Latest')), h('div', { class: 'muted small' }, timeAbs(rel.date)))) : h('p', { class: 'muted' }, 'No releases published'),
-      d.releases.length > 1 ? h('a', { class: 'small-link', href: '#/' + b.full + '/releases' }, `+ ${d.releases.length - 1} releases`) : null),
+      h('h2', null, h('a', { href: '#/' + b.full + '/releases' }, 'Releases'), h('span', { class: 'counter' }, d.releaseCount)),
+      rel ? h('div', { class: 'side-release' }, icon('tag'), h('div', null, h('div', null, h('strong', null, rel.tag), ' ', h('span', { class: 'label success' }, 'Latest'), ' ', milestoneLabel(d.releaseCount)), h('div', { class: 'muted small' }, timeAbs(rel.date)))) : h('p', { class: 'muted' }, 'No releases published'),
+      d.releaseCount > 1 ? h('a', { class: 'small-link', href: '#/' + b.full + '/releases' }, `+ ${d.releaseCount - 1} releases`) : null),
     h('section', { class: 'side-sec', 'aria-label': 'Contributors' },
       h('h2', null, h('a', { href: '#/' + b.full + '/graphs/contributors' }, 'Contributors'), h('span', { class: 'counter' }, d.contributors.length)),
       d.contributors.length ? h('ul', { class: 'people' }, d.contributors.map(c => h('li', null, h('a', { href: 'https://github.com/' + c.login, target: '_blank', rel: 'noopener noreferrer', title: '@' + c.login, 'aria-label': '@' + c.login }, identicon(c.login, 'round'))))) : h('p', { class: 'muted' }, 'No contributors yet')),
@@ -2017,19 +2030,77 @@ function issueRows(b, items) {
         h('div', { class: 'm' }, h('span', null, `#${a.number} updated `, timeEl(a.updated), ` by ${a.author}`))));
   }));
 }
-function releaseRows(b, releases) {
+/* ---------- Streaks and milestones (§4.17) ---------- */
+// They come from the weeks the dashboard reads anyway. The last of them is the week in progress.
+const MIN_STREAK = 4;
+// The weeks in a row with commits from the `first`th to the `last`th; `open` if they may have begun earlier.
+const streakOf = (starts, first, last) => ({ weeks: last - first + 1, from: starts[first], to: starts[last], open: first === 0 && starts.length >= 52 });
+// The streak that the weeks end with: the week in progress doesn't end it while it has no commits (FR-STRK-01).
+function currentStreak(weeks, starts) {
+  let last = weeks.length - 1;
+  if (last >= 0 && !weeks[last]) last--;
+  if (last < 0 || !weeks[last]) return null;
+  let first = last;
+  while (first > 0 && weeks[first - 1]) first--;
+  return { ...streakOf(starts, first, last), thisWeek: last === weeks.length - 1 };
+}
+// The longest streak, the latest of those as long (FR-HIGH-02).
+function longestStreak(weeks, starts) {
+  let run = null, from = -1;
+  weeks.forEach((v, i) => {
+    if (!v) { from = -1; return; }
+    if (from < 0) from = i;
+    if (!run || i - from >= run.last - run.first) run = { first: from, last: i };
+  });
+  return run && streakOf(starts, run.first, run.last);
+}
+// The busiest week, if it is a record that is news (FR-STRK-02): unbeaten, of the last 4, after 8 weeks with commits.
+function recordWeek(weeks) {
+  const at = latestMost(weeks);
+  if (at < 0) return -1;
+  const unbeaten = weeks.every((v, i) => i === at || v < weeks[at]);
+  return unbeaten && at >= weeks.length - 4 && weeks.slice(0, at).filter(v => v > 0).length >= 8 ? at : -1;
+}
+const streakText = (s, longest) => `Commits ${fmtInt(s.weeks)}${s.open ? '+' : ''} weeks in a row, through ${s.thisWeek ? 'this' : 'last'} week${longest && !s.open ? ': the longest in the last 52 weeks' : ''}`;
+// What commit activity calls out below its chart, in text (FR-STRK-01..03, NFR-UX-05).
+function activityCallouts(b, d, withLongest) {
+  const weeks = d.weekly, starts = d.weekStart, items = [];
+  const current = b.archived ? null : currentStreak(weeks, starts), longest = longestStreak(weeks, starts);
+  const isLongest = !!current && !!longest && current.to === longest.to;
+  if (current && current.weeks >= MIN_STREAK) items.push(['pulse', streakText(current, isLongest)]);
+  const rec = recordWeek(weeks);
+  if (rec >= 0) items.push(['up', `Busiest week of the last 52: ${fmtInt(weeks[rec])} ${commitsUnit(weeks[rec])}${rec === weeks.length - 1 ? ' this week so far' : ', week of ' + dfDate.format(starts[rec])}`]);
+  if (withLongest && longest && longest.weeks >= MIN_STREAK && !isLongest) items.push(['history', `Longest streak in the last 52 weeks: ${fmtInt(longest.weeks)} weeks, weeks of ${dfDate.format(longest.from)} to ${dfDate.format(longest.to)}`]);
+  return items.length ? h('ul', { class: 'callouts', 'aria-label': 'Streaks and records' }, items.map(([name, text]) => h('li', null, icon(name), text))) : null;
+}
+// A repository row's streak, in words, the full sentence for hover and assistive technology (FR-STRK-05).
+function streakMark(s) {
+  if (!s || s.weeks < MIN_STREAK) return null;
+  const text = streakText(s, false);
+  return h('span', { class: 'label streak', title: text }, h('span', { 'aria-hidden': 'true' }, s.open ? `${fmtInt(s.weeks)}+ week streak` : `${fmtInt(s.weeks)}-week streak`), h('span', { class: 'sr' }, text));
+}
+// A release that is a milestone by its place: the 10th, 25th or 50th, or as many times 10, 100 and so on (FR-STRK-04).
+function isMilestone(n) {
+  for (let round = 10; round <= n; round *= 10) if (n === round || n === round * 2.5 || n === round * 5) return true;
+  return false;
+}
+const ordinals = new Intl.PluralRules('en-US', { type: 'ordinal' });
+const milestoneLabel = n => (isMilestone(n) ? h('span', { class: 'label' }, icon('sparkle'), `${fmtInt(n)}${{ one: 'st', two: 'nd', few: 'rd' }[ordinals.select(n)] || 'th'} release`) : null);
+
+function releaseRows(b, releases, count) {
   return h('ul', { class: 'rows stagger', 'aria-label': 'Releases' }, releases.map((r, i) => h('li', { class: 'release', style: { '--i': i } },
-    h('h3', null, extLink(`https://github.com/${b.full}/releases/tag/${r.tag}`, r.tag), i === 0 ? h('span', { class: 'label success' }, 'Latest') : null),
+    h('h3', null, extLink(`https://github.com/${b.full}/releases/tag/${r.tag}`, r.tag), i === 0 ? h('span', { class: 'label success' }, 'Latest') : null, milestoneLabel(count - i)),
     r.name ? h('p', { class: 'rel-name' }, r.name) : null,
     h('div', { class: 'm' }, h('span', null, icon('calendar'), timeAbs(r.date)), h('span', null, icon('tag'), r.tag), h('span', null, icon('branch'), b.defaultBranch)))));
 }
 const fixLinks = el => { $$('.rows a:not(.sha)', el).forEach(a => a.classList.add('ttl')); return el; };
 
-function fillActivity(w, b, d, animate, height = 180) {
+function fillActivity(w, b, d, animate, height = 180, longest = false) {
   if (b.empty) { w.state('code', 'No commits yet. This repository is empty.'); return; }
   const total = d.weekly.reduce((s, v) => s + v, 0);
   if (!total) { w.state('clock', b.archived ? 'No commits in the last year. This repository is archived.' : 'No commits to the default branch in the last year.'); return; }
-  const peak = d.weekly.indexOf(Math.max(...d.weekly));
+  // The latest of the busiest weeks, as Highlights name it (FR-HIGH-02).
+  const peak = latestMost(d.weekly);
   const ticks = [];
   let lastMonth = -1;
   d.weekStart.forEach((t, i) => { const m = new Date(t).getMonth(); if (m !== lastMonth && i > 0) ticks.push({ i, label: dfMonth.format(t), minor: m % 3 !== 0 }); lastMonth = m; });
@@ -2037,6 +2108,9 @@ function fillActivity(w, b, d, animate, height = 180) {
   w.show(columnChart({ values: d.weekly, ticks, unit: commitsUnit, summary, height, tipLabel: i => 'Week of ' + dfDate.format(d.weekStart[i]) }), {
     summary, animate, table: () => dataTable(['Week of', 'Commits'], d.weekStart.map((t, i) => [dfDate.format(t), fmtInt(d.weekly[i])]).reverse(), [1]),
   });
+  // Below the body, so that they stay as the table shows.
+  const callouts = activityCallouts(b, d, longest);
+  if (callouts) w.el.append(callouts);
 }
 function fillRows(w, el, emptyIcon, emptyText, animate, footer) {
   if (!el) { w.state(emptyIcon, emptyText); return; }
@@ -2071,7 +2145,7 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
   const sv = $('.hdr input');
   if (sv && document.activeElement !== sv) sv.value = 'github.com/' + b.full;
   $$('.crumbs a').forEach((a, i) => { a.textContent = i ? b.name : b.owner; });
-  setTabCounts({ issues: b.openIssues, pulls: b.openPRs, contributors: d.contributors.length, releases: d.releases.length });
+  setTabCounts({ issues: b.openIssues, pulls: b.openPRs, contributors: d.contributors.length, releases: d.releaseCount });
   wrap.textContent = '';
   append(wrap, [tokenNotices(), res.stale ? staleNotice(res) : null, repoHead(b, res)]);
   announce(`${b.full} loaded.`);
@@ -2099,7 +2173,7 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
     const wa = widget('Commit activity'), wc = widget('Recent commits');
     wrap.append(h('div', { class: 'stack-v' }, wa.el, wc.el));
     if (!instant) { wa.loading('chart'); wc.loading('list'); }
-    run(() => fillActivity(wa, b, d, animate, 240), 250, 900);
+    run(() => fillActivity(wa, b, d, animate, 240, true), 250, 900);
     run(() => fillRows(wc, d.commits.length ? commitRows(b, d.commits) : null, 'code', 'No commits yet.', animate), 150, 1000);
   } else if (tab === 'highlights') {
     repoHighlights(wrap, b, d, { run, later, instant, animate });
@@ -2128,7 +2202,7 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
     }, 150, 900);
   } else if (tab === 'releases') {
     const w = one('Releases');
-    run(() => fillRows(w, d.releases.length ? releaseRows(b, d.releases) : null, 'tag', 'No releases published yet.', animate), 150, 900);
+    run(() => fillRows(w, d.releases.length ? releaseRows(b, d.releases, d.releaseCount) : null, 'tag', 'No releases published yet.', animate), 150, 900);
   }
 }
 
@@ -2162,14 +2236,6 @@ const ORG_SKELETON = () => [
   h('div', { class: 'layout' }, h('div', { class: 'stack-v' }, skelBox(90), skelBox(200)), h('div', null, skel('line lg', { width: '40%' }), skel('line', { width: '90%' }), skel('line', { width: '70%' }))),
 ];
 
-function sparkSeries(b) {
-  const r = rng('spark:' + b.key), n = 26, base = Math.sqrt(b.stars + 1) / 8 + 0.4, now = Date.now();
-  return Array.from({ length: n }, (_, i) => {
-    const weekStart = now - (n - i) * 7 * DAY;
-    if (b.archived || b.empty || weekStart > b.pushedAt) return 0;
-    return Math.max(0, base * (0.2 + r() * 1.5));
-  });
-}
 function sparkline(vals) {
   const max = Math.max(1, ...vals), w = 155, step = w / (vals.length - 1);
   const pts = vals.map((v, i) => [(i * step).toFixed(1), (29 - (v / max) * 26).toFixed(1)]);
@@ -2186,13 +2252,16 @@ function repoMeta(r, lc) {
     h('span', null, 'Updated ', timeEl(r.pushedAt)));
 }
 function repoRow(r, lc) {
+  const d = repoDetails(r);
   return h('li', { class: 'repo-row' },
     h('div', { class: 't' },
       h('h3', null, h('a', { href: '#/' + r.full }, r.name), visLabel(r.visibility),
         r.archived ? h('span', { class: 'label attention' }, 'Archived') : null, r.isFork ? h('span', { class: 'label' }, 'Fork') : null),
       r.description ? h('p', null, r.description) : null,
       repoMeta(r, lc)),
-    sparkline(sparkSeries(r)));
+    // Its streak over all its weeks, as its dashboard tells it, and its last 26 as a sparkline (FR-ORG-03, FR-STRK-05).
+    streakMark(r.archived ? null : currentStreak(d.weekly, d.weekStart)),
+    sparkline(d.weekly.slice(-26)));
 }
 function repoCard(r, lc) {
   return h('div', { class: 'card' },

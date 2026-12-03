@@ -110,6 +110,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Dashboards:** animated views of a repository (§4.3) or an organization (§4.4).
 - **Highlights:** a year in review of a repository or an organization, laid out to screenshot and share (§4.15).
 - **Comparison:** two repositories or two organizations side by side (§4.16).
+- **Streaks and milestones:** callouts of runs of weeks with commits, record weeks, and milestone releases (§4.17).
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
@@ -547,6 +548,19 @@ A comparison shows two repositories, or two organizations, side by side, so that
 | FR-COMP-09 | A comparison of two resources whose dashboards have link previews (FR-NAV-06) shall have one too, with both names and a neutral line on what it shows, but no image, since no summary card shows two resources (FR-SHARE-01). Otherwise it shall have none, and in private mode there shall be none. | Could |
 | FR-COMP-10 | The two sides shall sit side by side, and one above the other below 1012 px (UI-05). Each chart shall have a text alternative that gives both sides' figures (NFR-UX-04), and the figures shall count up and the charts animate in as on dashboards (§4.10). | Could |
 
+### 4.17 Streaks and milestones
+
+Dashboards call out streaks, records and milestones from what they already read, so that they cost GitHub no request. A streak is a run of weeks in a row with commits, of those of the commit-activity chart (FR-REPO-03): each from a Sunday at midnight UTC, a week apart. Commit activity counts the default branch alone, so they are said to be weeks with commits, not active weeks.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-STRK-01 | The commit-activity widget shall call out the current streak, of at least 4 weeks, that its weeks end with, through this week or last. The week in progress shall not end a streak until it is over. Weeks that end before last week leave the current streak unknown, and an archived repository has none, since it cannot go on. A streak that starts with the first of the 52 weeks may be longer, and shall say so, as "52+ weeks". A streak that is the longest of the 52 weeks shall say so. | Could |
+| FR-STRK-02 | The commit-activity widget shall call out the busiest week of the 52, as Highlights name it (FR-HIGH-02), when it is a record that is news: no other week had as many commits, it is the week in progress or one of the 3 before, and at least 8 weeks before it had commits. | Could |
+| FR-STRK-03 | On the Activity tab, the commit-activity widget shall also call out the longest streak of the 52 weeks, of at least 4, with the days its first and last weeks start on, as Highlights tell it (FR-HIGH-02), unless it is the current streak. The overview shall not. | Could |
+| FR-STRK-04 | The releases widget and the overview's latest release shall mark a release that is a milestone by its place among the repository's releases, oldest first, drafts left out, such as "100th release": the 10th, 25th or 50th, or as many times 10, 100 and so on (FR-REPO-08). The server shall tell each release's place from the count of releases and the page of 100 that it reads (FR-HIGH-04). Past 100 releases, drafts beyond that page are not seen. | Could |
+| FR-STRK-05 | Once a row of an organization's repository list has loaded its commit activity (FR-ORG-03), the row shall mark a repository on a current streak of at least 4 weeks, as FR-STRK-01 tells it, over all the weeks read, not only those its sparkline shows, such as "12-week streak". | Could |
+| FR-STRK-06 | Callouts and marks shall be text, never color or an icon alone (NFR-UX-05), and read by assistive technology in full (NFR-UX-02). They shall show only once their widget's data does: not while it loads, while GitHub is still computing it (FR-REPO-10), or for a repository without commits (FR-REPO-11). The callouts shall stay while a chart's table shows (NFR-UX-04), and fade in as the chart animates (§4.10). | Could |
+
 ---
 
 ## 5. Data requirements
@@ -676,6 +690,7 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-15 | Public mode. A visitor opens `/orgs/org/insights` of an organization with 100 repositories pushed to in the last 52 weeks, none of them archived or a fork. | Highlights compare the 25 most starred and say so. GitHub receives at most 25 requests for their commit activity, from which the repository table's sparklines are then served, and the visitor's limit counts one load. |
 | AC-16 | Public mode. A visitor who may load two more dashboards opens `/-/compare/owner/repo...other/repo`, of two public repositories that no one has opened lately, and then the dashboard of a third. | The comparison shows both repositories' figures in pairs, both commit activities on one chart, and both repositories' languages. The third dashboard asks the visitor to sign in to keep exploring. |
 | AC-17 | Public mode. A visitor opens `/-/compare/owner/repo...owner/secret-repo`, where the second repository is private. | The first side shows `owner/repo`. The second shows "Not found or private" with a sign-in prompt, and nothing about the repository. Neither pairs nor charts are shown, and the page has no link preview. |
+| AC-18 | Public mode. `owner/repo` had commits in each of the last 12 weeks, the week in progress among them, its busiest week of the last 52, and has 100 releases. A visitor opens `/owner/repo`, then its Activity tab. | The overview's commit activity calls out the 12 weeks in a row with commits, through this week, and the busiest week, and its latest release is marked "100th release". The Activity tab adds the longest streak, unless it is this one. GitHub receives no request for them beyond the overview's. |
 
 ---
 
