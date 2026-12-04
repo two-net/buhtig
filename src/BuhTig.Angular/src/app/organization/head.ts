@@ -59,6 +59,7 @@ import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
         [path]="'/' + shown.login"
         [card]="card()"
         [fetchedAt]="fetchedAt()"
+        [roast]="roast()"
         (refreshed)="refreshed.emit()"
       />
     </div>
@@ -72,6 +73,8 @@ export class OrganizationHead {
   /** The organization as the dashboard asked for it, with its name as its URL had it. */
   readonly asked = input<Resource | undefined>(undefined);
   readonly fetchedAt = input<Date | undefined>(undefined);
+  /** Whether to offer Roast or toast in playful mode, as on the Overview (FR-ROAST-01). */
+  readonly roast = input(false);
   readonly refreshed = output();
 
   protected readonly resource = computed((): Resource => ({

@@ -218,6 +218,11 @@ export interface CommitActivity {
   weeks: Week[];
   /** The commits of all the weeks together. */
   total: number;
+  /**
+   * The commits of all the weeks on each day of the week, Sunday first, as GitHub counts days,
+   * unless the server does not say, as when GitHub did not count them so (FR-ROAST-03).
+   */
+  weekdays?: number[];
 }
 
 export interface Week {
@@ -550,6 +555,8 @@ interface StatsAnswer {
 /** The server's answer about a repository, for its commit-activity chart. */
 interface CommitActivityAnswer {
   weeks: { week: string; commits: number }[];
+  /** Absent from an organization's repository's, for its sparkline. */
+  weekdays?: number[] | null;
 }
 
 /** The server's answer about a repository, for its languages chart. */
@@ -1192,7 +1199,13 @@ function activity(answer: CommitActivityAnswer): CommitActivity {
     const start = date(week);
     return start !== undefined ? [{ start, commits }] : [];
   });
-  return { weeks, total: weeks.reduce((total, week) => total + week.commits, 0) };
+  const total = weeks.reduce((total, week) => total + week.commits, 0);
+  const weekdays = answer.weekdays;
+  return Array.isArray(weekdays) &&
+    weekdays.length === 7 &&
+    weekdays.every((commits) => Number.isInteger(commits) && commits >= 0)
+    ? { weeks, total, weekdays }
+    : { weeks, total };
 }
 
 /**

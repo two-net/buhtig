@@ -404,6 +404,11 @@ a.sha:hover{color:var(--fg-accent);text-decoration:none}
 .callouts{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0 16px 16px;list-style:none}
 .callouts li{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:2px 10px;border:1px solid var(--border);border-radius:2em;background:var(--bg-muted);font-size:12px;line-height:18px}
 .callouts .icon{width:14px;height:14px;color:var(--fg-muted)}
+.roast-slot{display:contents}
+.roast .Box-header{flex-wrap:wrap;gap:8px}
+.roast .Box-title{display:inline-flex;align-items:center;gap:6px}
+.roast .Box-title .icon{width:16px;height:16px;color:var(--fg-muted)}
+.roast-lines{display:grid;gap:6px;margin:0;padding:12px 16px 14px;list-style:none}
 .repo-row .streak{flex:none;align-self:center}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 @media (max-width:640px){.cards{grid-template-columns:minmax(0,1fr)}}
@@ -1571,6 +1576,94 @@ function surpriseGo(chosen, box) {
   if (line) setTimeout(() => { if (currentPath() === path) toast(line, 'sparkle', 6000); }, 700);
 }
 
+/* Roast or toast (FR-ROAST-01..06): in playful mode, a toggle in a dashboard's head on its Overview,
+   off until turned on, kept in the browser, Toast first and Roast a further choice. Up to 3 lines,
+   from the figures the Overview shows anyway, by fixed rules, each naming its figure (Table 4-4) */
+const roastTone = () => { const t = store.get('roast', null); return playful() && (t === 'toast' || t === 'roast') ? t : null; };
+let repaintRoast = () => {};
+const nfPct1 = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
+const roastPct = (part, whole) => nfPct1.format(part / whole);
+const roastCount = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+function roastSpan(ms) {
+  const days = Math.max(1, Math.round(ms / DAY));
+  const unit = (n, u) => new Intl.NumberFormat(undefined, { style: 'unit', unit: u, unitDisplay: 'long' }).format(n);
+  return days < 14 ? unit(days, 'day') : days < 63 ? unit(Math.round(days / 7), 'week') : unit(Math.round(days / 30), 'month');
+}
+const roastOrNothing = (lines, tone) => (lines.length ? lines.slice(0, 3)
+  : [tone === 'toast' ? 'Nothing to toast yet: no figure stands out.' : 'Nothing to roast: its figures hold up.']);
+function repoRoastLines(b, d, tone) {
+  const now = Date.now(), lines = [];
+  const open = b.openIssues, closed = d.closedIssues, issues = open + closed, pulls = d.mergedPRs + d.closedPRs;
+  const commits = total(d.weekly), days = commits >= 20 ? weekdaysOf(commits, rng('high:' + b.key)) : null;
+  const weekend = days ? days[0] + days[6] : 0, released = d.releases.map(x => x.date);
+  if (tone === 'toast') {
+    if (issues >= 20 && closed * 5 >= issues * 4) lines.push(`Closes what it opens: ${roastPct(closed, issues)} of its issues are closed, ${fmtInt(closed)} of ${fmtInt(issues)}.`);
+    if (pulls >= 20 && d.mergedPRs * 10 >= pulls * 7) lines.push(`Says yes to help: ${roastPct(d.mergedPRs, pulls)} of its closed pull requests were merged, ${fmtInt(d.mergedPRs)} of ${fmtInt(pulls)}.`);
+    if (released.length >= 3) {
+      const newest = Math.max(...released), apart = (newest - Math.min(...released)) / (released.length - 1);
+      if (apart <= 31 * DAY && now - newest <= 62 * DAY) lines.push(`Ships often: its ${fmtInt(released.length)} latest releases came about ${roastSpan(apart)} apart.`);
+    }
+    const streak = b.archived ? null : currentStreak(d.weekly, d.weekStart);
+    if (streak && streak.weeks >= 12) lines.push(`On a roll: commits ${fmtInt(streak.weeks)}${streak.open ? '+' : ''} weeks in a row.`);
+    if (days && (commits - weekend) * 20 >= commits * 19) lines.push(`A weekday rhythm: ${roastPct(commits - weekend, commits)} of its commits in the last 52 weeks landed Monday to Friday.`);
+  } else {
+    if (issues >= 20 && open > closed) lines.push(`The backlog is winning: ${roastCount(open, 'issue', 'issues')} open, ${fmtInt(closed)} closed.`);
+    if (pulls >= 20 && d.mergedPRs * 10 <= pulls * 3) lines.push(`Tough crowd: ${roastPct(d.mergedPRs, pulls)} of its closed pull requests were merged, ${fmtInt(d.mergedPRs)} of ${fmtInt(pulls)}.`);
+    const latest = released[0];
+    if (latest && now - latest >= 365 * DAY && b.pushedAt - latest >= 30 * DAY) lines.push(`Release pending? Its latest release came out ${relTime(latest)}, and it has been pushed to since.`);
+    if (days && weekend * 5 >= commits * 2) lines.push(`Weekend project? ${roastPct(weekend, commits)} of its commits in the last 52 weeks landed on a Saturday or a Sunday.`);
+    if (!b.archived && now - b.pushedAt >= 365 * DAY) lines.push(`Resting, not retired? It was last pushed to ${relTime(b.pushedAt)}.`);
+    if (b.forks > b.stars && b.forks >= 10) lines.push(`More forks than stars: ${roastCount(b.forks, 'fork', 'forks')}, ${roastCount(b.stars, 'star', 'stars')}.`);
+  }
+  return roastOrNothing(lines, tone);
+}
+function orgRoastLines(repos, truncated, tone) {
+  const now = Date.now(), n = repos.length, lines = [], shares = !truncated && n >= 4;
+  const ages = repos.map(r => (now - r.pushedAt) / DAY), stars = total(repos.map(r => r.stars));
+  const of = (count, what) => `${fmtInt(count)} of its ${fmtInt(n)} repositories ${what}`;
+  if (tone === 'toast') {
+    const recent = ages.filter(a => a < 30).length;
+    if (shares && recent * 2 >= n) lines.push(`Busy: ${of(recent, 'were pushed to in the last 30 days')}.`);
+    const counts = new Map();
+    repos.forEach(r => { if (r.language) counts.set(r.language, (counts.get(r.language) || 0) + 1); });
+    const [top] = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    if (shares && top && top[1] * 2 >= n) lines.push(`Speaks ${top[0]}: ${of(top[1], 'are written mostly in it')}.`);
+    if (stars >= 1000) lines.push(`Well starred: ${roastCount(stars, 'star', 'stars')} across ${truncated ? `the ${fmtInt(n)} repositories pushed to last` : 'its repositories'}.`);
+  } else {
+    const older = ages.filter(a => a >= 365).length, archived = repos.filter(r => r.archived).length, forks = repos.filter(r => r.isFork).length;
+    if (shares && older * 2 >= n) lines.push(`The attic is full: ${of(older, "haven't been pushed to in a year")}.`);
+    if (shares && archived * 10 >= n * 3) lines.push(`Quiet shelves: ${of(archived, 'are archived')}.`);
+    if (shares && forks * 5 >= n * 2) lines.push(`Borrowed shelves: ${of(forks, 'are forks')}.`);
+  }
+  return roastOrNothing(lines, tone);
+}
+// The box atop the Overview: a skeleton until the figures are in, then the lines, which a new tone announces.
+function paintRoast(slot, ready, linesOf) {
+  const tone = roastTone();
+  if (!tone) { slot.textContent = ''; return; }
+  if (!slot.firstChild) slot.append(h('section', { class: 'Box roast', 'aria-labelledby': 'roast-title' },
+    h('div', { class: 'Box-header' }, h('h2', { class: 'Box-title', id: 'roast-title' }, icon('sparkle'), 'Roast or toast'),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Tone' }, [['toast', 'Toast'], ['roast', 'Roast']].map(([v, t]) =>
+        h('button', { type: 'button', 'data-tone': v, onclick: () => { store.set('roast', v); repaintRoast(); } }, t)))),
+    h('div', { class: 'roast-body' })));
+  $$('[data-tone]', slot).forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.tone === tone)));
+  const body = $('.roast-body', slot);
+  if (!ready) { body.replaceChildren(h('div', { class: 'pad', 'aria-hidden': 'true' }, skel('line', { 'max-width': '420px', margin: '0' }))); return; }
+  let list = $('.roast-lines', body);
+  if (!list) { list = h('ul', { class: 'roast-lines', 'aria-live': 'polite' }); body.replaceChildren(list); }
+  list.replaceChildren(...linesOf(tone).map(line => h('li', null, line)));
+}
+function roastToggle() {
+  return h('button', {
+    class: 'btn ghost small', type: 'button', 'aria-pressed': String(!!roastTone()), onclick: e => {
+      const on = !roastTone();
+      store.set('roast', on ? 'toast' : null);
+      e.currentTarget.setAttribute('aria-pressed', String(on));
+      repaintRoast();
+    },
+  }, icon('sparkle'), 'Roast or toast');
+}
+
 function viewHome(app) {
   document.title = 'BuhTig';
   if (me()) { viewDashboardHome(app); return; }
@@ -2002,8 +2095,9 @@ function repoTabs(full, active) {
     { key: 'releases', label: 'Releases', icon: 'tag', href: full + '/releases', counted: true },
   ], active);
 }
-function headActions(kind, full, res) {
+function headActions(kind, full, res, roastable) {
   return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null, shareButton(), compareButton(kind, full),
+    roastable && playful() ? roastToggle() : null,
     h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open on GitHub'));
 }
 // Share copies the dashboard's link. The demo has no server to draw summary cards (FR-SHARE-06).
@@ -2031,12 +2125,12 @@ function compareButton(kind, full) {
     },
   }, icon('compare'), 'Compare');
 }
-function repoHead(b, res) {
+function repoHead(b, res, roastable) {
   return h('div', { class: 'repohead' },
     h('div', { class: 'title' }, identicon(b.owner, 'round'), h('h1', null, h('a', { href: '#/' + b.full }, b.name)), visLabel(b.visibility),
       b.archived ? h('span', { class: 'label attention' }, icon('archive'), 'Archived') : null,
       b.template ? h('span', { class: 'label' }, icon('template'), 'Template') : null),
-    headActions('repo', b.full, res),
+    headActions('repo', b.full, res, roastable),
     b.forkOf ? h('div', { class: 'forked' }, icon('fork'), 'Forked from ', h('a', { href: '#/' + b.forkOf }, b.forkOf)) : b.isFork ? h('div', { class: 'forked' }, icon('fork'), 'Fork') : null);
 }
 
@@ -2231,7 +2325,7 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
   $$('.crumbs a').forEach((a, i) => { a.textContent = i ? b.name : b.owner; });
   setTabCounts({ issues: b.openIssues, pulls: b.openPRs, contributors: d.contributors.length, releases: d.releaseCount });
   wrap.textContent = '';
-  append(wrap, [tokenNotices(), res.stale ? staleNotice(res) : null, repoHead(b, res)]);
+  append(wrap, [tokenNotices(), res.stale ? staleNotice(res) : null, repoHead(b, res, tab === 'overview')]);
   announce(`${b.full} loaded.`);
 
   const instant = !!res.fromCache || !!pre, animate = !pre && !quiet;
@@ -2242,10 +2336,16 @@ async function viewRepo(app, owner, name, seq, tab = 'overview') {
 
   if (tab === 'overview') {
     const wa = widget('Commit activity'), wc = widget('Recent commits'), wi = widget('Recent issues and pull requests');
-    const mainCol = h('div', { class: 'stack-v' }, animateIn(pulseBox(b, d), animate), wa.el, wc.el, wi.el);
+    const roastSlot = h('div', { class: 'roast-slot' });
+    const mainCol = h('div', { class: 'stack-v' }, roastSlot, animateIn(pulseBox(b, d), animate), wa.el, wc.el, wi.el);
     wrap.append(h('div', { class: 'layout' }, mainCol, repoSidebar(b, d, lc, animate)));
     if (!instant) { wa.loading('chart'); wc.loading('list'); wi.loading('list'); }
     const calc = !instant && !b.empty && hashStr(b.key) % 2 === 0 && !calcShown.has(b.key);
+    // Roast or toast waits for every figure it reads, commit activity too, while GitHub computes it.
+    let roastReady = instant;
+    repaintRoast = () => paintRoast(roastSlot, roastReady, tone => repoRoastLines(b, d, tone));
+    repaintRoast();
+    if (!roastReady) later(calc ? latency(2700, 2800) : latency(1000, 1100), () => { roastReady = true; repaintRoast(); });
     if (calc) { calcShown.add(b.key); later(latency(300, 600), () => wa.calculating()); later(latency(2100, 2600), () => fillActivity(wa, b, d, animate)); }
     else run(() => fillActivity(wa, b, d, animate), 250, 900);
     run(() => fillRows(wc, d.commits.length ? commitRows(b, d.commits.slice(0, 5)) : null, 'code', 'No commits yet.', animate, d.commits.length ? seeAll('See recent activity', 'activity') : null), 150, 1000);
@@ -2302,7 +2402,7 @@ function orgTabs(login, active) {
     { key: 'people', label: 'People', icon: 'people', href: 'orgs/' + login + '/people', counted: true },
   ], active);
 }
-function orgHead(org, res) {
+function orgHead(org, res, roastable) {
   return h('div', { class: 'orghead' }, identicon(org.login, 'org-av'),
     h('div', { class: 'oh-main' },
       h('div', { class: 'oh-title' }, h('h1', null, org.name), org.verified ? h('span', { class: 'label success' }, icon('verified'), 'Verified') : null),
@@ -2312,7 +2412,7 @@ function orgHead(org, res) {
         org.location ? h('span', null, icon('location'), org.location) : null,
         org.website ? extLink(org.website, icon('link'), org.website.replace(/^https?:\/\//, '')) : null,
         h('span', null, icon('calendar'), 'On GitHub since ', timeAbs(org.createdAt)))),
-    headActions('org', org.login, res));
+    headActions('org', org.login, res, roastable));
 }
 const ORG_SKELETON = () => [
   h('div', { class: 'orghead', 'aria-hidden': 'true' }, skel('block', { width: '100px', '--sh': '100px', 'border-radius': '12px' }),
@@ -2388,7 +2488,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   const truncated = all.length > ORG_LIMIT;
   const lc = langColorMap(repos.map(r => r.language));
   wrap.textContent = '';
-  append(wrap, [tokenNotices(), res.stale ? staleNotice(res) : null, orgHead(org, res)]);
+  append(wrap, [tokenNotices(), res.stale ? staleNotice(res) : null, orgHead(org, res, tab === 'overview')]);
   announce(`${org.name} loaded.`);
   const instant = !!res.fromCache || !!pre, animate = !pre && !quiet;
   const later = (ms, fn) => setTimeout(() => { if (seq === renderSeq) fn(); }, ms);
@@ -2423,8 +2523,10 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   const recent = h('section', { class: 'Box', 'aria-label': 'Recently pushed repositories' },
     h('div', { class: 'Box-header' }, h('h2', { class: 'Box-title' }, 'Recently pushed'), h('a', { href: '#/orgs/' + org.login + '/repositories', style: { 'font-size': '12px' } }, 'View all repositories')),
     h('ul', { class: 'rows boxed-repos' }, repos.slice(0, 5).map(r => repoRow(r, lc))));
+  const roastSlot = h('div', { class: 'roast-slot' });
   const mainCol = h('div', { class: 'stack-v' },
     truncated ? notice('info', 'info', `${org.name} has ${fmtInt(all.length)} repositories. Figures cover the ${fmtInt(ORG_LIMIT)} most recently pushed.`) : null,
+    roastSlot,
     animateIn(pulse, animate),
     h('section', { 'aria-labelledby': 'pop-title' }, h('h2', { id: 'pop-title', class: 'sec-title' }, 'Popular repositories'), h('div', { class: 'cards' }, popular.map(r => repoCard(r, lc)))),
     wTop.el, h('div', { class: 'grid-2' }, wPush.el, wYear.el), recent);
@@ -2446,6 +2548,11 @@ async function viewOrg(app, login, seq, tab = 'overview') {
       h('div', { class: 'topics' }, [...topics.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => h('span', { class: 'topic-tag' }, t)))) : null);
   wrap.append(h('div', { class: 'layout' }, mainCol, side));
   if (!instant) { wTop.loading('bars'); wPush.loading('bars'); wYear.loading('chart'); }
+  // Roast or toast, once the repositories and their last pushes are in.
+  let roastReady = instant;
+  repaintRoast = () => paintRoast(roastSlot, roastReady, tone => orgRoastLines(repos, truncated, tone));
+  repaintRoast();
+  if (!roastReady) later(latency(1100, 1200), () => { roastReady = true; repaintRoast(); });
   run(() => {
     const top = repos.slice().sort((a, b) => b.stars - a.stars).slice(0, 10).filter(r => r.stars > 0);
     if (!top.length) { wTop.state('star', 'No starred repositories yet.'); return; }
@@ -2486,6 +2593,14 @@ const dfWeekdayShort = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const weekdayName = (day, short) => (short ? dfWeekdayShort : dfWeekday).format(new Date(2023, 0, 1 + day));
 const hourRange = hr => `${String(hr).padStart(2, '0')}:00–${String((hr + 1) % 24).padStart(2, '0')}:00`;
 const total = values => values.reduce((s, v) => s + v, 0);
+// A repository's `commits` of the 52 weeks by day of the week, Sunday first, from `r`'s first draws,
+// so that Highlights and Roast or toast tell the same days.
+function weekdaysOf(commits, r) {
+  const raw = WEEKDAY_SHARE.map(w => w * (0.8 + r() * 0.4)), share = total(raw);
+  const weekdays = raw.map(w => Math.floor(commits * w / share));
+  weekdays[2] += commits - total(weekdays);
+  return weekdays;
+}
 function monthTicks(starts) {
   const ticks = [];
   let lastMonth = -1;
@@ -2521,9 +2636,7 @@ function repoYear(b, d) {
     if (from < 0) from = i;
     if (!run || i - from + 1 >= run.weeks) run = { weeks: i - from + 1, from: starts[from], to: starts[i] };
   });
-  const raw = WEEKDAY_SHARE.map(w => w * (0.8 + r() * 0.4)), share = total(raw);
-  const weekdays = raw.map(w => Math.floor(commits * w / share));
-  weekdays[2] += commits - total(weekdays);
+  const weekdays = weekdaysOf(commits, r);
   // GitHub counts no merges in its statistics of contributors.
   const counted = Math.round(commits * (0.86 + r() * 0.1));
   const all = total(d.contributors.map(c => c.commits)) || 1;
@@ -3181,7 +3294,7 @@ function viewAbout(main) {
       h('li', null, 'In a chart, ', h('kbd', null, '←'), ' and ', h('kbd', null, '→'), ' read each value. Every chart also has a table view.'),
       h('li', null, 'Replace “github.com” with BuhTig’s address in any GitHub link to open its dashboard.')),
     h('h2', null, 'Playful mode'),
-    h('p', null, 'In playful mode, when “Surprise me” opens a dashboard, BuhTig tells you something about it, from what it has already read from GitHub. The wordmark also dresses up on a few days of the year. With playful mode off, BuhTig looks as it always does.'),
+    h('p', null, 'In playful mode, when “Surprise me” opens a dashboard, BuhTig tells you something about it, from what it has already read from GitHub. Each dashboard’s Overview also offers “Roast or toast”: turn it on there for up to three lines of praise from the dashboard’s own figures, or of teasing if you choose Roast. The wordmark also dresses up on a few days of the year. With playful mode off, BuhTig looks as it always does.'),
     h('p', null, h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: playful(), onchange: e => { store.set('playful', e.target.checked); } }),
       h('span', null, 'Playful mode'))),
@@ -3197,7 +3310,7 @@ function viewPrivacy(main) {
     h('p', null, 'BuhTig stores as little as it can, and only to make dashboards work.'),
     h('h2', null, 'If you only visit'),
     h('p', null, 'Nothing is stored about you beyond short-lived counters that limit fresh GitHub lookups, and standard request logs.'),
-    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, and whether you turned on playful mode. Neither ever leaves your browser.'),
+    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, whether you turned on playful mode, and whether you turned on “Roast or toast”, with Toast or Roast. None of these ever leaves your browser.'),
     h('h2', null, 'If you sign in'),
     h('ul', null,
       h('li', null, 'Your GitHub user ID, login, display name and avatar URL.'),

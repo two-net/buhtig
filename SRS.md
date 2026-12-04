@@ -112,6 +112,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Comparison:** two repositories or two organizations side by side (§4.16).
 - **Streaks and milestones:** callouts of runs of weeks with commits, record weeks, and milestone releases (§4.17).
 - **Surprises:** "Surprise me", and an optional playful mode with insights and seasonal touches (§4.18).
+- **Roast or toast:** in playful mode, an optional few lines of praise, or teasing, from a dashboard's own figures (§4.19).
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
@@ -568,12 +569,51 @@ Dashboards call out streaks, records and milestones from what they already read,
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-PLAY-01 | Playful mode shall be off unless the user turns it on, on the About page. The browser shall keep the choice, which BuhTig never sees (NFR-PRIV-01). With it off, nothing of FR-PLAY-03 to FR-PLAY-05 shall show. | Could |
+| FR-PLAY-01 | Playful mode shall be off unless the user turns it on, on the About page. The browser shall keep the choice, which BuhTig never sees (NFR-PRIV-01). With it off, nothing of FR-PLAY-03 to FR-PLAY-05, nor of §4.19, shall show. | Could |
 | FR-PLAY-02 | "Surprise me" shall pick only what the shared cache holds as public (FR-DATA-04), however old: repositories and organizations whose dashboards someone opened, read whole, each once whatever case it was opened in, and named as GitHub names it (FR-NAV-04). Picking shall not call GitHub, nor count towards a visitor's limit (FR-DATA-10). | Could |
 | FR-PLAY-03 | In playful mode, once the dashboard that "Surprise me" opened is shown, a toast shall say one line about its resource, for 6 seconds, which assistive technology announces (NFR-UX-02). The line shall come from the shared cache alone, however old, without calling GitHub. Of a repository, it shall tell the first that holds: that 30% or more of its commits were made from 22:00 to 06:00, from its punch card (FR-HIGH-05), if cached, in each committer's local time, as GitHub counts it; that 40% or more of the commits of its commit activity (FR-REPO-03) were made on Saturdays and Sundays, or 30% or more on one day of the week, as GitHub counts days; or else its busiest week (FR-HIGH-02). A share shall be told only of 20 commits or more. Of an organization, it shall tell the primary language of half or more of its repositories, of 4 or more, as its dashboard read them, unless they are more than it reads (FR-ORG-08). With nothing to tell, or once the dashboard has been left, nothing shall show. | Could |
 | FR-PLAY-04 | In playful mode, by the browser's date, the wordmark on the visitor's home page shall wear a decoration on the turn of the year, from 31 December to 2 January; on BuhTig's anniversary, 20 October, from 2027; and on Programmers' Day, the 256th day of the year. On those days, the signed-in home page shall show a small mark beside the header's wordmark. Dashboards and other pages shall not. | Could |
 | FR-PLAY-05 | Decorations shall be BuhTig's own art (CON-10), drawn without assets from other origins (NFR-SEC-06). They shall be hidden from assistive technology, let the pointer through, take no room of their own (NFR-PERF-05), and never hide or crowd the primary action (UI-01). They may come in with an entrance of at most 800 ms, only where motion is welcome (FR-ANIM-10), and shall never block input (FR-ANIM-11). | Could |
 | FR-PLAY-06 | "Surprise me" and the decorations shall load apart from the rest of the home page, which shall keep to its transfer budget (NFR-PERF-02). | Could |
+
+### 4.19 Roast or toast
+
+Roast or toast sums up a repository or an organization in a few lighthearted lines, from the figures its dashboard reads anyway: praise first, and a gentle roast for those who ask for one. Its lines are written ahead and chosen by rules, never made up by a service, and each names the figure it comes from. Like the rest of playful mode, it is off unless turned on, so that it stays out of serious work.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-ROAST-01 | In playful mode (FR-PLAY-01), the head of a repository's or an organization's dashboard shall offer a "Roast or toast" toggle on its Overview tab, off unless the user turns it on. Once it is on, a box atop the Overview shall tell up to 3 lines about the resource. The browser shall keep the choice, which BuhTig never sees (NFR-PRIV-01). Other tabs, Highlights (§4.15) and comparisons (§4.16) shall offer none of it. | Could |
+| FR-ROAST-02 | Once turned on, Roast or toast shall start with Toast, lines of praise. Its box shall offer Roast, lines that tease, as a further choice, which the browser shall keep too. Turning it off shall forget the choice, so that it starts with Toast again. | Could |
+| FR-ROAST-03 | The lines shall be the first 3 of their tone in Table 4-4 that hold, in its order, chosen by these rules alone, so that the same figures on the same day give the same lines. Each shall name the figure it comes from, so that it can be checked. When none holds, the box shall say one line that names no figure. For a repository's commits by day of the week, the server shall total what GitHub counted by day in its commit activity (FR-REPO-03), as GitHub counts days. | Could |
+| FR-ROAST-04 | Lines shall tell of the project, never of a person: none shall name or single out an account, and when commits were made shall be told as the project's rhythm, never as anyone's habits or hours. Names from GitHub in a line, such as a language, shall be escaped (NFR-SEC-03), and each line shall be kept apart from logic so that it can be translated (NFR-UX-07). Lines shall be made in the browser and sent to no one, so that no service but GitHub sees what a dashboard shows. | Could |
+| FR-ROAST-05 | Lines shall come only from what the Overview reads anyway: of a repository, its head, stat cards, issues and pull requests, releases and commit activity (FR-REPO-01 to FR-REPO-03, FR-REPO-06, FR-REPO-08); of an organization, its stat cards, repositories and last pushes (FR-ORG-02, FR-ORG-03, FR-ORG-06). Roast or toast shall ask GitHub for nothing more. A rule shall not hold of a part that failed or that GitHub turned off, such as issues. The box shall show a skeleton until every part has loaded or failed, also while GitHub is still computing one (FR-REPO-10), so that its lines do not change as parts come in. Once all have failed, it shall show nothing. Of an organization with more repositories than BuhTig reads, it shall tell no shares (FR-ORG-08). | Could |
+| FR-ROAST-06 | Lines shall be text, never color or an icon alone (NFR-UX-05), and a new tone's lines shall be announced to assistive technology (NFR-UX-02). They shall fade in as the box enters, only where motion is welcome (§4.10). Summary cards, link previews and badges (§4.14), which the server draws, shall never show them. | Could |
+
+**Table 4-4. Roast or toast lines**
+
+A share is of the figures named, and a year is 365 days. Where the table says "of 4 or more", or "of 20 or more", the share is told only of that many.
+
+| Tone | Of | Holds when | Says, for example |
+|---|---|---|---|
+| Toast | Repository | 80% or more of its issues are closed, of 20 or more. | Closes what it opens: 92% of its issues are closed, 1,204 of 1,310. |
+| Toast | Repository | 70% or more of its closed pull requests were merged, of 20 or more. | Says yes to help: 81% of its closed pull requests were merged, 340 of 420. |
+| Toast | Repository | Its latest releases (FR-REPO-08), 3 or more and all dated, came 31 days apart or less on average, the latest within 62 days. | Ships often: its 5 latest releases came about 3 weeks apart. |
+| Toast | Repository | Its current streak (FR-STRK-01) is 12 weeks or more. | On a roll: commits 12 weeks in a row. |
+| Toast | Repository | 95% or more of its commits of the 52 weeks were made Monday to Friday, of 20 or more. | A weekday rhythm: 97% of its commits in the last 52 weeks landed Monday to Friday. |
+| Roast | Repository | More of its issues are open than closed, of 20 or more. | The backlog is winning: 412 issues open, 380 closed. |
+| Roast | Repository | 30% or less of its closed pull requests were merged, of 20 or more. | Tough crowd: 22.1% of its closed pull requests were merged, 31 of 140. |
+| Roast | Repository | Its latest release is a year old or more, and it was pushed to 30 days or more after that release. | Release pending? Its latest release came out 2 years ago, and it has been pushed to since. |
+| Roast | Repository | 40% or more of its commits of the 52 weeks were made on Saturdays and Sundays, of 20 or more, as in FR-PLAY-03. | Weekend project? 62% of its commits in the last 52 weeks landed on a Saturday or a Sunday. |
+| Roast | Repository | It is not archived, and was last pushed to a year ago or more. | Resting, not retired? It was last pushed to 3 years ago. |
+| Roast | Repository | It has more forks than stars, of 10 forks or more. | More forks than stars: 120 forks, 85 stars. |
+| Toast | Organization | Half or more of its repositories were pushed to in the last 30 days (FR-ORG-06), of 4 or more. | Busy: 14 of its 20 repositories were pushed to in the last 30 days. |
+| Toast | Organization | Half or more of its repositories have one primary language, of 4 or more; of languages of as many, the first by name. | Speaks Rust: 12 of its 20 repositories are written mostly in it. |
+| Toast | Organization | Its repositories have 1,000 stars or more, or those it reads do, when it has more (FR-ORG-08). | Well starred: 12,400 stars across its repositories. |
+| Roast | Organization | Half or more of its repositories were last pushed to more than 12 months ago, of 4 or more. | The attic is full: 11 of its 18 repositories haven't been pushed to in a year. |
+| Roast | Organization | 30% or more of its repositories are archived, of 4 or more. | Quiet shelves: 6 of its 15 repositories are archived. |
+| Roast | Organization | 40% or more of its repositories are forks, of 4 or more. | Borrowed shelves: 8 of its 15 repositories are forks. |
+| Toast | Either | None of the toasts holds. | Nothing to toast yet: no figure stands out. |
+| Roast | Either | None of the roasts holds. | Nothing to roast: its figures hold up. |
 
 ---
 
@@ -657,7 +697,7 @@ The design targets one instance with up to 10,000 users, up to 100,000 cache ent
 |---|---|---|
 | NFR-PRIV-01 | BuhTig shall collect only the data in §5.1 and use no analytics or third-party tracking. It shall set only strictly necessary cookies: the session cookie and a short-lived sign-in state cookie. | Must |
 | NFR-PRIV-02 | For visitors, BuhTig shall keep no server-side records other than transient rate-limit counters and standard request logs. | Must |
-| NFR-PRIV-03 | The Privacy page shall state what BuhTig stores, why, for how long, and how to delete it, and that public repositories opened on the instance are listed on its home pages (FR-SRCH-11). It shall also say what BuhTig notes in the browser's storage (FR-SRCH-10, FR-PLAY-01). | Should |
+| NFR-PRIV-03 | The Privacy page shall state what BuhTig stores, why, for how long, and how to delete it, and that public repositories opened on the instance are listed on its home pages (FR-SRCH-11). It shall also say what BuhTig notes in the browser's storage (FR-SRCH-10, FR-PLAY-01, FR-ROAST-01). | Should |
 
 ### 6.6 Usability and accessibility
 
@@ -706,6 +746,7 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-17 | Public mode. A visitor opens `/-/compare/owner/repo...owner/secret-repo`, where the second repository is private. | The first side shows `owner/repo`. The second shows "Not found or private" with a sign-in prompt, and nothing about the repository. Neither pairs nor charts are shown, and the page has no link preview. |
 | AC-18 | Public mode. `owner/repo` had commits in each of the last 12 weeks, the week in progress among them, its busiest week of the last 52, and has 100 releases. A visitor opens `/owner/repo`, then its Activity tab. | The overview's commit activity calls out the 12 weeks in a row with commits, through this week, and the busiest week, and its latest release is marked "100th release". The Activity tab adds the longest streak, unless it is this one. GitHub receives no request for them beyond the overview's. |
 | AC-19 | Public mode. Playful mode is on. The shared cache holds `owner/repo`, half of whose 40 commits of the last 52 weeks were made on weekends, and nothing else. On 31 December, a visitor opens the home page and clicks "Surprise me". | The wordmark wears confetti, which assistive technology does not read. "Surprise me" opens `/owner/repo`, and once it is open, a toast says that 50% of its commits landed on a Saturday or a Sunday. GitHub receives no request for either. With playful mode off, there is neither confetti nor toast. |
+| AC-20 | Public mode. Playful mode is on. `owner/repo` has 30 issues open and 10 closed, and has merged 2 of its 32 closed pull requests. A visitor opens `/owner/repo`, turns on Roast or toast in its head, chooses Roast, and reloads the page. | Atop the Overview, a box first gives Toast's lines. With Roast, it says that the backlog is winning, with 30 issues open and 10 closed, and that 6.3% of its closed pull requests were merged, 2 of 32. After the reload, it still says so. GitHub receives no request for them beyond the Overview's. The Issues tab, Highlights and the repository's summary card show none of it, and with playful mode off, neither the toggle nor the box shows. |
 
 ---
 

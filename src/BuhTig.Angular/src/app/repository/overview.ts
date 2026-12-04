@@ -1,4 +1,6 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
+import { RepositoryRoast } from '../roast/repository';
+import { RoastOrToast } from '../roast/tone';
 import { RepositoryActivity } from './activity';
 import { RepositoryCommits } from './commits';
 import { RepositoryRecentIssues } from './issues';
@@ -7,7 +9,8 @@ import { RepositorySidebar } from './sidebar';
 
 /**
  * A repository's Overview tab: its stat cards, commit activity, 5 latest commits and 6 issues and
- * pull requests that changed last, with what else it shows beside them.
+ * pull requests that changed last, with what else it shows beside them. Atop them, in playful
+ * mode, Roast or toast, once it is turned on (FR-ROAST-01).
  */
 @Component({
   selector: 'app-repository-overview',
@@ -16,11 +19,15 @@ import { RepositorySidebar } from './sidebar';
     RepositoryCommits,
     RepositoryPulse,
     RepositoryRecentIssues,
+    RepositoryRoast,
     RepositorySidebar,
   ],
   template: `
     <div class="layout">
       <div class="stack-v">
+        @if (roast()) {
+          <app-repository-roast />
+        }
         <app-repository-pulse />
         <app-repository-activity />
         <app-repository-commits [limit]="5" [footer]="true" />
@@ -30,4 +37,6 @@ import { RepositorySidebar } from './sidebar';
     </div>
   `,
 })
-export class RepositoryOverview {}
+export class RepositoryOverview {
+  protected readonly roast = inject(RoastOrToast).shown;
+}

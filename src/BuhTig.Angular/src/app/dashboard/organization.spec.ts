@@ -8,6 +8,8 @@ import type { MockInstance } from 'vitest';
 import { routes } from '../app.routes';
 import { Clock } from '../format/clock';
 import { exactDay } from '../format/format';
+import { RoastOrToast } from '../roast/tone';
+import { Playful } from '../surprise/playful';
 import { Toasts } from '../toast/toasts';
 import {
   NOT_FOUND_OR_PRIVATE,
@@ -55,6 +57,7 @@ describe('OrganizationDashboard', () => {
     http.match(isPart);
     http.match((request) => request.url.endsWith('/commit-activity'));
     http.verify();
+    localStorage.clear();
   });
 
   /** Whether `request` is for a part of an organization, such as `/-/api/organizations/org/stats`. */
@@ -350,6 +353,34 @@ describe('OrganizationDashboard', () => {
     expect(main().querySelector('.people-grid a')!.textContent?.trim()).toBe('@mona');
     expect(parts()).toEqual([]);
     http.expectNone('/-/api/organizations/acme');
+  });
+
+  it('tells Roast or toast on the Overview from what it reads, asking for nothing more (FR-ROAST-05)', async () => {
+    TestBed.inject(Playful).set(true);
+    TestBed.inject(RoastOrToast).set('toast');
+    await open('/acme', 'acme');
+    expect(main().querySelector('app-roast-toggle button')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(main().querySelector('.roast .skel')).not.toBeNull();
+    expect(await answerParts()).toEqual([
+      'stats',
+      'members',
+      'languages',
+      'repositories',
+      'top-repositories',
+      'last-push',
+      'created-per-year',
+    ]);
+    // 2 of its 3 repositories pushed to in the last 30 days, but too few to tell of.
+    expect([...main().querySelectorAll('.roast-lines li')].map(shown)).toEqual([
+      'Nothing to toast yet: no figure stands out.',
+    ]);
+    expect(parts()).toEqual([]);
+
+    await harness.navigateByUrl('/orgs/acme/people');
+    await harness.fixture.whenStable();
+    expect(main().querySelector('app-organization-roast, app-roast-toggle')).toBeNull();
   });
 
   it('loads the parts of another organization as it moves there', async () => {

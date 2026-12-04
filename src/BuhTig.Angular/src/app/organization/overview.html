@@ -6,6 +6,9 @@
         <div class="grow">{{ truncated }}</div>
       </div>
     }
+    @if (roast()) {
+      <app-organization-roast />
+    }
     <app-organization-pulse />
     @if (popular().length > 0) {
       <section aria-labelledby="popular-heading">

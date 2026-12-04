@@ -38,6 +38,7 @@
           [organization]="organization"
           [asked]="resource()"
           [fetchedAt]="known?.fetchedAt"
+          [roast]="tab() === 'overview'"
           (refreshed)="refreshing.set(true)"
         />
       } @else if (!known?.denied) {

@@ -85,7 +85,11 @@ it opened, and passes over them while there are others. Playful mode, off unless
 the About page, adds a line about each surprise once its dashboard is open, such as how many of
 its commits landed on weekends, from what BuhTig has cached of it, and it dresses up the
 wordmark on a few days: the turn of the year, BuhTig's anniversary on 20 October, and
-Programmers' Day. Neither picking nor telling ever asks GitHub for anything.
+Programmers' Day. Neither picking nor telling ever asks GitHub for anything. In playful mode,
+each dashboard's Overview also offers "Roast or toast": turned on, it gives up to three lines
+of praise from the figures the dashboard reads anyway, such as "Closes what it opens: 92% of
+its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle teasing. The
+lines are BuhTig's own, chosen by fixed rules; each names its figure, and none names a person.
 
 ## Build
 

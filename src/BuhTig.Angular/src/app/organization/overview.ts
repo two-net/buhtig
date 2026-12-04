@@ -11,6 +11,8 @@ import { CompactNumber } from '../format/compact-number';
 import { exactNumber } from '../format/format';
 import { Icon } from '../icon/icon';
 import { Enter } from '../motion/entrance';
+import { OrganizationRoast } from '../roast/organization';
+import { RoastOrToast } from '../roast/tone';
 import { emptyWhen } from '../widget/load';
 import { FAILED } from '../widget/messages';
 import { Loaded, Widget } from '../widget/widget';
@@ -162,7 +164,7 @@ export class OrganizationPulse {
  * (FR-ORG-08), its stat cards, its 6 most-starred repositories as cards, its 10 most-starred as
  * bars (FR-ORG-05), its repositories by last push and by year created (FR-ORG-06), and the 5
  * pushed to last. Beside them, its members (FR-ORG-07), languages (FR-ORG-04) and most used
- * topics.
+ * topics. Atop them, in playful mode, Roast or toast, once it is turned on (FR-ROAST-01).
  */
 @Component({
   selector: 'app-organization-overview',
@@ -175,6 +177,7 @@ export class OrganizationPulse {
     Icon,
     Loaded,
     OrganizationPulse,
+    OrganizationRoast,
     RepositoryCard,
     RepositoryRow,
     RouterLink,
@@ -184,6 +187,8 @@ export class OrganizationPulse {
 })
 export class OrganizationOverview {
   private readonly data = inject(OrganizationData);
+
+  protected readonly roast = inject(RoastOrToast).shown;
 
   private readonly statsLoader = this.data.stats();
   protected readonly repositories = emptyWhen(

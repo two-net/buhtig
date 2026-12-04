@@ -39,6 +39,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
         [path]="'/' + shown.name"
         [card]="card()"
         [fetchedAt]="fetchedAt()"
+        [roast]="roast()"
         (refreshed)="refreshed.emit()"
       />
       @if (shown.parent; as parent) {
@@ -56,6 +57,8 @@ export class RepositoryHead {
   /** The repository as the dashboard asked for it, with the names as its URL had them. */
   readonly asked = input<Resource | undefined>(undefined);
   readonly fetchedAt = input<Date | undefined>(undefined);
+  /** Whether to offer Roast or toast in playful mode, as on the Overview (FR-ROAST-01). */
+  readonly roast = input(false);
   readonly refreshed = output();
 
   protected readonly owner = computed(() => this.repository().name.split('/')[0]);

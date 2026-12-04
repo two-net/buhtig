@@ -1,5 +1,6 @@
 import {
   compactNumber,
+  duration,
   exactDay,
   exactNumber,
   exactTime,
@@ -165,6 +166,25 @@ describe('format', () => {
       '0%',
     ]);
     expect(plain(percent(0.624, 'de-DE'))).toBe('62,4 %');
+  });
+
+  it('tells a span of time in days, weeks or months, rounded', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    expect(
+      [0, DAY, 13 * DAY, 14 * DAY, 20 * DAY, 62 * DAY, 63 * DAY, 100 * DAY].map((span) =>
+        duration(span, 'en-US'),
+      ),
+    ).toEqual([
+      '1 day',
+      '1 day',
+      '13 days',
+      '2 weeks',
+      '3 weeks',
+      '9 weeks',
+      '2 months',
+      '3 months',
+    ]);
+    expect(duration(3 * DAY, 'de-DE')).toBe('3 Tage');
   });
 
   it("names the days of the week from Sunday, and the hours of the day, as GitHub's statistics number them", () => {

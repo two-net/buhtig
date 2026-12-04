@@ -67,6 +67,10 @@ const percentFormat = once(
   (locale?: string) =>
     new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }),
 );
+const unitFormat = once(
+  (locale?: string, unit?: string) =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }),
+);
 
 /** A number in short, such as "12.3K" for 12,345. */
 export function compactNumber(value: number, locale?: string): string {
@@ -159,6 +163,21 @@ export function list(items: string[], locale?: string): string {
 export function percent(share: number, locale?: string): string {
   const format = percentFormat(locale);
   return share > 0 && share < 0.001 ? `<${format.format(0.001)}` : format.format(share);
+}
+
+/**
+ * A span of time, rounded to a whole unit, such as "5 days", "3 weeks" or "2 months": days
+ * under 2 weeks, weeks under 9, and months of 30 days beyond. Under a day, it is "1 day".
+ */
+export function duration(span: number, locale?: string): string {
+  const days = Math.max(1, Math.round(span / DAY_MS));
+  if (days < 14) {
+    return unitFormat(locale, 'day').format(days);
+  }
+  if (days < 63) {
+    return unitFormat(locale, 'week').format(Math.round(days / 7));
+  }
+  return unitFormat(locale, 'month').format(Math.round(days / 30));
 }
 
 /** Midnight UTC on the `day`th day of the week from Sunday, of a week long past. */

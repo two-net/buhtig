@@ -1,0 +1,30 @@
+/*
+ * Roast or toast (§4.19): up to 3 lines atop a dashboard's Overview, in text alone, never color
+ * (NFR-UX-05). Its lines fade in as the box enters (§4.10).
+ */
+.roast .Box-header {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.roast .Box-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.roast .Box-title app-icon {
+  --icon: 16px;
+  color: var(--fg-muted);
+}
+.roast-lines {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 16px 14px;
+  list-style: none;
+}
+.roast-skel {
+  max-width: 420px;
+}
+.entering .roast-lines {
+  animation: fade 0.3s 0.15s both;
+}

@@ -8,6 +8,8 @@ import type { MockInstance } from 'vitest';
 import { routes } from '../app.routes';
 import { Clock } from '../format/clock';
 import { relativeTime } from '../format/format';
+import { RoastOrToast } from '../roast/tone';
+import { Playful } from '../surprise/playful';
 import { Toasts } from '../toast/toasts';
 import {
   AUTHORIZE_SSO,
@@ -53,6 +55,7 @@ describe('RepositoryDashboard', () => {
     http.match('/-/api/shortcuts');
     http.match(isView);
     http.verify();
+    localStorage.clear();
   });
 
   const page = () => harness.routeNativeElement!;
@@ -281,6 +284,35 @@ describe('RepositoryDashboard', () => {
           .sort(),
       );
     }
+  });
+
+  it('tells Roast or toast on the Overview from what it reads, asking for nothing more (FR-ROAST-05)', async () => {
+    TestBed.inject(Playful).set(true);
+    TestBed.inject(RoastOrToast).set('roast');
+    await open('/acme/widget', '/-/api/repositories/acme/widget', WIDGET);
+    const toggle = () => page().querySelector('app-roast-toggle button');
+    const lines = () => [...page().querySelectorAll('.roast-lines li')].map(shown);
+    expect(toggle()?.getAttribute('aria-pressed')).toBe('true');
+    // Atop the Overview, a skeleton until its figures are known.
+    expect(page().querySelector('.stack-v > :first-child')?.tagName.toLowerCase()).toBe(
+      'app-repository-roast',
+    );
+    expect(page().querySelector('.roast .skel')).not.toBeNull();
+    expect(await answerParts()).toEqual(Object.keys(PARTS).sort());
+    // More forks than stars, but too few, and too few issues and pull requests to tell of.
+    expect(lines()).toEqual(['Nothing to roast: its figures hold up.']);
+    expect(asked()).toEqual([]);
+
+    // Not on another tab, nor its toggle.
+    await harness.navigateByUrl('/acme/widget/issues');
+    await harness.fixture.whenStable();
+    expect(page().querySelector('app-repository-roast, app-roast-toggle')).toBeNull();
+
+    // Nor with playful mode off.
+    TestBed.inject(Playful).set(false);
+    await harness.navigateByUrl('/acme/widget');
+    await harness.fixture.whenStable();
+    expect(page().querySelector('app-repository-roast, app-roast-toggle')).toBeNull();
   });
 
   it('shows issues on the Issues tab, and pull requests on the Pull requests tab', async () => {

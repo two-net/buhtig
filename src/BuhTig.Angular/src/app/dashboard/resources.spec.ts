@@ -251,6 +251,18 @@ describe('Resources', () => {
     });
   });
 
+  it('keeps the commits of each day of the week, when the server counts them (FR-ROAST-03)', () => {
+    const answers: unknown[] = [[3, 1, 0, 0, 0, 2, 4], null, [1, 2, 3], [1, 0, 0, 0, 0, 0, -1]];
+    const seen = answers.map((weekdays) => {
+      const seen = outcome(resources.commitActivity('acme', 'widget'));
+      http
+        .expectOne(`${WIDGET}/commit-activity`)
+        .flush({ weeks: [{ week: '2026-10-18', commits: 10 }], weekdays });
+      return seen.value?.weekdays;
+    });
+    expect(seen).toEqual([[3, 1, 0, 0, 0, 2, 4], undefined, undefined, undefined]);
+  });
+
   it('totals the bytes of the languages, Other too', () => {
     const seen = outcome(resources.languages('acme', 'widget'));
     http.expectOne(`${WIDGET}/languages`).flush({

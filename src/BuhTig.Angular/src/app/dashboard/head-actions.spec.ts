@@ -5,6 +5,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Clock } from '../format/clock';
 import { exactTime, relativeTime } from '../format/format';
+import { RoastOrToast } from '../roast/tone';
+import { Playful } from '../surprise/playful';
 import { HeadActions } from './head-actions';
 import { OPEN_ON_GITHUB, UPDATED } from './messages';
 import { Refresh } from './refresh';
@@ -15,11 +17,13 @@ import { Refresh } from './refresh';
     [resource]="{ kind: 'repository', owner: 'Acme', repo: 'Widget' }"
     path="/Acme/Widget"
     [fetchedAt]="fetchedAt()"
+    [roast]="roast()"
     (refreshed)="refreshed = refreshed + 1"
   />`,
 })
 class Host {
   readonly fetchedAt = signal<Date | undefined>(undefined);
+  readonly roast = signal(false);
   refreshed = 0;
 }
 
@@ -79,5 +83,43 @@ describe('HeadActions', () => {
   it('says when the dashboard was refreshed', () => {
     fixture.debugElement.query(By.directive(Refresh)).componentInstance.refreshed.emit();
     expect(fixture.componentInstance.refreshed).toBe(1);
+  });
+
+  describe('Roast or toast (FR-ROAST-01)', () => {
+    afterEach(() => localStorage.clear());
+
+    const toggle = () => element().querySelector<HTMLButtonElement>('app-roast-toggle button');
+
+    it('is offered where asked for, only in playful mode, before GitHub', async () => {
+      expect(toggle()).toBeNull();
+      fixture.componentInstance.roast.set(true);
+      await fixture.whenStable();
+      expect(toggle()).toBeNull();
+      TestBed.inject(Playful).set(true);
+      await fixture.whenStable();
+      expect(toggle()?.textContent?.trim()).toBe('Roast or toast');
+      const actions = [...element().querySelectorAll('.actions > *')].map((action) =>
+        action.tagName.toLowerCase(),
+      );
+      expect(actions.slice(-3)).toEqual(['app-compare-button', 'app-roast-toggle', 'a']);
+      fixture.componentInstance.roast.set(false);
+      await fixture.whenStable();
+      expect(toggle()).toBeNull();
+    });
+
+    it('turns it on with Toast, and off again', async () => {
+      const roast = TestBed.inject(RoastOrToast);
+      TestBed.inject(Playful).set(true);
+      fixture.componentInstance.roast.set(true);
+      await fixture.whenStable();
+      expect(toggle()?.getAttribute('aria-pressed')).toBe('false');
+      toggle()!.click();
+      await fixture.whenStable();
+      expect([roast.tone(), toggle()?.getAttribute('aria-pressed')]).toEqual(['toast', 'true']);
+      roast.set('roast');
+      toggle()!.click();
+      await fixture.whenStable();
+      expect([roast.tone(), toggle()?.getAttribute('aria-pressed')]).toEqual([undefined, 'false']);
+    });
   });
 });

@@ -188,14 +188,16 @@ pub async fn stats(
 }
 
 /// `/-/api/repositories/{owner}/{repo}/commit-activity`: how many commits the repository's
-/// default branch had in each of the last 52 weeks (FR-REPO-03), oldest first,
+/// default branch had in each of the last 52 weeks (FR-REPO-03), oldest first, and on each
+/// day of the week in all of them, Sunday first,
 ///
 /// ```json
-/// {"weeks": [{"week": "2025-10-26", "commits": 3}, …]}
+/// {"weeks": [{"week": "2025-10-26", "commits": 3}, …], "weekdays": [12, 30, …] | null}
 /// ```
 ///
 /// Each week starts on the Sunday whose date it gives, in UTC, as GitHub counts them. An
-/// empty repository has no weeks (FR-REPO-11).
+/// empty repository has no weeks (FR-REPO-11). `weekdays` is `null` if GitHub did not count
+/// some week's commits by day. Roast or toast reads them (FR-ROAST-03).
 ///
 /// 202 while GitHub is still computing them: ask again (FR-REPO-10). Its other statuses
 /// are those of [`stats`].
@@ -216,8 +218,11 @@ pub async fn commit_activity(
         Ok(activity) => activity.data,
         Err(code) => return status(code),
     };
-    match weeks(&activity) {
-        Some(weeks) => respond(json!({ "weeks": weeks })),
+    match activity_weeks(&activity) {
+        Some(weeks) => respond(json!({
+            "weeks": chart_weeks(&weeks),
+            "weekdays": weekdays(&weeks),
+        })),
         None => status(StatusCode::BAD_GATEWAY),
     }
 }
@@ -1004,12 +1009,15 @@ pub(crate) fn release(release: &Value) -> Option<Value> {
 /// oldest first. `None` if a week lacks its start or its count. GitHub has no content, or
 /// `{}` or `[]`, for an empty repository.
 pub(crate) fn weeks(activity: &Value) -> Option<Vec<Value>> {
-    Some(
-        activity_weeks(activity)?
-            .iter()
-            .map(|week| json!({ "week": date(week.start), "commits": week.commits }))
-            .collect(),
-    )
+    Some(chart_weeks(&activity_weeks(activity)?))
+}
+
+/// `weeks` as the commit-activity chart is told them: each by its Sunday, with its commits.
+fn chart_weeks(weeks: &[Week]) -> Vec<Value> {
+    weeks
+        .iter()
+        .map(|week| json!({ "week": date(week.start), "commits": week.commits }))
+        .collect()
 }
 
 /// A week of a repository's commit activity, as GitHub counts it.
@@ -2440,6 +2448,8 @@ mod tests {
         assert_eq!(weeks[0], json!({"week": "2025-10-26", "commits": 0}));
         assert_eq!(weeks[1], json!({"week": "2025-11-02", "commits": 1}));
         assert_eq!(weeks[51], json!({"week": "2026-10-18", "commits": 51}));
+        // All on Sundays.
+        assert_eq!(body["weekdays"], json!([1326, 0, 0, 0, 0, 0, 0]));
         // Under the names of the repository it was renamed to.
         assert!(
             stub.urls().contains(
@@ -3349,7 +3359,10 @@ mod tests {
         let cache = cache(&stub, 30).await;
         assert_eq!(
             ask(&cache, Api::CommitActivity, "acme", "bare").await,
-            (StatusCode::OK, json!({"weeks": []}))
+            (
+                StatusCode::OK,
+                json!({"weeks": [], "weekdays": [0, 0, 0, 0, 0, 0, 0]})
+            )
         );
         assert_eq!(
             ask(&cache, Api::Languages, "acme", "bare").await,
