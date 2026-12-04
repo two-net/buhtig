@@ -24,6 +24,9 @@ env:
 jobs:
   rust:
 
+    # The tests check what BuhTig adds to the UI's page, such as link previews, so they
+    # need the UI that the angular job builds.
+    needs: angular
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -31,6 +34,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # Debug builds read the UI from disk, so the tests serve the one that ships. Without
+      # it, BuhTig serves a page that says how to build it, which has no <head> to add to.
+      - name: Download the UI
+        uses: actions/download-artifact@v4
+        with:
+          name: ui
+          path: src/BuhTig.Angular/dist/BuhTig/browser
 
       # The tests start their own cluster from the PostgreSQL 15+ binaries on PATH.
       # The runner image has PostgreSQL installed, but not on PATH.
