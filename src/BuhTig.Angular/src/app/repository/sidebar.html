@@ -125,18 +125,33 @@
         <ul class="people">
           @for (contributor of contributors.contributors; track contributor.login) {
             <li>
-              <a
-                [href]="contributor.url ?? 'https://github.com/' + contributor.login"
-                [title]="'@' + contributor.login"
-                [attr.aria-label]="'@' + contributor.login"
-              >
-                <app-avatar
-                  [name]="contributor.login"
-                  [src]="contributor.avatarUrl"
-                  [size]="32"
-                  [round]="true"
-                />
-              </a>
+              @if (contributor.url; as url) {
+                <a
+                  [href]="url"
+                  [title]="'@' + contributor.login"
+                  [attr.aria-label]="'@' + contributor.login"
+                >
+                  <app-avatar
+                    [name]="contributor.login"
+                    [src]="contributor.avatarUrl"
+                    [size]="32"
+                    [round]="true"
+                  />
+                </a>
+              } @else {
+                <span
+                  role="img"
+                  [title]="'@' + contributor.login"
+                  [attr.aria-label]="'@' + contributor.login"
+                >
+                  <app-avatar
+                    [name]="contributor.login"
+                    [src]="contributor.avatarUrl"
+                    [size]="32"
+                    [round]="true"
+                  />
+                </span>
+              }
             </li>
           }
         </ul>

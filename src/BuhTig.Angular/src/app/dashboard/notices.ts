@@ -4,11 +4,14 @@ import { Clock } from '../format/clock';
 import { relativeTime, timeUntil } from '../format/format';
 import { Icon } from '../icon/icon';
 import { Session, signInUrl } from '../session/session';
+import { SAMPLE_DATA } from './links';
 import {
   AUTHORIZE_SSO,
   AUTHORIZE_TOKEN,
+  OPEN_REAL_DASHBOARD,
   REPLACE_BEFORE,
   REPLACE_TOKEN,
+  SAMPLE_DATA_NOTICE,
   SIGN_IN_FOR_FRESH,
   SSO_REQUIRED,
   TOKEN_REFUSED,
@@ -23,7 +26,8 @@ import { Denied, Stale } from './resources';
 const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * What a dashboard says above its head, when there is something to say: that GitHub no longer
+ * What a dashboard says above its head, when there is something to say: that its data is sample
+ * data, made up, as on the demo's (FR-DEMO-04); that GitHub no longer
  * accepts the user's personal access token (FR-PAT-07), or that it expires within 7 days
  * (FR-PAT-10); that the data is saved data, and why (FR-DATA-05); and why GitHub keeps the
  * resource from the viewer's credential, and how to get access (FR-PAT-08). Each says what to
@@ -33,6 +37,14 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
   selector: 'app-notices',
   imports: [Icon, RouterLink],
   template: `
+    @if (sample) {
+      <div class="notice" role="note">
+        <app-icon name="info" />
+        <div class="grow">
+          {{ SAMPLE_DATA_NOTICE }} <a routerLink="/">{{ OPEN_REAL_DASHBOARD }}</a>
+        </div>
+      </div>
+    }
     @switch (tokenNotice()) {
       @case ('invalid') {
         <div class="notice crit" role="alert">
@@ -90,6 +102,7 @@ export class Notices {
   private readonly session = inject(Session);
   private readonly clock = inject(Clock);
   private readonly router = inject(Router);
+  protected readonly sample = inject(SAMPLE_DATA);
 
   readonly stale = input<Stale | undefined>(undefined);
   /** When the data shown was fetched from GitHub. */
@@ -144,4 +157,6 @@ export class Notices {
   protected readonly AUTHORIZE_SSO = AUTHORIZE_SSO;
   protected readonly AUTHORIZE_TOKEN = AUTHORIZE_TOKEN;
   protected readonly TOKEN_REFUSED = TOKEN_REFUSED;
+  protected readonly SAMPLE_DATA_NOTICE = SAMPLE_DATA_NOTICE;
+  protected readonly OPEN_REAL_DASHBOARD = OPEN_REAL_DASHBOARD;
 }

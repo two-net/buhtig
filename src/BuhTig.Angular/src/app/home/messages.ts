@@ -5,6 +5,8 @@ export const LEDE =
   'Paste a repository or organization URL to see its activity, languages, contributors, issues ' +
   'and releases on one animated dashboard.';
 export const TRY = 'Try';
+/** FR-DEMO-01: the demo, offered while this BuhTig has nothing else to try. */
+export const TRY_DEMO = 'Try a demo on sample data';
 /** What BuhTig shows, in three. */
 export const FEATURES = [
   {

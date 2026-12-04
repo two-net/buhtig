@@ -78,6 +78,13 @@ and their languages, or, for organizations, their repositories, stars, forks, to
 last pushes. It shows how they differ, never which is better. Each side shows only what the
 viewer may see of it, as its dashboard would.
 
+To try BuhTig at once, open the demo at `/-/demo`, which the home pages offer while the instance
+has nothing else to try: the dashboards and all their tabs, on sample data of a made-up
+organization, Acme Corp, and its repositories. The data is made in the browser, labelled as
+sample data on every page, and never comes from GitHub or goes to BuhTig's server, so it is
+neither cached nor counted against a visitor's limit. In private mode, it is behind sign-in, as
+the dashboards are.
+
 "Surprise me", on a visitor's home page, opens the dashboard of a public repository or
 organization that someone opened on the instance, picked at random; now and then its label
 names the repository's language, as "Surprise me in Rust". The browser remembers the last 50
@@ -277,8 +284,13 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   dashboard switches to the names as GitHub spells them, and follows a repository that was
   renamed or transferred. BuhTig's own pages are under `/-/`, comparisons too, at
   `/-/compare/{owner}/{repo}...{owner}/{repo}` and `/-/compare/{org}...{org}`, which switch
-  to GitHub's spelling as dashboards do. What is under `/-/api/` serves BuhTig's UI only; it
-  is not a supported API and may change in any release.
+  to GitHub's spelling as dashboards do. An organization's Repositories tab keeps its view in
+  the query, in GitHub's parameter names, such as
+  `/orgs/{org}/repositories?q=api&type=forks&language=Rust&sort=stars&page=2`, so that a
+  filtered link, BuhTig's or GitHub's, opens the same view, Back and Forward go from view to
+  view, and Share copies the view shown. It also reads GitHub's qualifiers in `q`, such as
+  `lang:rust sort:stars`, and writes them as BuhTig's parameters. What is under `/-/api/`
+  serves BuhTig's UI only; it is not a supported API and may change in any release.
 - **Link previews:** in public mode, a link to a dashboard or one of its tabs unfurls in
   chat tools with the repository's or organization's name and its description on GitHub, if
   someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both

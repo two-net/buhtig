@@ -284,14 +284,15 @@ describe('RepositorySidebar', () => {
       '/acme/widget/graphs/contributors',
     );
     expect(counter('contributors')).toBe('345');
-    const people = [...section('contributors').querySelectorAll('.people a')];
+    const people = [...section('contributors').querySelectorAll('.people li > *')];
     expect(
       people.map((person) => [person.getAttribute('href'), person.getAttribute('aria-label')]),
     ).toEqual([
       ['https://github.com/alice', '@alice'],
-      // Their profile, by their login, when GitHub does not say where.
-      ['https://github.com/dependabot[bot]', '@dependabot[bot]'],
+      // Without a page, as of the demo's made-up people, not a link (FR-DEMO-05).
+      [null, '@dependabot[bot]'],
     ]);
+    expect(people[1].getAttribute('role')).toBe('img');
     expect(people[0].querySelector('img')?.getAttribute('src')).toBe(
       CONTRIBUTORS.contributors[0].avatarUrl,
     );

@@ -265,7 +265,8 @@ app-repository-row {
   padding: 0;
   list-style: none;
 }
-.people-grid a {
+.people-grid a,
+.people-grid .person {
   display: flex;
   align-items: center;
   gap: 12px;

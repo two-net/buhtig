@@ -37,6 +37,7 @@ import {
   cardAlt,
   shareHeading,
 } from './messages';
+import { TabView } from './tab-view';
 
 export type Theme = 'light' | 'dark';
 
@@ -53,7 +54,7 @@ let count = 0;
 
 /**
  * The button that shares a dashboard (FR-SHARE-06), and the dialog it opens: the link to the page,
- * to copy, and the dashboard's summary card, in the light or the dark theme, to copy or download
+ * to copy, which opens the view that the tab shows (FR-NAV-07), and the dashboard's summary card, in the light or the dark theme, to copy or download
  * (FR-SHARE-01). The card is offered for a public resource alone, and only once the server has
  * one to show: it has none when the shared cache holds nothing fresh of the dashboard, as when a
  * token user's PAT fetched it, nor in private mode (FR-SHARE-03).
@@ -204,6 +205,7 @@ let count = 0;
 export class Share {
   private readonly document = inject(DOCUMENT);
   private readonly toasts = inject(Toasts);
+  private readonly tabView = inject(TabView, { optional: true });
 
   /** What the dashboard is of, and its name as GitHub spells it, such as `owner/repo`. */
   readonly kind = input.required<'repository' | 'organization'>();
@@ -230,7 +232,10 @@ export class Share {
   protected readonly heading = computed(() => shareHeading(this.name()));
   protected readonly alt = computed(() => cardAlt(this.kind(), this.name()));
 
-  /** The page's own URL, as the address bar had it when the dialog opened, bare. */
+  /**
+   * The page's own URL, as the address bar had it when the dialog opened, with the query of the
+   * view that the tab shows, if it keeps one, and nothing else.
+   */
   protected readonly link = signal('');
 
   /** Where BuhTig is, as the address bar had it when the dialog opened, such as `https://host`. */
@@ -302,7 +307,7 @@ export class Share {
   /** Opens the dialog, which asks for the card and the badge anew. */
   protected show(): void {
     const { origin, pathname } = this.document.location;
-    this.link.set(`${origin}${pathname}`);
+    this.link.set(`${origin}${pathname}${this.tabView?.query() ?? ''}`);
     this.origin.set(origin);
     this.state.set('loading');
     this.badgeState.set('loading');

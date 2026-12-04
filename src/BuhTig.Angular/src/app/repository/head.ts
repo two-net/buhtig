@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Avatar } from '../avatar/avatar';
 import { HeadActions } from '../dashboard/head-actions';
+import { dashboardLinks } from '../dashboard/links';
 import { Repository } from '../dashboard/resources';
 import { Icon } from '../icon/icon';
 import { Resource, dashboardPath } from '../search/parse';
@@ -24,7 +25,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
       <div class="title">
         <app-avatar [name]="owner()" [src]="shown.ownerAvatarUrl" [size]="24" [round]="true" />
         <h1>
-          <a [routerLink]="'/' + shown.name">{{ repo() }}</a>
+          <a [routerLink]="links.repository(shown.name)">{{ repo() }}</a>
         </h1>
         <span class="label">{{ VISIBILITY[shown.visibility] }}</span>
         @if (shown.archived) {
@@ -44,7 +45,8 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
       />
       @if (shown.parent; as parent) {
         <div class="forked">
-          <app-icon name="fork" />Forked from <a [routerLink]="'/' + parent">{{ parent }}</a>
+          <app-icon name="fork" />Forked from
+          <a [routerLink]="links.repository(parent)">{{ parent }}</a>
         </div>
       } @else if (shown.fork) {
         <div class="forked"><app-icon name="fork" />Fork</div>
@@ -53,6 +55,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
   `,
 })
 export class RepositoryHead {
+  protected readonly links = dashboardLinks();
   readonly repository = input.required<Repository>();
   /** The repository as the dashboard asked for it, with the names as its URL had them. */
   readonly asked = input<Resource | undefined>(undefined);

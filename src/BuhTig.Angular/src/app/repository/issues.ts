@@ -4,7 +4,7 @@ import { Segment, SplitBar } from '../chart/stack';
 import { ChartTable } from '../chart/table';
 import { RepositoryData } from '../dashboard/data';
 import { IssueOrPullRequest, IssuesAndPullRequests } from '../dashboard/resources';
-import { repositoryTabPath } from '../dashboard/tabs';
+import { dashboardLinks } from '../dashboard/links';
 import { exactNumber } from '../format/format';
 import { RelativeTime } from '../format/relative-time';
 import { Icon, IconName } from '../icon/icon';
@@ -112,8 +112,10 @@ export class RepositoryRecentIssues {
 
   protected readonly issues = emptyWhen(this.data.issues(), (issues) => issues.recent.length === 0);
 
+  private readonly links = dashboardLinks();
+
   protected link(tab: 'issues' | 'pulls'): string {
-    return repositoryTabPath(this.data.name(), tab);
+    return this.links.repository(this.data.name(), tab);
   }
 
   protected readonly NO_ISSUES_OR_PULL_REQUESTS = NO_ISSUES_OR_PULL_REQUESTS;

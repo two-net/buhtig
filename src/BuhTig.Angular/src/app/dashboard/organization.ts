@@ -28,7 +28,9 @@ import { NotFoundOrPrivate } from './not-found-or-private';
 import { Notices } from './notices';
 import { Resources } from './resources';
 import { followSummary } from './summary';
-import { ORGANIZATION_TABS, OrganizationTab, organizationTabPath } from './tabs';
+import { TabView } from './tab-view';
+import { dashboardLinks } from './links';
+import { ORGANIZATION_TABS, OrganizationTab } from './tabs';
 import { UserAccount } from './user-account';
 
 /**
@@ -63,7 +65,11 @@ import { UserAccount } from './user-account';
     UserAccount,
   ],
   templateUrl: './organization.html',
-  providers: [{ provide: OrganizationData, useExisting: forwardRef(() => OrganizationDashboard) }],
+  providers: [
+    { provide: OrganizationData, useExisting: forwardRef(() => OrganizationDashboard) },
+    // What view the Repositories tab shows, for a link to it (FR-NAV-07).
+    TabView,
+  ],
 })
 export class OrganizationDashboard implements OrganizationData {
   private readonly resources = inject(Resources);
@@ -86,8 +92,11 @@ export class OrganizationDashboard implements OrganizationData {
     },
   );
 
+  /** Where its links lead: to GitHub's dashboards, or the demo's (FR-DEMO-02). */
+  protected readonly links = dashboardLinks();
+
   private readonly followed = followSummary(this.resource, (path) =>
-    organizationTabPath(path.slice(1), this.tab()),
+    this.links.organization(path.slice(1), this.tab()),
   );
   protected readonly summary = this.followed.summary;
   protected readonly refreshing = this.followed.refreshing;
@@ -129,7 +138,10 @@ export class OrganizationDashboard implements OrganizationData {
     return (language: string) => colors.get(language) ?? 'var(--s-other)';
   });
 
-  protected readonly crumbs = computed(() => [{ label: this.login(), link: `/${this.login()}` }]);
+  protected readonly crumbs = computed(() => [
+    ...this.links.crumbs,
+    { label: this.login(), link: this.links.at(`/${this.login()}`) },
+  ]);
 
   /** Whether the dashboard shows its organization, or what keeps it from showing it. */
   protected readonly shown = computed(() => {
@@ -145,7 +157,7 @@ export class OrganizationDashboard implements OrganizationData {
     return ORGANIZATION_TABS.map(({ tab, label, icon }) => ({
       label,
       icon,
-      link: organizationTabPath(this.login(), tab),
+      link: this.links.organization(this.login(), tab),
       current: tab === this.tab(),
       count: counts[tab],
     }));

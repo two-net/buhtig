@@ -1,5 +1,6 @@
 import { HttpRequest, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Location } from '@angular/common';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
@@ -320,6 +321,111 @@ describe('OrganizationDashboard', () => {
     http.expectNone('/-/api/organizations/acme');
     expect(moves()).toEqual([]);
     expect(router.url).toBe('/orgs/acme/people');
+  });
+
+  describe("the Repositories tab's view in the URL (FR-NAV-07)", () => {
+    /** The repositories listed, by name. */
+    const names = () =>
+      [...main().querySelectorAll('app-repository-row h3 a')].map((link) => link.textContent);
+
+    /** Answers each part asked for, of whichever organization, with `repositories` as its list. */
+    async function answerEach(repositories: object = PARTS['repositories']): Promise<void> {
+      for (const request of http.match(isPart)) {
+        const part = request.request.url.split('/').pop()!;
+        request.flush(part === 'repositories' ? repositories : PARTS[part]);
+      }
+      await harness.fixture.whenStable();
+    }
+
+    it("opens a filtered GitHub link's view, and names it in BuhTig's words in its place", async () => {
+      await open('/orgs/acme/repositories?q=lang%3Arust%20sort%3Astars', 'acme');
+      await answerEach();
+      await vi.waitFor(() =>
+        expect(router.url).toBe('/orgs/acme/repositories?language=Rust&sort=stars'),
+      );
+      await harness.fixture.whenStable();
+      expect(names()).toEqual(['rocket']);
+      expect(main().querySelector<HTMLSelectElement>('select[aria-label="Sort"]')!.value).toBe(
+        'stars',
+      );
+    });
+
+    it("keeps the view as it moves to GitHub's spelling of the name, the list there first", async () => {
+      await harness.navigateByUrl('/orgs/ACME/repositories?q=lang%3Arust');
+      await answerEach();
+      http.expectOne('/-/api/organizations/ACME').flush(ACME);
+      await harness.fixture.whenStable();
+      await vi.waitFor(() => expect(router.url).toBe('/orgs/acme/repositories?language=Rust'));
+      expect(names()).toEqual(['rocket']);
+    });
+
+    it("keeps the view as it moves to GitHub's spelling of the name, the list there last", async () => {
+      await open('/orgs/ACME/repositories?q=lang%3Arust', 'ACME');
+      await vi.waitFor(() => expect(router.url).toBe('/orgs/acme/repositories?q=lang:rust'));
+      await answerEach();
+      await vi.waitFor(() => expect(router.url).toBe('/orgs/acme/repositories?language=Rust'));
+      expect(names()).toEqual(['rocket']);
+    });
+
+    it("goes back to another organization's view as it was", async () => {
+      // So that the router follows Back, as it does once the app has started.
+      router.setUpLocationChangeListener();
+      await open('/orgs/acme/repositories?language=Rust', 'acme');
+      await answerEach();
+      expect(names()).toEqual(['rocket']);
+      // An organization with no repository in Rust.
+      await open('/orgs/other/repositories?language=Go', 'other', { name: 'other' });
+      await answerEach({
+        repositories: [
+          {
+            name: 'gizmo',
+            description: null,
+            language: 'Go',
+            stars: 1,
+            forks: 0,
+            open_issues_and_pull_requests: 0,
+            pushed_at: null,
+            fork: false,
+            archived: false,
+            visibility: 'public',
+          },
+        ],
+      });
+      expect(names()).toEqual(['gizmo']);
+      expect(router.url).toBe('/orgs/other/repositories?language=Go');
+
+      TestBed.inject(Location).back();
+      await vi.waitFor(() => expect(router.url).toBe('/orgs/acme/repositories?language=Rust'));
+      await harness.fixture.whenStable();
+      http.match('/-/api/organizations/acme').forEach((request) => request.flush(ACME));
+      await answerEach();
+      expect(router.url).toBe('/orgs/acme/repositories?language=Rust');
+      expect(names()).toEqual(['rocket']);
+    });
+
+    it('shares the view on the Repositories tab, and only there (FR-SHARE-06)', async () => {
+      /** The link that the Share dialog offers. */
+      async function shared(): Promise<string> {
+        [...page().querySelectorAll<HTMLButtonElement>('button')]
+          .find((button) => button.textContent?.trim() === 'Share')!
+          .click();
+        await harness.fixture.whenStable();
+        const link = page().querySelector<HTMLInputElement>('[role="dialog"] input')!.value;
+        [...page().querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+          .find((button) => button.textContent?.trim() === 'Done')!
+          .click();
+        await harness.fixture.whenStable();
+        return link;
+      }
+
+      await open('/orgs/acme/repositories?q=rock&language=Rust', 'acme');
+      await answerEach();
+      expect(await shared()).toBe(`${location.origin}${location.pathname}?q=rock&language=Rust`);
+      tab('People').click();
+      await vi.waitFor(() => expect(router.url).toBe('/orgs/acme/people'));
+      await harness.fixture.whenStable();
+      expect(await shared()).toBe(`${location.origin}${location.pathname}`);
+    });
   });
 
   it('loads each part of the organization once, as the first tab that shows it asks', async () => {

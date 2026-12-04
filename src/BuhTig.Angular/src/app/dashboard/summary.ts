@@ -8,6 +8,7 @@ import { Session } from '../session/session';
 import { Personal } from '../shortcuts/personal';
 import { shortcutOf } from '../shortcuts/pick';
 import { Toasts } from '../toast/toasts';
+import { SAMPLE_DATA } from './links';
 import { REFRESHED, STILL_SAVED, loaded, renamed } from './messages';
 import { Resources, Summary } from './resources';
 
@@ -33,10 +34,10 @@ export interface Following {
  * Follows what BuhTig knows of a dashboard's `resource`, as its URL names it: asked for again on
  * each refresh (FR-DATA-07). Called where `inject` works, as in a constructor.
  *
- * Once it knows how GitHub spells the names, the dashboard moves there, to the same tab, `at`
- * the canonical path, in place of the URL it was opened at (FR-NAV-04), and says so when the
+ * Once it knows how GitHub spells the names, the dashboard moves there, to the same tab and view,
+ * `at` the canonical path, in place of the URL it was opened at (FR-NAV-04), and says so when the
  * resource was renamed or transferred (FR-NAV-05). Its view is then recorded in a signed-in
- * user's history, once per dashboard (FR-PERS-01), and assistive technology is told that it has
+ * user's history, once per dashboard (FR-PERS-01), but for the demo's, and assistive technology is told that it has
  * loaded, unless `following` says not, as for a side of a comparison (FR-COMP-08). A refresh
  * says what came of it, and keeps what was shown when nothing came instead.
  */
@@ -51,6 +52,8 @@ export function followSummary(
   const toasts = inject(Toasts);
   const announcer = inject(Announcer);
   const user = inject(Session).user;
+  // Nothing of the demo goes to the server, its views no more than the rest (FR-DEMO-03).
+  const records = following.record !== false && !inject(SAMPLE_DATA);
 
   const summary = linkedSignal<Resource, Summary | undefined>({
     source: resource,
@@ -103,12 +106,16 @@ export function followSummary(
 
   /**
    * Moves to the canonical URL of the dashboard at `path`, in place of the URL in the history, so
-   * that Back does not lead to it again, unless the dashboard is there already.
+   * that Back does not lead to it again, unless the dashboard is there already. The query and the
+   * fragment stay, as that of a view that the tab keeps in its URL (FR-NAV-07).
    */
   function toCanonical(path: string): void {
     const canonical = at(path);
-    if (canonical !== router.url.split(/[?#]/)[0]) {
-      void router.navigateByUrl(canonical, { replaceUrl: true });
+    const end = router.url.search(/[?#]/);
+    const [here, rest] =
+      end < 0 ? [router.url, ''] : [router.url.slice(0, end), router.url.slice(end)];
+    if (canonical !== here) {
+      void router.navigateByUrl(canonical + rest, { replaceUrl: true });
     }
   }
 
@@ -134,9 +141,7 @@ export function followSummary(
     () => {
       const path = summary()?.path;
       const current = resource();
-      return following.record !== false &&
-        user() &&
-        path?.toLowerCase() === dashboardPath(current).toLowerCase()
+      return records && user() && path?.toLowerCase() === dashboardPath(current).toLowerCase()
         ? resourceAt(path!, current.kind)
         : undefined;
     },

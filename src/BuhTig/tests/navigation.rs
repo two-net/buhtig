@@ -20,7 +20,7 @@ fn assert_status(response: &str, status: u16) {
     );
 }
 
-/// FR-NAV-01, FR-NAV-02, FR-NAV-03.
+/// FR-NAV-01, FR-NAV-02, FR-NAV-03, FR-NAV-07.
 #[test]
 fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
     let cluster = cluster();
@@ -62,6 +62,12 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/orgs/acme/repositories/extra", "/acme"),
         ("/ORGS/acme/people", "/orgs/acme/people"),
         ("/orgs/acme/Repositories/", "/orgs/acme/repositories"),
+        // An organization's repositories keep the view of their list (FR-NAV-07).
+        (
+            "/orgs/acme/Repositories/?q=api&type=forks",
+            "/orgs/acme/repositories?q=api&type=forks",
+        ),
+        ("/orgs/acme/repositories/extra?q=api", "/acme"),
         ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
         ("/orgs/acme/insights/dependencies", "/acme"),
         ("/acme/", "/acme"),
@@ -91,11 +97,16 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/orgs/acme/people",
         "/owner/repo?tab=x",
         "/owner/repo/issues?q=bug",
+        "/orgs/acme/repositories?q=api&language=C%23&sort=stars&page=2",
         "/-/about",
         "/-/x/y/z",
         // Comparisons are BuhTig's own pages (FR-COMP-01), and keep their names' case.
         "/-/compare/owner/repo...Other/Repo",
         "/-/compare/acme...other",
+        // The demo's dashboards are BuhTig's own pages too, on sample data (FR-DEMO-02).
+        "/-/demo",
+        "/-/demo/acme/rocket/issues",
+        "/-/demo/orgs/acme/repositories?language=Rust",
     ] {
         let response = running.get(path);
         assert_status(&response, 200);

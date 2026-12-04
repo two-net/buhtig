@@ -4,7 +4,7 @@ import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RecentRepository } from '../recent/recent';
-import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED } from './messages';
+import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY_DEMO } from './messages';
 import { VisitorHome } from './visitor';
 
 @Component({
@@ -99,14 +99,21 @@ describe('VisitorHome', () => {
     ]);
   });
 
-  it('offers nothing to try until it knows, nor when nothing was opened here', async () => {
+  it('offers nothing to try until it knows', async () => {
     await surprise(null, 404);
     expect(tries()).toEqual([]);
     expect(more().textContent?.trim()).toBe('');
+  });
+
+  it('offers a demo on sample data when nothing was opened here (FR-DEMO-01)', async () => {
+    await surprise(null, 404);
     fixture.componentInstance.recent.set([]);
     await fixture.whenStable();
-    expect(tries()).toEqual([]);
-    expect(more().textContent?.trim()).toBe('');
+    expect(tries()).toEqual([[TRY_DEMO, '/-/demo']]);
+    expect(more().textContent?.trim()).toBe(TRY_DEMO);
+    fixture.componentInstance.recent.set([opened('acme/a')]);
+    await fixture.whenStable();
+    expect(tries()).toEqual([['acme/a', '/acme/a']]);
   });
 
   it('offers a surprise, beside what to try, once the server has picked one', async () => {

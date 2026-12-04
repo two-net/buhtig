@@ -189,7 +189,7 @@ export interface Member {
   login: string;
   /** An `https` URL. */
   avatarUrl: string | undefined;
-  /** Their page on GitHub. */
+  /** Their page on GitHub, which the server tells or else their login gives; none in the demo. */
   url: string | undefined;
 }
 
@@ -260,7 +260,10 @@ export interface Contributor {
   login: string;
   /** An `https` URL. */
   avatarUrl: string | undefined;
-  /** Their page on GitHub (FR-REPO-12). */
+  /**
+   * Their page on GitHub (FR-REPO-12), which the server tells or else their login gives; none in
+   * the demo.
+   */
   url: string | undefined;
   commits: number;
 }
@@ -903,7 +906,7 @@ export class Resources {
         members: answer.members.map((member) => ({
           login: member.login,
           avatarUrl: link(member.avatar_url, ['https:']),
-          url: link(member.url, ['https:']),
+          url: link(member.url, ['https:']) ?? profileOf(member.login),
         })),
       })),
     );
@@ -935,7 +938,7 @@ export class Resources {
         contributors: answer.contributors.map((contributor) => ({
           login: contributor.login,
           avatarUrl: link(contributor.avatar_url, ['https:']),
-          url: link(contributor.url, ['https:']),
+          url: link(contributor.url, ['https:']) ?? profileOf(contributor.login),
           commits: contributor.commits,
         })),
         tooLarge: answer.too_large === true,
@@ -1325,6 +1328,11 @@ function organizationHeader(answer: OrganizationAnswer): Organization {
 function date(text: string | null | undefined): Date | undefined {
   const time = new Date(text ?? NaN);
   return isNaN(time.getTime()) ? undefined : time;
+}
+
+/** The profile on GitHub of the account `login`, of which the server gives no link. */
+function profileOf(login: string): string {
+  return `https://github.com/${encodeURIComponent(login)}`;
 }
 
 /** `text` if it is an absolute URL with one of `protocols`, such as `https:`. */

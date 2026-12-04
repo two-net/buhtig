@@ -8,6 +8,7 @@ import { exactTime, relativeTime } from '../format/format';
 import { RoastOrToast } from '../roast/tone';
 import { Playful } from '../surprise/playful';
 import { HeadActions } from './head-actions';
+import { SAMPLE_DATA } from './links';
 import { OPEN_ON_GITHUB, UPDATED } from './messages';
 import { Refresh } from './refresh';
 
@@ -120,6 +121,44 @@ describe('HeadActions', () => {
       toggle()!.click();
       await fixture.whenStable();
       expect([roast.tone(), toggle()?.getAttribute('aria-pressed')]).toEqual([undefined, 'false']);
+    });
+  });
+
+  describe('on sample data (FR-DEMO-05)', () => {
+    beforeEach(async () => {
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: Clock, useValue: { now: signal(now) } },
+          { provide: SAMPLE_DATA, useValue: true },
+        ],
+      });
+      http = TestBed.inject(HttpTestingController);
+      fixture = TestBed.createComponent(Host);
+      await fixture.whenStable();
+    });
+
+    afterEach(() => localStorage.clear());
+
+    it("offers nothing that is GitHub's or the server's, and asks the server nothing", async () => {
+      fixture.componentInstance.fetchedAt.set(new Date('2026-10-22T12:00:00Z'));
+      await fixture.whenStable();
+      expect(element().querySelector('.actions')!.children).toHaveLength(0);
+      expect(element().textContent).not.toContain(OPEN_ON_GITHUB);
+      expect(element().textContent).not.toContain(UPDATED);
+    });
+
+    it('still offers Roast or toast in playful mode', async () => {
+      TestBed.inject(Playful).set(true);
+      fixture.componentInstance.roast.set(true);
+      await fixture.whenStable();
+      const actions = [...element().querySelectorAll('.actions > *')].map((action) =>
+        action.tagName.toLowerCase(),
+      );
+      expect(actions).toEqual(['app-roast-toggle']);
     });
   });
 });

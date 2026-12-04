@@ -12,6 +12,7 @@ import { NEVER } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { Sparkline } from '../chart/sparkline';
 import { OrganizationData } from '../dashboard/data';
+import { dashboardLinks } from '../dashboard/links';
 import { ListedRepository, Resources } from '../dashboard/resources';
 import { Clock } from '../format/clock';
 import { CompactNumber } from '../format/compact-number';
@@ -140,7 +141,7 @@ export class RepositorySparkline {
     @let shown = repository();
     <div class="t">
       <h3>
-        <a [routerLink]="shown.path">{{ shown.name }}</a>
+        <a [routerLink]="links.at(shown.path)">{{ shown.name }}</a>
         <span class="label">{{ VISIBILITY[shown.visibility] }}</span>
         @if (shown.archived) {
           <span class="label attention">Archived</span>
@@ -184,6 +185,7 @@ export class RepositorySparkline {
 })
 export class RepositoryRow {
   protected readonly data = inject(OrganizationData);
+  protected readonly links = dashboardLinks();
 
   readonly repository = input.required<ListedRepository>();
 
@@ -203,7 +205,7 @@ export class RepositoryRow {
     @let shown = repository();
     <div class="c-head">
       <app-icon name="repo" />
-      <a [routerLink]="shown.path">{{ shown.name }}</a>
+      <a [routerLink]="links.at(shown.path)">{{ shown.name }}</a>
       <span class="label">{{ VISIBILITY[shown.visibility] }}</span>
     </div>
     <p>{{ shown.description ?? NO_DESCRIPTION }}</p>
@@ -226,6 +228,7 @@ export class RepositoryRow {
 })
 export class RepositoryCard {
   protected readonly data = inject(OrganizationData);
+  protected readonly links = dashboardLinks();
 
   readonly repository = input.required<ListedRepository>();
 

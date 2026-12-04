@@ -154,6 +154,9 @@ mod tests {
             "/owner/repo",
             "/org",
             "/-/settings",
+            // The demo is for those signed in, as the dashboards are (FR-DEMO-06).
+            "/-/demo",
+            "/-/demo/acme",
             "/-/x",
             "/-/about/",
             "/-/sign-in/x",

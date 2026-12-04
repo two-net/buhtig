@@ -6,7 +6,7 @@ import { Bar, BarChart } from '../chart/hbars';
 import { ChartTable } from '../chart/table';
 import { OrganizationData } from '../dashboard/data';
 import { LastPush, LanguageCount, ListedRepository, YearCount } from '../dashboard/resources';
-import { organizationTabPath } from '../dashboard/tabs';
+import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber } from '../format/format';
 import { Icon } from '../icon/icon';
@@ -210,10 +210,13 @@ export class OrganizationOverview {
   private readonly languagesLoader = this.data.languages();
   private readonly membersLoader = this.data.members();
 
+  private readonly links = dashboardLinks();
   protected readonly allRepositories = computed(() =>
-    organizationTabPath(this.data.login(), 'repositories'),
+    this.links.organization(this.data.login(), 'repositories'),
   );
-  protected readonly allPeople = computed(() => organizationTabPath(this.data.login(), 'people'));
+  protected readonly allPeople = computed(() =>
+    this.links.organization(this.data.login(), 'people'),
+  );
 
   /** The notice of an organization with more repositories than BuhTig reads, if it has. */
   protected readonly truncated = computed(() => {
@@ -241,7 +244,11 @@ export class OrganizationOverview {
   // Most-starred repositories (FR-ORG-05).
   private readonly top = computed(() => ready(this.topRepositories.state()) ?? []);
   protected readonly topBars = computed((): Bar[] =>
-    this.top().map(({ name, path, stars }) => ({ label: name, value: stars, link: path })),
+    this.top().map(({ name, path, stars }) => ({
+      label: name,
+      value: stars,
+      link: this.links.at(path),
+    })),
   );
   protected readonly topSummary = computed(() => {
     const [first] = this.top();

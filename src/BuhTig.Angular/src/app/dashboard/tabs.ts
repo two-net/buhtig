@@ -5,6 +5,12 @@ import { IconName } from '../icon/icon';
 // `github.com` with BuhTig's host in a GitHub link opens the matching tab (FR-NAV-02). Apart
 // from the dashboard's code, since the routes need them.
 
+/**
+ * Where the demo's dashboards are, on sample data (FR-DEMO-02): below it, each at the path that
+ * a dashboard of GitHub's would have.
+ */
+export const DEMO_PATH = '/-/demo';
+
 /** The tabs of a repository's dashboard. */
 export type RepositoryTab =
   'overview' | 'activity' | 'highlights' | 'issues' | 'pulls' | 'contributors' | 'releases';
@@ -117,11 +123,16 @@ export function organizationMatcher(segments: UrlSegment[]): UrlMatchResult | nu
  * Which dashboard `url` is of, whatever its tab and the letter case of its names, such as
  * `repository:owner/repo`, or which comparison, such as `comparison:-/compare/a/b...c/d`
  * (FR-COMP-01), or `undefined` for a page that is neither's. A comparison that moves to its
- * names as GitHub spells them stays the same page.
+ * names as GitHub spells them stays the same page. A dashboard of the demo, below `/-/demo`, is
+ * another than GitHub's of the same name, such as `demo:organization:acme` (FR-DEMO-02).
  */
 export function dashboardOf(url: string): string | undefined {
   const segments = url.split(/[?#]/)[0].split('/').filter(Boolean);
   const [first, second] = segments;
+  if (first === '-' && second === 'demo') {
+    const dashboard = dashboardOf(`/${segments.slice(2).join('/')}`);
+    return dashboard && `demo:${dashboard}`;
+  }
   if (first === undefined || first === '-') {
     return second === 'compare' ? `comparison:${segments.join('/').toLowerCase()}` : undefined;
   }

@@ -5,6 +5,7 @@ import { catchError, map, of } from 'rxjs';
 import { Avatar } from '../avatar/avatar';
 import { CompactNumber } from '../format/compact-number';
 import { RelativeTime } from '../format/relative-time';
+import { DEMO_PATH } from '../dashboard/tabs';
 import { Header } from '../header/header';
 import { Icon } from '../icon/icon';
 import { RecentRepository } from '../recent/recent';
@@ -29,12 +30,13 @@ import {
   TOKEN_TEXTS,
   TOP_DASHBOARDS,
 } from './signed-in-messages';
+import { TRY_DEMO } from './messages';
 
 /**
  * The signed-in user's home page: their dashboards, pinned ones first, then those they opened
  * lately, which they can find by name (FR-SRCH-08); the search box; the public repositories
- * opened on this BuhTig lately; and what a personal access token would add, and the keys BuhTig
- * answers to.
+ * opened on this BuhTig lately, or, when there are none, a demo on sample data (FR-DEMO-01); and
+ * what a personal access token would add, and the keys BuhTig answers to.
  */
 @Component({
   selector: 'app-signed-in-home',
@@ -106,6 +108,8 @@ export class SignedInHome {
   protected readonly RECENTLY_VIEWED = RECENTLY_VIEWED;
   protected readonly RECENT_HEADING = RECENT_HEADING;
   protected readonly NOTHING_RECENT = NOTHING_RECENT;
+  protected readonly TRY_DEMO = TRY_DEMO;
+  protected readonly DEMO_PATH = DEMO_PATH;
   protected readonly PRIVATE_REPOSITORIES = PRIVATE_REPOSITORIES;
   protected readonly KEYBOARD = KEYBOARD;
 }

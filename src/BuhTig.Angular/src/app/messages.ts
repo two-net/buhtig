@@ -13,10 +13,15 @@ export const TITLES = {
   notFound: 'Page not found · BuhTig',
 };
 
+/** FR-DEMO-04: what labels the demo's dashboards, whose data is made up. */
+export const SAMPLE_DATA_LABEL = 'Sample data';
+
 /**
  * UI-04: a dashboard's title, after its resource's name, such as "owner/repo · BuhTig", or
- * "Issues · owner/repo · BuhTig" on a tab other than the overview.
+ * "Issues · owner/repo · BuhTig" on a tab other than the overview, and, of the demo's, "owner/repo
+ * · Sample data · BuhTig" (FR-DEMO-04).
  */
-export function dashboardTitle(name: string, tab?: string): string {
-  return tab && tab !== 'Overview' ? `${tab} · ${name} · BuhTig` : `${name} · BuhTig`;
+export function dashboardTitle(name: string, tab?: string, sample = false): string {
+  const named = sample ? `${name} · ${SAMPLE_DATA_LABEL}` : name;
+  return tab && tab !== 'Overview' ? `${tab} · ${named} · BuhTig` : `${named} · BuhTig`;
 }

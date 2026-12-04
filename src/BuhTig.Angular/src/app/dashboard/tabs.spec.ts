@@ -2,6 +2,7 @@ import { UrlMatchResult, UrlSegment } from '@angular/router';
 import {
   ORGANIZATION_TABS,
   REPOSITORY_TABS,
+  DEMO_PATH,
   dashboardOf,
   organizationMatcher,
   organizationTabPath,
@@ -238,6 +239,16 @@ describe('dashboardOf', () => {
     expect(dashboardOf('/-/compare/ACME/Widget...Other/Gadget?x=1')).toBe(comparison);
     expect(dashboardOf('/-/compare/other/gadget...acme/widget')).not.toBe(comparison);
     expect(dashboardOf('/-/compare/acme...other')).not.toBe(dashboardOf('/acme'));
+  });
+
+  it("tells the demo's dashboards apart from GitHub's of the same name (FR-DEMO-02)", () => {
+    expect(dashboardOf('/-/demo/acme/rocket/issues')).toBe('demo:repository:acme/rocket');
+    expect(dashboardOf('/-/demo/ACME/Rocket?q=1')).toBe(dashboardOf('/-/demo/acme/rocket'));
+    expect(dashboardOf('/-/demo/orgs/acme/people')).toBe('demo:organization:acme');
+    expect(dashboardOf('/-/demo/acme')).toBe(dashboardOf('/-/demo/orgs/acme/repositories'));
+    expect(dashboardOf('/-/demo/acme')).not.toBe(dashboardOf('/acme'));
+    expect(dashboardOf(DEMO_PATH)).toBeUndefined();
+    expect(dashboardOf('/-/demo/-/about')).toBeUndefined();
   });
 
   it('takes /orgs alone as the organization of that name, as the routes do', () => {

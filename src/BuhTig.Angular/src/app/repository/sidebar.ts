@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { Avatar } from '../avatar/avatar';
 import { Segment, SplitBar } from '../chart/stack';
 import { RepositoryData } from '../dashboard/data';
-import { repositoryTabPath } from '../dashboard/tabs';
+import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactDay, exactTime } from '../format/format';
 import { RelativeTime } from '../format/relative-time';
@@ -62,8 +62,10 @@ export class RepositorySidebar {
     return shown && milestoneOf(shown);
   });
 
+  private readonly links = dashboardLinks();
+
   protected link(tab: 'releases' | 'contributors'): string {
-    return repositoryTabPath(this.data.name(), tab);
+    return this.links.repository(this.data.name(), tab);
   }
 
   /** The homepage without its scheme, as GitHub shows it. */

@@ -577,6 +577,25 @@ async fn public_dashboards_have_cards() {
         ),
         "{page:?}"
     );
+    // A view of an organization's repositories previews as the tab does (FR-NAV-07).
+    let page = served
+        .get(
+            &VISITOR,
+            "/orgs/octo/repositories?q=api&language=Rust&page=2",
+        )
+        .await;
+    for tag in [
+        "<meta property=\"og:image\" \
+         content=\"https://buhtig.example.com/-/card/octo?format=png\">",
+        "<meta property=\"og:url\" \
+         content=\"https://buhtig.example.com/orgs/octo/repositories\">",
+    ] {
+        assert!(page.body.contains(tag), "{tag}: {page:?}");
+    }
+    // The demo's dashboard of the same name is of sample data, not of GitHub's (FR-DEMO-03).
+    let page = served.get(&VISITOR, "/-/demo/octo").await;
+    assert_eq!(page.status, 200, "{page:?}");
+    assert!(!page.body.contains("og:title"), "{page:?}");
     assert_eq!(served.stub.urls(), read);
 }
 

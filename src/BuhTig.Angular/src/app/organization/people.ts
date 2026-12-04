@@ -19,14 +19,25 @@ import { NO_MEMBERS, moreMembers } from './messages';
           <ul class="people-grid stagger">
             @for (member of members.members; track member.login) {
               <li [style.--i]="$index">
-                <a [href]="member.url ?? 'https://github.com/' + member.login">
-                  <app-avatar
-                    [name]="member.login"
-                    [src]="member.avatarUrl"
-                    [size]="40"
-                    [round]="true"
-                  />&#64;{{ member.login }}
-                </a>
+                @if (member.url; as url) {
+                  <a [href]="url">
+                    <app-avatar
+                      [name]="member.login"
+                      [src]="member.avatarUrl"
+                      [size]="40"
+                      [round]="true"
+                    />&#64;{{ member.login }}
+                  </a>
+                } @else {
+                  <span class="person">
+                    <app-avatar
+                      [name]="member.login"
+                      [src]="member.avatarUrl"
+                      [size]="40"
+                      [round]="true"
+                    />&#64;{{ member.login }}
+                  </span>
+                }
               </li>
             }
           </ul>

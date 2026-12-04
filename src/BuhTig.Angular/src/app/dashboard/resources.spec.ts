@@ -285,6 +285,7 @@ describe('Resources', () => {
           url: 'javascript:alert(1)',
           commits: 12,
         },
+        { login: 'dependabot[bot]', avatar_url: null, url: null, commits: 1 },
       ],
       too_large: false,
       count: 345,
@@ -294,8 +295,15 @@ describe('Resources', () => {
         {
           login: 'alice',
           avatarUrl: 'https://avatars.githubusercontent.com/u/2?v=4',
-          url: undefined,
+          // Their profile, by their login, when GitHub does not say where.
+          url: 'https://github.com/alice',
           commits: 12,
+        },
+        {
+          login: 'dependabot[bot]',
+          avatarUrl: undefined,
+          url: 'https://github.com/dependabot%5Bbot%5D',
+          commits: 1,
         },
       ],
       tooLarge: false,
@@ -307,6 +315,29 @@ describe('Resources', () => {
       .expectOne(`${WIDGET}/contributors`)
       .flush({ contributors: [], too_large: true, count: null });
     expect(unknown.value).toEqual({ contributors: [], tooLarge: true, count: undefined });
+  });
+
+  it("gives an organization's members, each with their profile on GitHub", () => {
+    const seen = outcome(resources.members('acme'));
+    http.expectOne('/-/api/organizations/acme/members').flush({
+      count: 40,
+      members: [
+        { login: 'mona', avatar_url: null, url: 'https://github.com/mona' },
+        { login: 'hubot', avatar_url: 'https://avatars.githubusercontent.com/u/3', url: null },
+      ],
+    });
+    expect(seen.value).toEqual({
+      count: 40,
+      members: [
+        { login: 'mona', avatarUrl: undefined, url: 'https://github.com/mona' },
+        {
+          login: 'hubot',
+          avatarUrl: 'https://avatars.githubusercontent.com/u/3',
+          // Their profile, by their login, when GitHub does not say where.
+          url: 'https://github.com/hubot',
+        },
+      ],
+    });
   });
 
   it('gives the issues and pull requests, each with when it last changed', () => {

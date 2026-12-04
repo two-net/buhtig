@@ -66,10 +66,10 @@ describe('routes', () => {
         (route) => route.loadComponent === undefined && route.loadChildren === undefined,
       ),
     ).toEqual([{ path: '', component: Home, title: 'BuhTig' }]);
-    // Comparisons, with their routes (FR-COMP-01).
+    // Comparisons, with their routes (FR-COMP-01), and the demo, with its own (FR-DEMO-02).
     expect(
       pages.filter((route) => route.loadChildren !== undefined).map((route) => route.path),
-    ).toEqual(['compare']);
+    ).toEqual(['compare', 'demo']);
     // Page not found too, below /-/ and anywhere else.
     expect(pages.filter((route) => route.path === '**')).toHaveLength(2);
     expect(pages.every((route) => route.path === '' || route.component === undefined)).toBe(true);

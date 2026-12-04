@@ -54,6 +54,13 @@ describe('Privacy', () => {
     );
   });
 
+  it("says that the demo's sample data is made up in the browser, and sent to no one (FR-DEMO-03)", async () => {
+    const shown = await page();
+    const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');
+    expect(shown.querySelector('main a[href="/-/demo"]')?.textContent).toBe('demo');
+    expect(text).toContain('None of it comes from GitHub, and none of it goes to BuhTig');
+  });
+
   it('says where to delete it all, and where to revoke access on GitHub (FR-PERS-04)', async () => {
     const links = [...(await page()).querySelectorAll('main a')].map((link) => [
       link.textContent?.trim(),

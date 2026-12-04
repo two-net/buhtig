@@ -6,28 +6,23 @@
       type="search"
       [placeholder]="FIND_REPOSITORY"
       aria-label="Find a repository"
-      [value]="filter().name"
-      (input)="setFilter({ name: search.value })"
+      [value]="view().name"
+      (input)="find(search.value)"
     />
-    <select #type class="select" aria-label="Type" (change)="setFilter({ type: $any(type.value) })">
+    <select #type class="select" aria-label="Type" (change)="setType(type.value)">
       @for (option of types(); track option) {
-        <option [value]="option" [selected]="filter().type === option">{{ TYPES[option] }}</option>
+        <option [value]="option" [selected]="shown().type === option">{{ TYPES[option] }}</option>
       }
     </select>
-    <select
-      #language
-      class="select"
-      aria-label="Language"
-      (change)="setFilter({ language: language.value || undefined })"
-    >
-      <option value="" [selected]="filter().language === undefined">{{ ALL_LANGUAGES }}</option>
+    <select #language class="select" aria-label="Language" (change)="setLanguage(language.value)">
+      <option value="" [selected]="shown().language === undefined">{{ ALL_LANGUAGES }}</option>
       @for (option of languages(); track option) {
-        <option [value]="option" [selected]="filter().language === option">{{ option }}</option>
+        <option [value]="option" [selected]="shown().language === option">{{ option }}</option>
       }
     </select>
     <select #order class="select" aria-label="Sort" (change)="setSort(order.value)">
       @for (option of sortKeys; track option) {
-        <option [value]="option" [selected]="sort() === option">{{ SORTS[option] }}</option>
+        <option [value]="option" [selected]="shown().sort === option">{{ SORTS[option] }}</option>
       }
     </select>
   </div>

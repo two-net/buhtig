@@ -27,6 +27,7 @@ import {
   shareHeading,
 } from './messages';
 import { Share } from './share';
+import { TabView } from './tab-view';
 
 @Component({
   imports: [Share],
@@ -37,6 +38,14 @@ class Host {
   readonly name = signal('Acme/Widget');
   readonly card = signal<string | undefined>('/acme/widget');
 }
+
+/** A dashboard whose tab keeps its view in the URL, as the Repositories tab does. */
+@Component({
+  imports: [Share],
+  template: `<app-share kind="organization" name="acme" [card]="undefined" />`,
+  providers: [TabView],
+})
+class ViewHost {}
 
 describe('Share', () => {
   let fixture: ComponentFixture<Host>;
@@ -120,6 +129,23 @@ describe('Share', () => {
     button('Copy link')!.click();
     await vi.waitFor(() => expect(toasts()).toEqual([[LINK_COPIED, 'link']]));
     expect(writeText).toHaveBeenCalledWith(`${location.origin}${location.pathname}`);
+  });
+
+  it('shares the view that the tab shows (FR-NAV-07)', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard({ writeText });
+    const host = TestBed.createComponent(ViewHost);
+    host.debugElement.injector.get(TabView).query.set('?q=api&language=C%23');
+    await host.whenStable();
+    const element = host.nativeElement as HTMLElement;
+    element.querySelector<HTMLButtonElement>('button')!.click();
+    await host.whenStable();
+    const link = `${location.origin}${location.pathname}?q=api&language=C%23`;
+    expect(element.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe(link);
+    [...element.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Copy link')!
+      .click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(link));
   });
 
   it('says when the link cannot be copied, so that it is copied by hand (NFR-UX-06)', async () => {

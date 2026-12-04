@@ -2,7 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { Bar, BarChart } from '../chart/hbars';
 import { ChartTable } from '../chart/table';
 import { RepositoryData } from '../dashboard/data';
-import { repositoryTabPath } from '../dashboard/tabs';
+import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber, weekdayName } from '../format/format';
 import { HighlightsFrame } from '../highlights/frame';
@@ -252,7 +252,8 @@ export class RepositoryHighlightsTab {
   protected readonly data = inject(RepositoryData);
   private readonly highlights = this.data.highlights();
 
-  protected readonly path = computed(() => repositoryTabPath(this.data.name(), 'highlights'));
+  private readonly links = dashboardLinks();
+  protected readonly path = computed(() => this.links.repository(this.data.name(), 'highlights'));
   protected readonly year = computed(() => {
     const state = this.highlights.state();
     return state.status === 'ready' ? state.data : undefined;

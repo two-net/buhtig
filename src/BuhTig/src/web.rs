@@ -315,9 +315,10 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
     if let Some(asset) = ui::asset::<Ui>(uri.path(), &headers) {
         return asset;
     }
-    // A GitHub link with BuhTig's host opens the matching tab (FR-NAV-02). That needs no
-    // database either.
-    if let Some(tab) = navigation::redirect(uri.path()) {
+    // A GitHub link with BuhTig's host opens the matching tab (FR-NAV-02), and the
+    // repositories of an organization keep their view (FR-NAV-07). That needs no database
+    // either.
+    if let Some(tab) = navigation::redirect_with_query(uri.path(), uri.query()) {
         return moved(&tab);
     }
     // The files need no database, but the app does for nearly everything it shows.

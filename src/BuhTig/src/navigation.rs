@@ -13,9 +13,9 @@
 //! `base...head`: at `/-/compare/{owner}/{repo}...{owner}/{repo}` or at
 //! `/-/compare/{org}...{org}` (FR-COMP-01).
 //!
-//! Only the path is looked at here, never GitHub. A dashboard switches its URL to the
-//! names as GitHub spells them once it knows them (FR-NAV-04, FR-NAV-05), and so does a
-//! comparison.
+//! Only the path is looked at here, never GitHub, and the query only to keep the view of
+//! an organization's repositories (FR-NAV-07). A dashboard switches its URL to the names as
+//! GitHub spells them once it knows them (FR-NAV-04, FR-NAV-05), and so does a comparison.
 
 use crate::accounts::is_account_name;
 use crate::repositories::is_repository_name;
@@ -178,6 +178,20 @@ pub fn redirect(path: &str) -> Option<String> {
     let (dashboard, tab) = page(path)?;
     let own = tab.path(&dashboard.path());
     (own != path).then_some(own)
+}
+
+/// The URL that the request for `path` with `query` leads to, as [`redirect`] tells it:
+/// with the `query` when the page is an organization's repositories, as `path` spelled
+/// otherwise, since it names the view of the list there (FR-NAV-07). Other pages' queries
+/// are GitHub's, which belong to their own pages, not to the tabs they lead to. The query
+/// is kept as the request had it, which is a URI's, and so is the URL.
+pub fn redirect_with_query(path: &str, query: Option<&str>) -> Option<String> {
+    let own = redirect(path)?;
+    let keeps = matches!(dashboard_at(&own), Some((_, Tab::Repositories)));
+    Some(match query {
+        Some(query) if keeps && !query.is_empty() => format!("{own}?{query}"),
+        _ => own,
+    })
 }
 
 /// The dashboard and the tab that `path` is the path of, or leads to.
@@ -386,6 +400,44 @@ mod tests {
         ] {
             assert_eq!(redirect(path).as_deref(), Some(tab), "{path}");
         }
+    }
+
+    #[test]
+    fn an_organizations_repositories_keep_their_view() {
+        for (path, query, to) in [
+            (
+                "/orgs/acme/Repositories/",
+                Some("q=api&type=forks"),
+                "/orgs/acme/repositories?q=api&type=forks",
+            ),
+            (
+                "/Orgs/Acme/repositories",
+                Some("q=lang%3Arust"),
+                "/orgs/Acme/repositories?q=lang%3Arust",
+            ),
+            (
+                "/orgs/acme/repositories/",
+                Some(""),
+                "/orgs/acme/repositories",
+            ),
+            ("/orgs/acme/repositories/", None, "/orgs/acme/repositories"),
+            // GitHub's queries belong to their pages, not to the tabs they lead to.
+            ("/orgs/acme/repositories/extra", Some("q=api"), "/acme"),
+            ("/orgs/acme/People/", Some("q=api"), "/orgs/acme/people"),
+            ("/owner/repo/issues/7", Some("q=bug"), "/owner/repo/issues"),
+            ("/orgs/acme", Some("q=api"), "/acme"),
+        ] {
+            assert_eq!(
+                redirect_with_query(path, query).as_deref(),
+                Some(to),
+                "{path}?{query:?}"
+            );
+        }
+        // A tab's own path is not redirected, whatever its query.
+        assert_eq!(
+            redirect_with_query("/orgs/acme/repositories", Some("q=api")),
+            None
+        );
     }
 
     #[test]

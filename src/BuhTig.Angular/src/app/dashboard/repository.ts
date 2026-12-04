@@ -29,7 +29,8 @@ import { NotFoundOrPrivate } from './not-found-or-private';
 import { Notices } from './notices';
 import { Resources } from './resources';
 import { followSummary } from './summary';
-import { REPOSITORY_TABS, RepositoryTab, repositoryTabPath } from './tabs';
+import { dashboardLinks } from './links';
+import { REPOSITORY_TABS, RepositoryTab } from './tabs';
 
 /**
  * A repository's dashboard, at `/{owner}/{repo}` and its tabs below (FR-NAV-01): the header with
@@ -95,8 +96,11 @@ export class RepositoryDashboard implements RepositoryData {
     },
   );
 
+  /** Where its links lead: to GitHub's dashboards, or the demo's (FR-DEMO-02). */
+  protected readonly links = dashboardLinks();
+
   private readonly followed = followSummary(this.resource, (path) =>
-    repositoryTabPath(path.slice(1), this.tab()),
+    this.links.repository(path.slice(1), this.tab()),
   );
   protected readonly summary = this.followed.summary;
   protected readonly refreshing = this.followed.refreshing;
@@ -125,8 +129,9 @@ export class RepositoryDashboard implements RepositoryData {
   protected readonly crumbs = computed(() => {
     const [owner, repo] = this.name().split('/');
     return [
-      { label: owner, link: `/${owner}` },
-      { label: repo, link: `/${owner}/${repo}` },
+      ...this.links.crumbs,
+      { label: owner, link: this.links.at(`/${owner}`) },
+      { label: repo, link: this.links.at(`/${owner}/${repo}`) },
     ];
   });
 
@@ -149,7 +154,7 @@ export class RepositoryDashboard implements RepositoryData {
     return REPOSITORY_TABS.map(({ tab, label, icon }) => ({
       label,
       icon,
-      link: repositoryTabPath(this.name(), tab),
+      link: this.links.repository(this.name(), tab),
       current: tab === this.tab(),
       count: counts[tab],
     }));

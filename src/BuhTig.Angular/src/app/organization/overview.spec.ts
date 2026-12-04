@@ -484,12 +484,15 @@ describe('OrganizationOverview', () => {
 
       await ready('members', { count: 40, members: members(24) });
       expect(shown(people().querySelector('.counter'))).toBe('40');
-      const links = [...people().querySelectorAll('.people a')];
+      const links = [...people().querySelectorAll('.people li > *')];
       expect(links).toHaveLength(18);
       expect(links.slice(0, 2).map((link) => link.getAttribute('href'))).toEqual([
-        'https://github.com/member-0',
+        // Without a page, as of the demo's made-up people, not a link (FR-DEMO-05).
+        null,
         'https://github.com/member-1?tab=profile',
       ]);
+      expect(links[0].getAttribute('role')).toBe('img');
+      expect(links[0].getAttribute('aria-label')).toBe('@member-0');
       expect(links[1].getAttribute('aria-label')).toBe('@member-1');
       expect(links[1].querySelector('img')!.getAttribute('src')).toBe(
         'https://avatars.githubusercontent.com/u/1',

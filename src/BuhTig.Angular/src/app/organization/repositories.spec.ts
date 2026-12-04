@@ -1,11 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Location } from '@angular/common';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import type { Mock } from 'vitest';
 import { OrganizationData } from '../dashboard/data';
 import { ListedRepository } from '../dashboard/resources';
+import { TabView } from '../dashboard/tab-view';
 import { Load } from '../widget/load';
 import { FAILED } from '../widget/messages';
 import { FIND_REPOSITORY, NO_REPOSITORIES, listed, noMatch } from './messages';
@@ -60,6 +62,7 @@ describe('OrganizationRepositoriesTab', () => {
       imports: [OrganizationRepositoriesTab],
       providers: [
         provideRouter([]),
+        TabView,
         provideHttpClient(),
         provideHttpClientTesting(),
         {
@@ -74,6 +77,8 @@ describe('OrganizationRepositoriesTab', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
+    // So that the router follows Back and Forward, as it does once the app has started.
+    TestBed.inject(Router).setUpLocationChangeListener();
     fixture = TestBed.createComponent(OrganizationRepositoriesTab);
     await fixture.whenStable();
   });
@@ -127,6 +132,31 @@ describe('OrganizationRepositoriesTab', () => {
 
   async function click(button: HTMLElement): Promise<void> {
     button.click();
+    await fixture.whenStable();
+  }
+
+  const router = () => TestBed.inject(Router);
+  /** The page's URL, as the router has it. */
+  const url = () => router().url;
+
+  /** Opens `url`, as a link or the address bar does. */
+  async function open(url: string): Promise<void> {
+    await router().navigateByUrl(url);
+    await fixture.whenStable();
+  }
+
+  /** Goes back in the history, as the browser's Back button does. */
+  async function back(): Promise<void> {
+    const before = url();
+    TestBed.inject(Location).back();
+    await vi.waitFor(() => expect(url()).not.toBe(before));
+    await fixture.whenStable();
+  }
+
+  async function forward(): Promise<void> {
+    const before = url();
+    TestBed.inject(Location).forward();
+    await vi.waitFor(() => expect(url()).not.toBe(before));
     await fixture.whenStable();
   }
 
@@ -311,7 +341,7 @@ describe('OrganizationRepositoriesTab', () => {
     expect(scrollIntoView.mock.calls[0][0]).toEqual(expect.objectContaining({ block: 'start' }));
   });
 
-  it('goes back to the first page as what the list holds changes', async () => {
+  it('goes back to the first page as the filters or the order change', async () => {
     await answer(many(60));
     await click(page('Page 3'));
     await type('r');
@@ -319,8 +349,185 @@ describe('OrganizationRepositoriesTab', () => {
     await click(page('Page 2'));
     await choose('Sort', 'name');
     expect(current()).toBe('1');
+  });
+
+  it('keeps the page as the repositories come again, as on a refresh', async () => {
+    await answer(many(60));
     await click(page('Page 2'));
     await answer(many(55));
-    expect(current()).toBe('1');
+    expect(current()).toBe('2');
+    expect(url()).toBe('/?page=2');
+  });
+
+  describe('in the URL (FR-NAV-07)', () => {
+    it('opens the view that the URL names', async () => {
+      await open('/?q=dg&type=forks&language=TypeScript&sort=stars');
+      await answer([
+        repository('widget', { language: 'TypeScript', fork: true, stars: 1 }),
+        repository('gadget', { language: 'TypeScript', fork: true, stars: 5 }),
+        repository('midget', { language: 'TypeScript', fork: true, stars: 3 }),
+        repository('badge', { language: 'TypeScript' }),
+        repository('edge', { language: 'Rust', fork: true }),
+      ]);
+      expect(names()).toEqual(['gadget', 'midget', 'widget']);
+      expect(search().value).toBe('dg');
+      expect(select('Type').value).toBe('forks');
+      expect(select('Language').value).toBe('TypeScript');
+      expect(select('Sort').value).toBe('stars');
+      expect(status()).toBe(listed(3, 'dg', 1, 1));
+      expect(url()).toBe('/?q=dg&type=forks&language=TypeScript&sort=stars');
+    });
+
+    it('opens the page that the URL names, and keeps it as the repositories come', async () => {
+      await open('/?page=2');
+      expect(url()).toBe('/?page=2');
+      await answer(many(60));
+      expect(current()).toBe('2');
+      expect(names()[0]).toBe('r26');
+      expect(url()).toBe('/?page=2');
+    });
+
+    it("opens a filtered GitHub link's view, and names it in BuhTig's words in its place", async () => {
+      await open('/?q=lang:rust sort:stars fork:false archived:false');
+      const navigate = vi.spyOn(router(), 'navigate');
+      await answer([
+        repository('widget', { language: 'Rust', stars: 2 }),
+        repository('sprocket', { language: 'Rust', stars: 9 }),
+        repository('gadget', { language: 'Rust', fork: true }),
+        repository('docs', { language: 'Go' }),
+      ]);
+      expect(names()).toEqual(['sprocket', 'widget']);
+      expect(select('Type').value).toBe('sources');
+      expect(select('Language').value).toBe('Rust');
+      expect(select('Sort').value).toBe('stars');
+      expect(search().value).toBe('');
+      expect(url()).toBe('/?type=sources&language=Rust&sort=stars');
+      // It is the same page: Back does not lead to GitHub's spelling of it.
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(navigate.mock.calls[0][1]).toEqual(expect.objectContaining({ replaceUrl: true }));
+    });
+
+    it('drops from the URL what names the default, and what the list cannot show', async () => {
+      await open('/?sort=pushed&type=private&language=cobol&page=9&utm_source=chat');
+      await answer(many(60));
+      expect(names()[0]).toBe('r51');
+      expect(current()).toBe('3');
+      expect(select('Type').value).toBe('all');
+      expect(select('Language').value).toBe('');
+      expect(url()).toBe('/?page=3');
+    });
+
+    it('leaves the URL as it is until the repositories are there', async () => {
+      await open('/?language=rust&utm_source=chat');
+      expect(url()).toBe('/?language=rust&utm_source=chat');
+      state.set({ status: 'error', failure: 'github' });
+      await fixture.whenStable();
+      expect(url()).toBe('/?language=rust&utm_source=chat');
+    });
+
+    it('keeps a language the URL names while the repositories load, whatever else is chosen', async () => {
+      await open('/?language=rust');
+      await choose('Sort', 'name');
+      expect(url()).toBe('/?language=rust&sort=name');
+      await answer([repository('widget', { language: 'Rust' }), repository('docs')]);
+      expect(names()).toEqual(['widget']);
+      expect(url()).toBe('/?language=Rust&sort=name');
+    });
+
+    it('names each choice in the URL, from the first page', async () => {
+      await answer([...many(60), repository('widget', { language: 'Rust', fork: true, stars: 3 })]);
+      await click(page('Page 2'));
+      expect(url()).toBe('/?page=2');
+      await choose('Type', 'forks');
+      expect(url()).toBe('/?type=forks');
+      await choose('Language', 'Rust');
+      expect(url()).toBe('/?type=forks&language=Rust');
+      await choose('Sort', 'stars');
+      await type('WID');
+      expect(url()).toBe('/?q=WID&type=forks&language=Rust&sort=stars');
+      expect(names()).toEqual(['widget']);
+      await choose('Language', '');
+      await choose('Type', 'all');
+      await choose('Sort', 'pushed');
+      await type('');
+      expect(url()).toBe('/');
+    });
+
+    it('keeps what is typed as it is typed', async () => {
+      await answer([repository('api'), repository('docs')]);
+      await type('api ');
+      expect(url()).toBe('/?q=api');
+      expect(search().value).toBe('api ');
+      expect(names()).toEqual(['api']);
+      // Repository names have no colon: the search box does not read GitHub's qualifiers.
+      await type('lang:r');
+      expect(search().value).toBe('lang:r');
+      expect(names()).toEqual([]);
+    });
+
+    it('goes back to each view chosen before, and forward again', async () => {
+      await answer(many(60));
+      await choose('Sort', 'name');
+      await click(page('Page 3'));
+      expect(url()).toBe('/?sort=name&page=3');
+
+      await back();
+      expect(url()).toBe('/?sort=name');
+      expect(current()).toBe('1');
+      await back();
+      expect(url()).toBe('/');
+      expect(select('Sort').value).toBe('pushed');
+      expect(names()[0]).toBe('r01');
+
+      await forward();
+      expect(select('Sort').value).toBe('name');
+      await forward();
+      expect(current()).toBe('3');
+      expect(names()[0]).toBe('r51');
+      // Back and Forward leave the page where it is.
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+    });
+
+    it('steps back over a search as a whole, not letter by letter', async () => {
+      await open('/?sort=name');
+      await answer([repository('rocket'), repository('docs')]);
+      await type('r');
+      await type('ro');
+      await type('roc');
+      expect(url()).toBe('/?q=roc&sort=name');
+
+      await back();
+      expect(url()).toBe('/?sort=name');
+      expect(search().value).toBe('');
+      expect(names()).toEqual(['docs', 'rocket']);
+
+      // A search after Back is a step of its own.
+      await type('d');
+      expect(url()).toBe('/?q=d&sort=name');
+      await back();
+      expect(url()).toBe('/?sort=name');
+    });
+
+    it('makes a step of a search after another choice', async () => {
+      await answer([repository('rocket'), repository('docs')]);
+      await type('r');
+      await choose('Sort', 'name');
+      await type('ro');
+      expect(url()).toBe('/?q=ro&sort=name');
+      await back();
+      expect(url()).toBe('/?q=r&sort=name');
+      expect(search().value).toBe('r');
+    });
+
+    it('tells a link to the page the view it shows (FR-SHARE-06)', async () => {
+      const view = TestBed.inject(TabView);
+      expect(view.query()).toBe('');
+      await answer([repository('widget', { language: 'C#' })]);
+      await choose('Language', 'C#');
+      await type('wid');
+      expect(view.query()).toBe('?q=wid&language=C%23');
+      fixture.destroy();
+      expect(view.query()).toBe('');
+    });
   });
 });

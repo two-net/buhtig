@@ -5,7 +5,7 @@ import { Bar, BarChart } from '../chart/hbars';
 import { ChartTable } from '../chart/table';
 import { OrganizationData } from '../dashboard/data';
 import { HighlightedRepository, OrganizationHighlights } from '../dashboard/resources';
-import { organizationTabPath } from '../dashboard/tabs';
+import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber, list, weekDate } from '../format/format';
 import { HighlightsFrame } from '../highlights/frame';
@@ -231,6 +231,7 @@ export class OrganizationWeeks {
 })
 export class OrganizationMostActive {
   private readonly data = inject(OrganizationData);
+  private readonly links = dashboardLinks();
   protected readonly commitsLabel = commitsLabel;
 
   protected readonly highlights = emptyWhen(
@@ -244,7 +245,7 @@ export class OrganizationMostActive {
     this.active().map((repository) => ({
       label: named(repository),
       value: repository.commits,
-      link: repository.path,
+      link: this.links.at(repository.path),
     })),
   );
 
@@ -290,7 +291,7 @@ export class OrganizationMostActive {
           @for (repository of year.fastestGrowing; track repository.name) {
             <li [style.--i]="$index">
               <app-icon name="up" />
-              <a [routerLink]="repository.path">{{ repository.name }}</a>
+              <a [routerLink]="links.at(repository.path)">{{ repository.name }}</a>
               @if (repository.visibility !== 'public') {
                 <span class="label">{{ VISIBILITY[repository.visibility] }}</span>
               }
@@ -307,6 +308,7 @@ export class OrganizationMostActive {
 })
 export class OrganizationFastestGrowing {
   private readonly data = inject(OrganizationData);
+  protected readonly links = dashboardLinks();
 
   protected readonly highlights = emptyWhen(
     this.data.highlights(),
@@ -363,7 +365,10 @@ export class OrganizationHighlightsTab {
   protected readonly data = inject(OrganizationData);
   private readonly highlights = this.data.highlights();
 
-  protected readonly path = computed(() => organizationTabPath(this.data.login(), 'highlights'));
+  private readonly links = dashboardLinks();
+  protected readonly path = computed(() =>
+    this.links.organization(this.data.login(), 'highlights'),
+  );
   protected readonly year = computed(() => loaded(this.highlights));
 
   /** The notice of an organization with more repositories than BuhTig reads, if it has. */

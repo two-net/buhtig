@@ -19,6 +19,7 @@ import {
   SHORTCUTS_UNAVAILABLE,
   TOKEN_TEXTS,
 } from './signed-in-messages';
+import { TRY_DEMO } from './messages';
 
 @Component({
   imports: [SignedInHome],
@@ -260,9 +261,10 @@ describe('SignedInHome', () => {
     fixture.componentInstance.recent.set([]);
     await fixture.whenStable();
     expect(cards()).toEqual([]);
-    expect(element().querySelector('.dash-main .empty-note')!.textContent?.trim()).toBe(
-      NOTHING_RECENT,
-    );
+    const note = element().querySelector('.dash-main .empty-note')!;
+    expect(note.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${NOTHING_RECENT} ${TRY_DEMO}`);
+    // With a demo on sample data to try instead (FR-DEMO-01).
+    expect(note.querySelector('a')?.getAttribute('href')).toBe('/-/demo');
   });
 
   it('says what a personal access token would add, by the state of the one saved (FR-PAT-01)', async () => {

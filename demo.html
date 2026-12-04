@@ -1298,6 +1298,11 @@ function currentPath() {
   const raw = location.hash.replace(/^#\/?/, '');
   try { return decodeURI(raw); } catch (e) { return raw; }
 }
+/** `path` and its query, such as `?q=api`, or ''. */
+function splitQuery(path) {
+  const at = path.indexOf('?');
+  return at < 0 ? [path, ''] : [path.slice(0, at), path.slice(at)];
+}
 function go(path, opts = {}) {
   const target = '#/' + String(path || '').replace(/^#?\/?/, '');
   if (opts.replace) { history.replaceState(null, '', target); render(); }
@@ -1319,8 +1324,9 @@ function parseRoute(path) {
     const t = (seg[2] || '').toLowerCase(), u = (seg[3] || '').toLowerCase();
     const tab = t === 'repositories' ? 'repositories' : t === 'people' ? 'people'
       : t === 'insights' && (!u || u === 'activity') ? 'highlights' : 'overview';
-    if (tab !== 'overview' && seg.length === 3) return { view: 'org', org: seg[1], tab };
-    return { redirect: tab === 'overview' ? seg[1] : 'orgs/' + seg[1] + '/' + ORG_TABS[tab] };
+    if (tab !== 'overview' && seg.length === 3) return { view: 'org', org: seg[1], tab, params };
+    // A redirect to the Repositories tab keeps its view, as the server's does (FR-NAV-07).
+    return { redirect: tab === 'overview' ? seg[1] : 'orgs/' + seg[1] + '/' + ORG_TABS[tab] + (tab === 'repositories' && q ? '?' + q : '') };
   }
   if (seg.length === 1) return { view: 'org', org: seg[0], tab: 'overview' };
   const tab = repoTabFor(seg.slice(2));
@@ -1362,8 +1368,8 @@ function render() {
   quiet = !!resKey && resKey === lastResKey;
   lastResKey = resKey;
   const app = $('#app');
-  const samePage = lastPath === path;
-  lastPath = path;
+  const samePage = lastPath === splitQuery(path)[0];
+  lastPath = splitQuery(path)[0];
   app.textContent = '';
   if (!samePage && !glideFrom) window.scrollTo(0, 0);
   if (route.view === 'home') { glideFrom = null; viewHome(app); return; }
@@ -1375,7 +1381,7 @@ function render() {
   }
   if (route.view === 'compare') { viewCompare(app, route.sides, seq); return; }
   if (route.view === 'repo') { viewRepo(app, route.owner, route.repo, seq, route.tab); return; }
-  viewOrg(app, route.org, seq, route.tab);
+  viewOrg(app, route.org, seq, route.tab, route.params);
 }
 
 function shell(app, opts) {
@@ -2100,7 +2106,8 @@ function headActions(kind, full, res, roastable) {
     roastable && playful() ? roastToggle() : null,
     h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open on GitHub'));
 }
-// Share copies the dashboard's link. The demo has no server to draw summary cards (FR-SHARE-06).
+// Share copies the dashboard's link, with the view that its tab keeps in it (FR-NAV-07). The demo
+// has no server to draw summary cards (FR-SHARE-06).
 function shareButton() {
   return h('button', {
     class: 'btn ghost small', type: 'button', onclick: () => {
@@ -2456,7 +2463,7 @@ function repoCard(r, lc) {
       h('span', null, icon('star'), fmtCompact(r.stars)), h('span', null, icon('fork'), fmtCompact(r.forks))));
 }
 
-async function viewOrg(app, login, seq, tab = 'overview') {
+async function viewOrg(app, login, seq, tab = 'overview', params = new URLSearchParams()) {
   document.title = `${login} · BuhTig`;
   const main = shell(app, { search: login, crumbs: [{ label: login, path: login }], tabs: orgTabs(login, tab) });
   const wrap = h('div', { class: 'container' });
@@ -2477,7 +2484,8 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   }
   const org = res.data.org, all = res.data.repos;
   const canon = tab === 'overview' ? org.login : 'orgs/' + org.login + '/' + ORG_TABS[tab];
-  if (canon !== currentPath()) history.replaceState(null, '', '#/' + canon);
+  const [here, query] = splitQuery(currentPath());
+  if (canon !== here) history.replaceState(null, '', '#/' + canon + query);
   document.title = `${tab === 'overview' ? '' : { highlights: 'Highlights', repositories: 'Repositories', people: 'People' }[tab] + ' · '}${org.name} · BuhTig`;
   recordHistory('org', org.login);
   const sv = $('.hdr input');
@@ -2494,7 +2502,7 @@ async function viewOrg(app, login, seq, tab = 'overview') {
   const later = (ms, fn) => setTimeout(() => { if (seq === renderSeq) fn(); }, ms);
   const run = (fn, a, z) => (instant ? fn() : later(latency(a, z), fn));
 
-  if (tab === 'repositories') { wrap.append(repoListPanel(org, all, lc)); return; }
+  if (tab === 'repositories') { wrap.append(repoListPanel(org, all, lc, params)); return; }
   if (tab === 'highlights') { orgHighlights(wrap, org, repos, truncated, { run, instant, animate }); return; }
   if (tab === 'people') {
     wrap.append(h('section', { class: 'stack-v', 'aria-label': 'People' },
@@ -2797,11 +2805,61 @@ function pageList(cur, total) {
   }
   return out;
 }
-function repoListPanel(org, all, lc) {
-  const st = { q: '', type: 'all', lang: 'all', sort: 'pushed', page: 0 };
+/* The tab's view is in its URL, in GitHub's parameter names, so that a filtered link opens the
+   same view, as does GitHub's own, which puts it all in q (FR-NAV-07). Defaults are left out, and
+   what the list cannot show is ignored. */
+const VIEW_TYPES = { all: 'all', public: 'public', private: 'private', internal: 'private', sources: 'sources', source: 'sources', forks: 'forks', fork: 'forks', archived: 'archived' };
+const VIEW_SORTS = { pushed: 'pushed', updated: 'pushed', name: 'name', stars: 'stars', stargazers: 'stars' };
+const QUALIFIED_TYPES = { 'archived:true': 'archived', 'fork:true': 'forks', 'fork:only': 'forks', 'fork:false': 'sources', 'visibility:public': 'public', 'is:public': 'public', 'visibility:private': 'private', 'visibility:internal': 'private', 'is:private': 'private', 'is:internal': 'private' };
+function readRepoView(params) {
+  const words = [], types = new Set();
+  let lang, sort;
+  for (const [, negated, key, quoted, word] of (params.get('q') || '').matchAll(/(?:(-?)([a-z][\w-]*):)?(?:"([^"]*)"?|(\S+))/gi)) {
+    const value = quoted ?? word;
+    if (key === undefined) { if (quoted !== undefined || !value.includes(':')) words.push(value); continue; }
+    if (negated) continue;
+    const k = key.toLowerCase(), v = value.toLowerCase();
+    if (QUALIFIED_TYPES[k + ':' + v]) types.add(QUALIFIED_TYPES[k + ':' + v]);
+    if ((k === 'lang' || k === 'language') && lang === undefined) lang = value || undefined;
+    if (k === 'sort' && sort === undefined) sort = { stars: 'stars', 'name-asc': 'name' }[v];
+  }
+  const type = VIEW_TYPES[(params.get('type') || '').toLowerCase()];
+  const order = VIEW_SORTS[(params.get('sort') || '').toLowerCase()];
+  const page = /^\d+$/.test(params.get('page') || '') ? Number(params.get('page')) : 0;
+  return {
+    q: words.filter(Boolean).join(' '),
+    type: type && type !== 'all' ? type : ['archived', 'forks', 'sources', 'public', 'private'].find(t => types.has(t)) || 'all',
+    lang: params.get('language') || lang || 'all',
+    sort: order && order !== 'pushed' ? order : sort || 'pushed',
+    page: Number.isSafeInteger(page) && page >= 1 ? page - 1 : 0,
+  };
+}
+function repoViewQuery(st) {
+  const params = new URLSearchParams();
+  if (st.q.trim()) params.set('q', st.q.trim());
+  if (st.type !== 'all') params.set('type', st.type);
+  if (st.lang !== 'all') params.set('language', st.lang);
+  if (st.sort !== 'pushed') params.set('sort', st.sort);
+  if (st.page > 0) params.set('page', String(st.page + 1));
+  const query = params.toString();
+  return query ? '?' + query : '';
+}
+function repoListPanel(org, all, lc, params = new URLSearchParams()) {
+  const st = readRepoView(params);
   const PER = 25;
   const langs = [...new Set(all.map(r => r.language).filter(Boolean))].sort();
   const hasPrivate = all.some(r => r.visibility !== 'public');
+  // What the list cannot show is ignored: a language spelled otherwise is GitHub's spelling.
+  st.lang = st.lang === 'all' ? 'all' : langs.find(l => l.toLowerCase() === st.lang.toLowerCase()) || 'all';
+  if (!hasPrivate && (st.type === 'public' || st.type === 'private')) st.type = 'all';
+  // Typing goes into the history once, as it starts, and the rest of it replaces that entry.
+  let typing = false;
+  const write = replace => {
+    const [here, query] = splitQuery(currentPath());
+    const wanted = repoViewQuery(st);
+    if (query === wanted) return;
+    history[replace ? 'replaceState' : 'pushState'](null, '', '#/' + here + wanted);
+  };
   const q = h('input', { class: 'input', type: 'search', placeholder: 'Find a repository…', 'aria-label': 'Find a repository' });
   const sel = (label, opts) => h('select', { class: 'select', 'aria-label': label }, opts.map(([v, t]) => h('option', { value: v }, t)));
   const typeSel = sel('Type', [['all', 'All'], ...(hasPrivate ? [['public', 'Public'], ['private', 'Private and internal']] : []), ['sources', 'Sources'], ['forks', 'Forks'], ['archived', 'Archived']]);
@@ -2824,18 +2882,22 @@ function repoListPanel(org, all, lc) {
     info.textContent = rows.length ? `${fmtInt(rows.length)} ${rows.length === 1 ? 'repository' : 'repositories'}${term ? ` matching “${st.q.trim()}”` : ''}, page ${st.page + 1} of ${pages}` : '';
     pager.textContent = '';
     if (pages > 1) {
-      const btn = (label, page, attrs = {}) => h('button', Object.assign({ type: 'button', onclick: () => { st.page = page; paint(true); } }, attrs), label);
+      const btn = (label, page, attrs = {}) => h('button', Object.assign({ type: 'button', onclick: () => { typing = false; st.page = page; paint(true); write(false); } }, attrs), label);
       pager.append(btn([icon('chevl'), 'Previous'], st.page - 1, { disabled: st.page === 0 }));
       pageList(st.page, pages).forEach(p => pager.append(p === '…' ? h('span', { class: 'gap' }, '…') : btn(String(p + 1), p, { 'aria-current': p === st.page ? 'page' : null, 'aria-label': `Page ${p + 1}` })));
       pager.append(btn(['Next', icon('chevr')], st.page + 1, { disabled: st.page >= pages - 1 }));
     }
     if (focusTop) q.scrollIntoView({ block: 'start', behavior: motionOK() ? 'smooth' : 'auto' });
   }
-  q.addEventListener('input', () => { st.q = q.value; st.page = 0; paint(); });
-  typeSel.addEventListener('change', () => { st.type = typeSel.value; st.page = 0; paint(); });
-  langSel.addEventListener('change', () => { st.lang = langSel.value; st.page = 0; paint(); });
-  sortSel.addEventListener('change', () => { st.sort = sortSel.value; st.page = 0; paint(); });
+  const change = (apply, replace = false) => { apply(); st.page = 0; paint(); write(replace); };
+  q.addEventListener('input', () => { change(() => { st.q = q.value; }, typing); typing = true; });
+  typeSel.addEventListener('change', () => { typing = false; change(() => { st.type = typeSel.value; }); });
+  langSel.addEventListener('change', () => { typing = false; change(() => { st.lang = langSel.value; }); });
+  sortSel.addEventListener('change', () => { typing = false; change(() => { st.sort = sortSel.value; }); });
+  q.value = st.q; typeSel.value = st.type; langSel.value = st.lang; sortSel.value = st.sort;
   paint();
+  // The URL says the view as BuhTig writes it: no defaults, nothing ignored, and a page there is.
+  write(true);
   return h('section', { class: 'repo-panel', 'aria-label': 'Repositories' }, h('div', { class: 'filters' }, q, typeSel, langSel, sortSel), info, list, pager);
 }
 

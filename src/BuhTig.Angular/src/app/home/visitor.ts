@@ -7,12 +7,13 @@ import { Search } from '../search/search';
 import { Seasons } from '../surprise/seasons';
 import { Surprise } from '../surprise/surprise';
 import { Wordmark } from '../wordmark/wordmark';
-import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY } from './messages';
+import { DEMO_PATH } from '../dashboard/tabs';
+import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY, TRY_DEMO } from './messages';
 
 /**
  * The visitor's home page (UI-02): BuhTig's wordmark, what it does, and the search box with "Show
- * dashboard", repositories to try that others opened here lately, and "Surprise me"
- * (FR-SRCH-10). Below, what BuhTig shows, and a footer with About and Privacy, which says that
+ * dashboard", repositories to try that others opened here lately, or, when there are none, a demo
+ * on sample data (FR-DEMO-01), and "Surprise me" (FR-SRCH-10). Below, what BuhTig shows, and a footer with About and Privacy, which says that
  * BuhTig is not GitHub's (UI-08).
  */
 @Component({
@@ -41,6 +42,8 @@ import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY } from './messages';
             @for (repository of tries(); track repository.name) {
               <a [routerLink]="'/' + repository.name">{{ repository.name }}</a>
             }
+          } @else if (recent()) {
+            <a [routerLink]="DEMO_PATH"><app-icon name="sparkle" />{{ TRY_DEMO }}</a>
           }
           @defer (on immediate) {
             <app-surprise />
@@ -86,6 +89,8 @@ export class VisitorHome {
   protected readonly HEADLINE = HEADLINE;
   protected readonly LEDE = LEDE;
   protected readonly TRY = TRY;
+  protected readonly TRY_DEMO = TRY_DEMO;
+  protected readonly DEMO_PATH = DEMO_PATH;
   protected readonly FEATURES = FEATURES;
   protected readonly NOT_AFFILIATED = NOT_AFFILIATED;
 }

@@ -2,7 +2,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Avatar } from '../avatar/avatar';
 import { RepositoryData } from '../dashboard/data';
-import { repositoryTabPath } from '../dashboard/tabs';
+import { dashboardLinks } from '../dashboard/links';
 import { RelativeTime } from '../format/relative-time';
 import { emptyWhen } from '../widget/load';
 import { Loaded, Widget } from '../widget/widget';
@@ -82,7 +82,10 @@ export class RepositoryCommits {
   readonly footer = input(false);
 
   protected readonly commits = emptyWhen(this.data.commits(), (commits) => commits.length === 0);
-  protected readonly activityLink = computed(() => repositoryTabPath(this.data.name(), 'activity'));
+  private readonly links = dashboardLinks();
+  protected readonly activityLink = computed(() =>
+    this.links.repository(this.data.name(), 'activity'),
+  );
 
   protected readonly NO_COMMITS = NO_COMMITS;
   protected readonly NO_MESSAGE = NO_MESSAGE;

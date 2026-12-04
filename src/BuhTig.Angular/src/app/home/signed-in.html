@@ -83,7 +83,9 @@
           }
         </ul>
       } @else {
-        <p class="empty-note">{{ NOTHING_RECENT }}</p>
+        <p class="empty-note">
+          {{ NOTHING_RECENT }} <a [routerLink]="DEMO_PATH">{{ TRY_DEMO }}</a>
+        </p>
       }
     }
   </div>

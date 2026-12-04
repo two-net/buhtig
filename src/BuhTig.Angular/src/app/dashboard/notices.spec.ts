@@ -5,11 +5,14 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Clock } from '../format/clock';
 import { relativeTime, timeUntil } from '../format/format';
+import { SAMPLE_DATA } from './links';
 import {
   AUTHORIZE_SSO,
   AUTHORIZE_TOKEN,
+  OPEN_REAL_DASHBOARD,
   REPLACE_BEFORE,
   REPLACE_TOKEN,
+  SAMPLE_DATA_NOTICE,
   SIGN_IN_FOR_FRESH,
   SSO_REQUIRED,
   TOKEN_REFUSED,
@@ -176,5 +179,33 @@ describe('Notices', () => {
       staleData('').slice(0, 20),
       TOKEN_REFUSED.slice(0, 20),
     ]);
+  });
+
+  it('says first that sample data is made up, and leads to a real dashboard (FR-DEMO-04)', async () => {
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', component: Blank }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Clock, useValue: { now: signal(now) } },
+        { provide: SAMPLE_DATA, useValue: true },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(Host);
+    await fixture.whenStable();
+    expect(said()).toEqual([[`${SAMPLE_DATA_NOTICE} ${OPEN_REAL_DASHBOARD}`, 'note', '', '/']]);
+    await viewer(token('invalid', null));
+    expect(said().map(([text]) => text?.slice(0, 20))).toEqual([
+      SAMPLE_DATA_NOTICE.slice(0, 20),
+      TOKEN_REJECTED.slice(0, 20),
+    ]);
+  });
+
+  it('says nothing of sample data elsewhere', async () => {
+    await viewer(null);
+    expect(said()).toEqual([]);
   });
 });

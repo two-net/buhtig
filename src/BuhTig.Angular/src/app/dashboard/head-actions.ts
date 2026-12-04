@@ -5,6 +5,7 @@ import { RoastToggle } from '../roast/toggle';
 import { Resource } from '../search/parse';
 import { Playful } from '../surprise/playful';
 import { CompareButton } from './compare-button';
+import { SAMPLE_DATA } from './links';
 import { OPEN_ON_GITHUB, UPDATED } from './messages';
 import { Pin } from './pin';
 import { Refresh } from './refresh';
@@ -14,28 +15,34 @@ import { Share } from './share';
  * What a dashboard's head offers beside its resource: when its data was fetched (FR-DATA-06),
  * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), Share, with its summary card for
  * a public resource (FR-SHARE-06), Compare, with another resource of its kind (FR-COMP-02), and
- * its page on GitHub. On the Overview in playful mode, Roast or toast too (FR-ROAST-01).
+ * its page on GitHub. On the Overview in playful mode, Roast or toast too (FR-ROAST-01). On
+ * sample data, Roast or toast alone, as the rest is GitHub's or the server's (FR-DEMO-05): they
+ * are not there at all, as Pin asks the server for the user's pins as it comes.
  */
 @Component({
   selector: 'app-head-actions',
   imports: [CompareButton, Icon, Pin, Refresh, RelativeTime, RoastToggle, Share],
   template: `
     <div class="actions">
-      <div class="freshness">
-        @if (fetchedAt(); as fetchedAt) {
-          <span>{{ UPDATED }} <app-relative-time [value]="fetchedAt" /></span>
-        }
-        <app-refresh [resource]="resource()" (refreshed)="refreshed.emit()" />
-      </div>
-      <app-pin [resource]="resource()" />
-      <app-share [kind]="resource().kind" [name]="path().slice(1)" [card]="card()" />
-      <app-compare-button [resource]="resource()" />
+      @if (!sample) {
+        <div class="freshness">
+          @if (fetchedAt(); as fetchedAt) {
+            <span>{{ UPDATED }} <app-relative-time [value]="fetchedAt" /></span>
+          }
+          <app-refresh [resource]="resource()" (refreshed)="refreshed.emit()" />
+        </div>
+        <app-pin [resource]="resource()" />
+        <app-share [kind]="resource().kind" [name]="path().slice(1)" [card]="card()" />
+        <app-compare-button [resource]="resource()" />
+      }
       @if (roast() && playful()) {
         <app-roast-toggle />
       }
-      <a class="btn sm" [href]="'https://github.com' + path()">
-        <app-icon name="external" />{{ OPEN_ON_GITHUB }}
-      </a>
+      @if (!sample) {
+        <a class="btn sm" [href]="'https://github.com' + path()">
+          <app-icon name="external" />{{ OPEN_ON_GITHUB }}
+        </a>
+      }
     </div>
   `,
   styles: ':host { display: contents; }',
@@ -56,6 +63,7 @@ export class HeadActions {
   readonly refreshed = output();
 
   protected readonly playful = inject(Playful).enabled;
+  protected readonly sample = inject(SAMPLE_DATA);
   protected readonly UPDATED = UPDATED;
   protected readonly OPEN_ON_GITHUB = OPEN_ON_GITHUB;
 }

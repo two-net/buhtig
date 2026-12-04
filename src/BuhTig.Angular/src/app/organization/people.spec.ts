@@ -26,15 +26,15 @@ describe('OrganizationPeople', () => {
   });
 
   const element = () => fixture.nativeElement as HTMLElement;
-  /** The members shown, as their links' text and where they lead. */
+  /** The members shown, as their text and where their links lead, if they are links. */
   const people = () =>
-    [...element().querySelectorAll('.people-grid a')].map((link) => [
-      link.textContent?.trim(),
-      link.getAttribute('href'),
+    [...element().querySelectorAll('.people-grid li > *')].map((person) => [
+      person.textContent?.trim(),
+      person.getAttribute('href'),
     ]);
   const more = () => element().querySelector('.count-note')?.textContent?.trim();
 
-  /** `count` members, the first without a page that the server gives. */
+  /** `count` members, the first without a page, as in the demo. */
   function members(count: number): Members['members'] {
     return Array.from({ length: count }, (_, i) => ({
       login: `member-${i}`,
@@ -57,7 +57,8 @@ describe('OrganizationPeople', () => {
   it('shows the members the viewer may see, each leading to their profile on GitHub (FR-ORG-07)', async () => {
     await answer(3, 3);
     expect(people()).toEqual([
-      ['@member-0', 'https://github.com/member-0'],
+      // Without a page, as of the demo's made-up people, not a link (FR-DEMO-05).
+      ['@member-0', null],
       ['@member-1', 'https://github.com/member-1?tab=profile'],
       ['@member-2', 'https://github.com/member-2?tab=profile'],
     ]);

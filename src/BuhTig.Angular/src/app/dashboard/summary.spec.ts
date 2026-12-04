@@ -128,6 +128,13 @@ describe('followSummary', () => {
     expect(moves()).toEqual(['/acme/widget/issues']);
   });
 
+  it('keeps the query and the fragment as it moves (FR-NAV-07)', async () => {
+    await make('/ACME/Widget/issues?q=api&page=2#top');
+    await answer({ name: 'acme/widget' });
+    expect(moves()).toEqual(['/acme/widget/issues?q=api&page=2#top']);
+    await vi.waitFor(() => expect(router.url).toBe('/acme/widget/issues?q=api&page=2#top'));
+  });
+
   it('stays where it is already, whatever the query and fragment', async () => {
     await make('/acme/widget/issues?q=1#top');
     http.expectOne('/-/api/repositories/ACME/Widget').flush({ name: 'acme/widget' });

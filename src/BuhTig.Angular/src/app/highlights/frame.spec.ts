@@ -1,6 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { SAMPLE_DATA } from '../dashboard/links';
 import { Clock } from '../format/clock';
+import { SAMPLE_DATA_LABEL } from '../messages';
 import { HighlightsFrame } from './frame';
 import { highlightsOf, madeWith, period } from './messages';
 
@@ -59,5 +61,24 @@ describe('HighlightsFrame', () => {
     now.set(Date.parse('2026-11-20T00:00:00Z'));
     await fixture.whenStable();
     expect(covered()).toBe(period(new Date('2025-12-07'), new Date('2026-11-29')));
+  });
+
+  it('says that sample data is sample data, beside its period and where it is (FR-DEMO-04)', async () => {
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Clock, useValue: { now } },
+        { provide: SAMPLE_DATA, useValue: true },
+      ],
+    });
+    fixture = TestBed.createComponent(Host);
+    await cover('2025-11-09', '2026-11-01');
+    expect(covered()).toBe(
+      `${period(new Date('2025-11-09'), new Date('2026-11-07'))} · ${SAMPLE_DATA_LABEL}`,
+    );
+    expect(element().querySelector('footer')?.textContent?.trim()).toBe(
+      `${madeWith(`${location.host}/acme/widget/pulse`)} · ${SAMPLE_DATA_LABEL}`,
+    );
   });
 });

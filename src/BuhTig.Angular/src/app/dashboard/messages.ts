@@ -40,6 +40,11 @@ export function heldData(age: string): string {
 
 export const SIGN_IN_FOR_FRESH = 'Sign in for fresh numbers';
 
+/** What a dashboard of the demo says above its head (FR-DEMO-04). */
+export const SAMPLE_DATA_NOTICE =
+  "Sample data: a made-up organization, with its repositories and people. None of it comes from GitHub, and none of it goes to BuhTig's server.";
+export const OPEN_REAL_DASHBOARD = 'Open a real dashboard';
+
 /** FR-DATA-05: saved data, shown while GitHub fails. */
 export function staleData(age: string): string {
   return `GitHub can't be reached right now. Showing saved data from ${age}.`;
