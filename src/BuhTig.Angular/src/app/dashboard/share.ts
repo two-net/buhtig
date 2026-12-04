@@ -6,14 +6,18 @@ import { Toasts } from '../toast/toasts';
 import {
   BADGE,
   BADGE_FIGURE,
+  BOTH_THEMES,
   CARD,
+  CARD_CODE_FORMAT,
   CARD_COPIED,
   CARD_COPY_FAILED,
+  CARD_LAYOUT,
   CARD_THEME,
   CODE_COPIED,
   CODE_COPY_FAILED,
   CODE_FORMAT,
   COMMITS,
+  COMPACT,
   COPY_CODE,
   COPY_IMAGE,
   COPY_LINK,
@@ -23,6 +27,7 @@ import {
   DOWNLOAD_SVG,
   EMBED_CODE,
   HTML,
+  LARGE,
   LIGHT,
   LINK,
   LINK_COPIED,
@@ -45,8 +50,20 @@ export type Theme = 'light' | 'dark';
 /** The figure that a repository's badge shows (FR-SHARE-07), as its file is named. */
 export type Metric = 'stars' | 'commits' | 'release' | 'pulls';
 
+/** How a card is laid out: as a link preview, or about a README's column wide (FR-SHARE-01). */
+export type Layout = 'large' | 'compact';
+
 /** The kind of code that shows a badge on another site (FR-SHARE-09). */
 export type CodeFormat = 'markdown' | 'html';
+
+/**
+ * The kind of code that shows a card on another site (FR-SHARE-09): as a badge's, or HTML that
+ * shows the card in the theme of the reader's system, light or dark.
+ */
+export type CardFormat = CodeFormat | 'picture';
+
+/** What the server writes into the page when `sharing.embeds` is `false` (FR-SHARE-10). */
+const NO_EMBEDS = 'meta[name="buhtig-embeds"][content="off"]';
 
 /** What is loaded of an image: it is loading, shown, or missing, as when the server has none. */
 type Loading = 'loading' | 'shown' | 'missing';
@@ -55,10 +72,13 @@ let count = 0;
 
 /**
  * The button that shares a dashboard (FR-SHARE-06), and the dialog it opens: the link to the page,
- * to copy, which opens the view that the tab shows (FR-NAV-07), and the dashboard's summary card, in the light or the dark theme, to copy or download
- * (FR-SHARE-01). The card is offered for a public resource alone, and only once the server has
- * one to show: it has none when the shared cache holds nothing fresh of the dashboard, as when a
- * token user's PAT fetched it, nor in private mode (FR-SHARE-03).
+ * to copy, which opens the view that the tab shows (FR-NAV-07), and the dashboard's summary card,
+ * large or compact, in the light or the dark theme, to copy or download (FR-SHARE-01). The card is
+ * offered for a public resource alone, and only once the server has one to show: it has none when
+ * the shared cache does not hold the dashboard, as when a token user's PAT fetched it, nor in
+ * private mode (FR-SHARE-03). With it comes the code, in Markdown, in HTML, or in HTML that follows
+ * the reader's theme, that shows it on another site, such as a README, linked to the dashboard,
+ * where it keeps up to date; but not when the instance has embeds turned off (FR-SHARE-10).
  *
  * For a public repository, the dialog also offers a badge of one of its figures, and the code, in
  * Markdown or HTML, that shows it on another site, linked to the dashboard (FR-SHARE-09). It too
@@ -93,29 +113,48 @@ let count = 0;
           @if (urls(); as urls) {
             <div class="share-head">
               <span class="share-label" [id]="id + '-card'">{{ CARD }}</span>
-              <div class="seg" role="radiogroup" [attr.aria-label]="CARD_THEME">
-                @for (option of themes; track option.theme) {
-                  <label>
-                    <input
-                      type="radio"
-                      [name]="id + '-theme'"
-                      [value]="option.theme"
-                      [checked]="theme() === option.theme"
-                      (change)="theme.set(option.theme)"
-                    />{{ option.label }}
-                  </label>
-                }
+              <div class="share-segs">
+                <div class="seg" role="radiogroup" [attr.aria-label]="CARD_LAYOUT">
+                  @for (option of layouts; track option.layout) {
+                    <label>
+                      <input
+                        type="radio"
+                        [name]="id + '-layout'"
+                        [value]="option.layout"
+                        [checked]="layout() === option.layout"
+                        (change)="layout.set(option.layout)"
+                      />{{ option.label }}
+                    </label>
+                  }
+                </div>
+                <div class="seg" role="radiogroup" [attr.aria-label]="CARD_THEME">
+                  @for (option of themes; track option.theme) {
+                    <label>
+                      <input
+                        type="radio"
+                        [name]="id + '-theme'"
+                        [value]="option.theme"
+                        [checked]="theme() === option.theme"
+                        (change)="theme.set(option.theme)"
+                      />{{ option.label }}
+                    </label>
+                  }
+                </div>
               </div>
             </div>
             @if (state() === 'missing') {
               <p class="share-none">{{ NO_CARD }}</p>
             } @else {
-              <div class="share-card" [class.skel]="state() === 'loading'">
+              <div
+                class="share-card"
+                [class.compact]="layout() === 'compact'"
+                [class.skel]="state() === 'loading'"
+              >
                 <img
                   [src]="urls.svg"
                   [alt]="alt()"
-                  width="1200"
-                  height="630"
+                  [attr.width]="layout() === 'large' ? 1200 : null"
+                  [attr.height]="layout() === 'large' ? 630 : null"
                   (load)="state.set('shown')"
                   (error)="state.set('missing')"
                 />
@@ -134,6 +173,36 @@ let count = 0;
                     <app-icon name="download" />{{ DOWNLOAD_SVG }}
                   </a>
                 </div>
+                @if (cardCode(); as code) {
+                  <div class="share-head">
+                    <label class="share-label" [for]="id + '-card-embed'">{{ EMBED_CODE }}</label>
+                    <div class="seg" role="radiogroup" [attr.aria-label]="CARD_CODE_FORMAT">
+                      @for (option of cardFormats; track option.format) {
+                        <label>
+                          <input
+                            type="radio"
+                            [name]="id + '-card-format'"
+                            [value]="option.format"
+                            [checked]="cardFormat() === option.format"
+                            (change)="cardFormat.set(option.format)"
+                          />{{ option.label }}
+                        </label>
+                      }
+                    </div>
+                  </div>
+                  <div class="share-link">
+                    <input
+                      class="input"
+                      readonly
+                      [id]="id + '-card-embed'"
+                      [value]="code"
+                      (focus)="select($event)"
+                    />
+                    <button type="button" class="btn sm" (click)="copyCode(code)">
+                      <app-icon name="copy" />{{ COPY_CODE }}
+                    </button>
+                  </div>
+                }
               }
             }
           }
@@ -226,11 +295,23 @@ export class Share {
   /** The theme the card is shown and offered in: the operating system's, at first. */
   protected readonly theme = signal<Theme>(this.preferred());
 
-  /** Whether the card in the theme has loaded, or is missing, which it is in either theme. */
-  protected readonly state = linkedSignal<Theme, 'loading' | 'shown' | 'missing'>({
-    source: this.theme,
+  /** How the card is laid out. */
+  protected readonly layout = signal<Layout>('large');
+
+  /**
+   * Whether the card in the theme and the layout has loaded, or is missing, which it is in every
+   * theme and layout.
+   */
+  protected readonly state = linkedSignal<string, Loading>({
+    source: computed(() => `${this.theme()} ${this.layout()}`),
     computation: (_, previous) => (previous?.value === 'missing' ? 'missing' : 'loading'),
   });
+
+  /** Whether the instance lets other sites show its cards and badges (FR-SHARE-10). */
+  private readonly embeds = this.document.head.querySelector(NO_EMBEDS) === null;
+
+  /** The kind of code offered for the card. */
+  protected readonly cardFormat = signal<CardFormat>('markdown');
 
   protected readonly heading = computed(() => shareHeading(this.name()));
   protected readonly alt = computed(() => cardAlt(this.kind(), this.name()));
@@ -273,17 +354,44 @@ export class Share {
     return { src: path, alt, code };
   });
 
-  /** Where the card is, as an SVG and as a PNG, in the theme. */
+  /** Where the card is, as an SVG and as a PNG, in the theme and the layout. */
   protected readonly urls = computed(() => {
     const card = this.card();
     if (card === undefined) {
       return undefined;
     }
-    const theme = this.theme();
-    return {
-      svg: `/-/card${card}?theme=${theme}`,
-      png: `/-/card${card}?theme=${theme}&format=png`,
-    };
+    const svg = `/-/card${card}?theme=${this.theme()}${this.compact()}`;
+    return { svg, png: `${svg}&format=png` };
+  });
+
+  /**
+   * The code that shows the card on another site, linked to the dashboard, in the layout and, but
+   * for the code that follows the reader's theme, in the theme; or `undefined` if there is no card
+   * to show there.
+   */
+  protected readonly cardCode = computed(() => {
+    const card = this.card();
+    if (card === undefined || !this.embeds) {
+      return undefined;
+    }
+    const src = (theme: Theme) =>
+      `${this.origin()}/-/card${card}${query([
+        theme === 'dark' ? 'theme=dark' : '',
+        this.layout() === 'compact' ? 'layout=compact' : '',
+      ])}`;
+    const [alt, href] = [this.alt(), `${this.origin()}${card}`];
+    switch (this.cardFormat()) {
+      case 'markdown':
+        return `[![${markdown(alt)}](${src(this.theme())})](${href})`;
+      case 'html':
+        return `<a href="${html(href)}"><img src="${html(src(this.theme()))}" alt="${html(alt)}"></a>`;
+      case 'picture':
+        return (
+          `<a href="${html(href)}"><picture>` +
+          `<source media="(prefers-color-scheme: dark)" srcset="${html(src('dark'))}">` +
+          `<img src="${html(src('light'))}" alt="${html(alt)}"></picture></a>`
+        );
+    }
   });
 
   /** Whether the browser can copy an image (FR-SHARE-06). */
@@ -293,6 +401,17 @@ export class Share {
   protected readonly themes: { theme: Theme; label: string }[] = [
     { theme: 'light', label: LIGHT },
     { theme: 'dark', label: DARK },
+  ];
+
+  protected readonly layouts: { layout: Layout; label: string }[] = [
+    { layout: 'large', label: LARGE },
+    { layout: 'compact', label: COMPACT },
+  ];
+
+  protected readonly cardFormats: { format: CardFormat; label: string }[] = [
+    { format: 'markdown', label: MARKDOWN },
+    { format: 'html', label: HTML },
+    { format: 'picture', label: BOTH_THEMES },
   ];
 
   protected readonly metrics: { metric: Metric; label: string }[] = [
@@ -328,9 +447,18 @@ export class Share {
     this.open.set(true);
   }
 
-  /** The name a downloaded card is saved under, such as `owner-repo-dark.png`. */
+  /**
+   * The name a downloaded card is saved under, such as `owner-repo-dark.png`, or
+   * `owner-repo-compact-dark.png` if compact.
+   */
   protected file(extension: 'png' | 'svg'): string {
-    return `${this.name().replace('/', '-')}-${this.theme()}.${extension}`;
+    const layout = this.layout() === 'compact' ? '-compact' : '';
+    return `${this.name().replace('/', '-')}${layout}-${this.theme()}.${extension}`;
+  }
+
+  /** What a card's URL adds to choose the layout: nothing for the large card. */
+  private compact(): string {
+    return this.layout() === 'compact' ? '&layout=compact' : '';
   }
 
   protected select(event: FocusEvent): void {
@@ -395,6 +523,8 @@ export class Share {
   protected readonly COPY_LINK = COPY_LINK;
   protected readonly CARD = CARD;
   protected readonly CARD_THEME = CARD_THEME;
+  protected readonly CARD_LAYOUT = CARD_LAYOUT;
+  protected readonly CARD_CODE_FORMAT = CARD_CODE_FORMAT;
   protected readonly COPY_IMAGE = COPY_IMAGE;
   protected readonly DOWNLOAD_PNG = DOWNLOAD_PNG;
   protected readonly DOWNLOAD_SVG = DOWNLOAD_SVG;
@@ -406,6 +536,12 @@ export class Share {
   protected readonly CODE_FORMAT = CODE_FORMAT;
   protected readonly COPY_CODE = COPY_CODE;
   protected readonly DONE = DONE;
+}
+
+/** A URL's query of the `parameters` that are not empty, such as `?a=1&b=2`, or nothing. */
+function query(parameters: string[]): string {
+  const chosen = parameters.filter((parameter) => parameter !== '');
+  return chosen.length === 0 ? '' : `?${chosen.join('&')}`;
 }
 
 /** `text` as Markdown shows it, in a link's or an image's text. */

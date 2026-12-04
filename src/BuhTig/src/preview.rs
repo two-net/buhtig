@@ -203,7 +203,7 @@ impl Previews {
     ) -> Option<Value> {
         let resource = github::Path::new(segments).ok()?;
         match self.cache.fresh_shared(dashboard, &resource).await {
-            Ok(data) => data,
+            Ok(data) => data.map(|data| data.data),
             Err(error) => {
                 error!("cannot read a link preview: {error}");
                 None

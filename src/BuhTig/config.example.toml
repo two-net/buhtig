@@ -93,11 +93,14 @@ encryption_key = "CHANGE-ME"
 # animations = true
 
 [sharing]
-# true gives each public repository badges of its figures, such as its stars,
-# that other sites and READMEs can show: /-/badge/{owner}/{repo}/stars.svg.
-# A badge shows what the cache holds of a repository already opened here, and
-# asks GitHub at most once per cache.ttl for each figure, however often it is
-# shown. false turns badges off. In private mode there are none either way.
+# true lets other sites and READMEs show public dashboards' summary cards,
+# /-/card/{owner}/{repo}, and repositories' badges of their figures, such as
+# their stars, /-/badge/{owner}/{repo}/stars.svg, which keep up to date. A card
+# or a badge shows what the cache holds of a resource already opened here, and
+# cards and badges ask GitHub at most once per cache.ttl for each figure
+# between them, however often they are shown. false turns badges off, and keeps
+# cards to what the cache holds fresh, as link previews show it, without asking
+# GitHub. In private mode there are none either way.
 # embeds = true
 
 [log]

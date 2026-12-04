@@ -4,17 +4,20 @@ import { Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE_FIGURE,
+  BOTH_THEMES,
   CARD_COPIED,
   CARD_COPY_FAILED,
   CODE_COPIED,
   CODE_COPY_FAILED,
   COMMITS,
+  COMPACT,
   COPY_CODE,
   COPY_IMAGE,
   DARK,
   DONE,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
+  LARGE,
   LIGHT,
   HTML,
   LINK_COPIED,
@@ -69,6 +72,7 @@ describe('Share', () => {
   afterEach(() => {
     clipboard(undefined);
     vi.unstubAllGlobals();
+    document.head.querySelector('meta[name="buhtig-embeds"]')?.remove();
   });
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -93,6 +97,7 @@ describe('Share', () => {
     await fixture.whenStable();
   }
 
+  const cardCode = () => element().querySelector<HTMLInputElement>('input[id$="-card-embed"]');
   const badge = () => element().querySelector<HTMLImageElement>('.share-badge img');
   const code = () => element().querySelector<HTMLInputElement>('.share-link input[id$="-code"]');
 
@@ -245,6 +250,114 @@ describe('Share', () => {
     await fixture.whenStable();
     await open();
     expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it("offers the card compact, about a README's column wide (FR-SHARE-01)", async () => {
+    await open();
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    await loaded('load');
+    await theme(COMPACT);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light&layout=compact');
+    // As tall as what it shows, so of no size until it has loaded.
+    expect(image()?.hasAttribute('width')).toBe(false);
+    expect(image()?.hasAttribute('height')).toBe(false);
+    expect([...image()!.parentElement!.classList]).toEqual(['share-card', 'compact', 'skel']);
+    expect(button(DOWNLOAD_PNG)).toBeUndefined();
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [
+        '/-/card/acme/widget?theme=light&layout=compact&format=png',
+        'Acme-Widget-compact-light.png',
+      ],
+      ['/-/card/acme/widget?theme=light&layout=compact', 'Acme-Widget-compact-light.svg'],
+    ]);
+    await theme(DARK);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark&layout=compact');
+    await theme(LARGE);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it('offers the code that shows the card elsewhere, where it keeps up to date (FR-SHARE-09)', async () => {
+    const [origin, alt] = [location.origin, cardAlt('repository', 'Acme/Widget')];
+    await open();
+    expect(cardCode()).toBeNull();
+    await loaded('load');
+    expect(cardCode()?.readOnly).toBe(true);
+    expect(cardCode()?.value).toBe(
+      `[![${alt}](${origin}/-/card/acme/widget)](${origin}/acme/widget)`,
+    );
+
+    await theme(COMPACT);
+    expect(cardCode()).toBeNull();
+    await loaded('load');
+    await theme(DARK);
+    await loaded('load');
+    expect(cardCode()?.value).toBe(
+      `[![${alt}](${origin}/-/card/acme/widget?theme=dark&layout=compact)](${origin}/acme/widget)`,
+    );
+    await theme(HTML);
+    expect(cardCode()?.value).toBe(
+      `<a href="${origin}/acme/widget">` +
+        `<img src="${origin}/-/card/acme/widget?theme=dark&amp;layout=compact" alt="${alt}"></a>`,
+    );
+    // In the theme of the reader's system, whichever the dialog shows.
+    await theme(BOTH_THEMES);
+    expect(cardCode()?.value).toBe(
+      `<a href="${origin}/acme/widget"><picture>` +
+        '<source media="(prefers-color-scheme: dark)" ' +
+        `srcset="${origin}/-/card/acme/widget?theme=dark&amp;layout=compact">` +
+        `<img src="${origin}/-/card/acme/widget?layout=compact" alt="${alt}"></picture></a>`,
+    );
+    await theme(LARGE);
+    await loaded('load');
+    expect(cardCode()?.value).toBe(
+      `<a href="${origin}/acme/widget"><picture>` +
+        '<source media="(prefers-color-scheme: dark)" ' +
+        `srcset="${origin}/-/card/acme/widget?theme=dark">` +
+        `<img src="${origin}/-/card/acme/widget" alt="${alt}"></picture></a>`,
+    );
+  });
+
+  it("escapes what the card's code says, and copies it", async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    clipboard({ writeText });
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('<[A]> & "B"');
+    fixture.componentInstance.card.set('/acme');
+    await open();
+    await loaded('load');
+    expect(cardCode()?.value).toContain(
+      '[![Summary card of the GitHub organization <\\[A\\]> & "B":',
+    );
+    await theme(HTML);
+    expect(cardCode()?.value).toContain(
+      'alt="Summary card of the GitHub organization &lt;[A]&gt; &amp; &quot;B&quot;:',
+    );
+    button(COPY_CODE)!.click();
+    await vi.waitFor(() => expect(toasts()).toEqual([[CODE_COPIED, 'check']]));
+    expect(writeText).toHaveBeenCalledWith(cardCode()!.value);
+  });
+
+  it('offers no code for the card where the instance keeps it from other sites (FR-SHARE-10)', async () => {
+    const tag = document.createElement('meta');
+    tag.name = 'buhtig-embeds';
+    tag.content = 'off';
+    document.head.append(tag);
+    await create();
+    await open();
+    await loaded('load');
+    expect(cardCode()).toBeNull();
+    expect(button(COPY_CODE)).toBeUndefined();
+    // The card is offered to copy and download still.
+    expect(button(DOWNLOAD_PNG)).toBeDefined();
   });
 
   /** What `fetch` answers with `status`: the tests' jsdom has no `Response` of its own. */

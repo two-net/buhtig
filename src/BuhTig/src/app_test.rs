@@ -17,7 +17,7 @@ use crate::crypto::Sealer;
 use crate::github::stub::{Stub, answer, client};
 use crate::session::{self, Profile, Sessions};
 use crate::test_cluster::cluster;
-use crate::ui::Ui;
+use crate::ui::{self, Ui};
 use crate::{db, web};
 
 /// What Mona signed in with, which sees public data only (A-03).
@@ -34,7 +34,8 @@ const APP: &str = "Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=";
 /// private one and an internal one. Only Hubot's PAT finds the last two, or lists them
 /// among Octo's repositories. `octo/leaky` is private too, yet GitHub gives it to any
 /// credential, as it might to one with more access than BuhTig asks for. `kin/open` is
-/// another account's public repository, to compare with Octo's. Anything else is not found.
+/// another account's public repository, to compare with Octo's. `octo/public` has open pull
+/// requests and commit activity, and no release. Anything else is not found.
 fn github() -> Arc<Stub> {
     Stub::new(|request: &Request<_>| {
         let pat = request
@@ -46,7 +47,16 @@ fn github() -> Arc<Stub> {
         } else {
             &["public"]
         };
+        let query = request.uri().query().unwrap_or_default();
         match request.uri().path() {
+            "/search/issues" if query.contains("repo%3Aocto%2Fpublic+is%3Apr") => {
+                answer(200, &[], r#"{"total_count": 2, "items": []}"#)
+            }
+            "/repos/octo/public/stats/commit_activity" => answer(
+                200,
+                &[],
+                r#"[{"week": 1730592000, "total": 3, "days": [0, 1, 0, 1, 0, 1, 0]}]"#,
+            ),
             "/user" if pat => answer(
                 200,
                 &[("x-oauth-scopes", "repo, read:org")],
@@ -519,15 +529,18 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
     assert_eq!(served.stub.urls(), Vec::<String>::new());
 }
 
-/// FR-SHARE-01 and FR-SHARE-03: in public mode, a public dashboard that was opened lately
-/// has a card, as an SVG or a PNG, in either theme, which its link preview shows
-/// (FR-NAV-06). It is drawn from the shared cache, without asking GitHub. A dashboard that
-/// no one opened, or a private repository, has none.
+/// FR-SHARE-01, FR-SHARE-02, FR-SHARE-03 and FR-SHARE-11: in public mode, a public dashboard
+/// that was opened has a card, as an SVG or a PNG, in either theme and layout, of the
+/// figures chosen, which its link preview shows (FR-NAV-06). What is fresh in the shared
+/// cache costs GitHub nothing. A dashboard that no one opened, or a private repository, has
+/// none. An animated card brings its own policy, which lets its CSS apply.
 #[tokio::test(flavor = "multi_thread")]
 async fn public_dashboards_have_cards() {
     let served = serve("public").await;
     for path in [
         "/-/api/repositories/octo/public",
+        "/-/api/repositories/octo/public/stats",
+        "/-/api/repositories/octo/public/commit-activity",
         "/-/api/repositories/octo/leaky",
         "/-/api/organizations/octo/repositories",
     ] {
@@ -539,24 +552,50 @@ async fn public_dashboards_have_cards() {
         ("/-/card/octo/public", "image/svg+xml"),
         ("/-/card/octo/public?theme=dark", "image/svg+xml"),
         ("/-/card/octo/public?theme=dark&format=png", "image/png"),
+        (
+            "/-/card/octo/public?layout=compact&show=stars,activity",
+            "image/svg+xml",
+        ),
+        ("/-/card/octo/public?layout=compact&format=png", "image/png"),
         ("/-/card/octo?format=png&v=2", "image/png"),
+        ("/-/card/octo?layout=compact&show=top", "image/svg+xml"),
     ] {
         let image = served.image(path).await;
         assert_eq!(image.status, 200, "{path}: {image:?}");
         assert_eq!(image.content_type.as_deref(), Some(content_type), "{path}");
         assert_eq!(
             image.cache_control.as_deref(),
-            Some("public, max-age=300"),
+            Some("public, max-age=300, stale-while-revalidate=86400"),
             "{path}"
         );
+        assert!(!image.headers.contains_key("set-cookie"), "{path}");
         match content_type {
             "image/png" => assert_eq!(&image.bytes[..8], b"\x89PNG\r\n\x1a\n", "{path}"),
             _ => assert!(image.bytes.starts_with(b"<svg role=\"img\""), "{path}"),
         }
     }
+    for path in [
+        "/-/card/octo/public?animate=1",
+        "/-/card/octo?layout=compact&animate=1",
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        let svg = String::from_utf8(image.bytes).unwrap();
+        assert!(svg.contains("<style>"), "{path}: {svg}");
+        let policy = image.headers["content-security-policy"].to_str().unwrap();
+        assert!(
+            policy.starts_with("default-src 'none'; style-src 'sha256-"),
+            "{path}: {policy}"
+        );
+    }
     for (path, status) in [
         ("/-/card/octo/public?theme=sepia", 400),
         ("/-/card/octo/public?format=gif", 400),
+        ("/-/card/octo/public?layout=tiny", 400),
+        ("/-/card/octo/public?show=stars,watchers", 400),
+        ("/-/card/octo/public?show=top", 400),
+        ("/-/card/octo/public?animate=1&format=png", 400),
+        ("/-/card/octo?show=forks", 400),
         ("/-/card/-octo", 400),
         ("/-/card/octo/a%20b", 400),
         ("/-/card/octo/secret", 404),
@@ -568,6 +607,7 @@ async fn public_dashboards_have_cards() {
         assert_eq!(image.status, status, "{path}: {image:?}");
         assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
     }
+    assert_eq!(served.stub.urls(), read);
 
     let page = served.get(&VISITOR, "/octo/public").await;
     assert!(
@@ -686,7 +726,10 @@ async fn public_repositories_have_badges() {
     let image = served.image("/-/badge/octo/public/stars.svg?v=2").await;
     assert_eq!(image.status, 200, "{image:?}");
     assert_eq!(image.content_type.as_deref(), Some("image/svg+xml"));
-    assert_eq!(image.cache_control.as_deref(), Some("public, max-age=300"));
+    assert_eq!(
+        image.cache_control.as_deref(),
+        Some("public, max-age=300, stale-while-revalidate=86400")
+    );
     assert!(
         image.bytes.starts_with(
             b"<svg role=\"img\" aria-label=\"octo/public has 7 stars. Badge by BuhTig.\""
@@ -714,18 +757,61 @@ async fn public_repositories_have_badges() {
     assert_eq!(served.stub.urls(), read);
 }
 
-/// FR-SHARE-10: an operator may turn badges off. Cards stay.
+/// FR-SHARE-03: a card of a dashboard that was opened reads, once per `cache.ttl`, what it
+/// shows that the shared cache lacks, even what no one opened, so that it keeps up to date
+/// in a README whether or not anyone opens the dashboard.
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_read_what_they_show() {
+    let served = serve("public").await;
+    served
+        .get(&VISITOR, "/-/api/repositories/octo/public")
+        .await;
+    let read = served.stub.urls();
+    for _ in 0..3 {
+        let card = served.image("/-/card/octo/public?show=issues,pulls").await;
+        assert_eq!(card.status, 200, "{card:?}");
+        assert_eq!(
+            card.cache_control.as_deref(),
+            Some("public, max-age=300, stale-while-revalidate=86400")
+        );
+    }
+    assert_eq!(
+        served.stub.urls()[read.len()..],
+        [
+            "https://api.github.com/search/issues?q=repo%3Aocto%2Fpublic+is%3Apr+is%3Aopen&per_page=1"
+        ]
+    );
+}
+
+/// FR-SHARE-10: an operator may turn badges off, and cards that keep up to date with them.
+/// Cards stay, of what is fresh, as link previews show them, and never ask GitHub, and the
+/// app's page says so, so that Share offers no code to embed them.
 #[tokio::test(flavor = "multi_thread")]
 async fn operators_may_turn_badges_off() {
     let served = serve_with("public", "[sharing]\nembeds = false").await;
     served
         .get(&VISITOR, "/-/api/repositories/octo/public")
         .await;
+    let read = served.stub.urls();
     let image = served.image("/-/badge/octo/public/stars.svg").await;
     assert_eq!(image.status, 404, "{image:?}");
     assert_eq!(image.cache_control.as_deref(), Some("no-store"));
     let card = served.image("/-/card/octo/public").await;
     assert_eq!(card.status, 200, "{card:?}");
+    // What is not fresh is left out, and kept only briefly.
+    let card = served.image("/-/card/octo/public?show=issues,pulls").await;
+    assert_eq!(card.status, 200, "{card:?}");
+    assert_eq!(
+        card.cache_control.as_deref(),
+        Some("public, max-age=60, stale-while-revalidate=86400")
+    );
+    assert_eq!(served.stub.urls(), read);
+    let page = served.get(&VISITOR, "/octo/public").await;
+    assert!(page.body.contains(ui::NO_EMBEDS), "{page:?}");
+    assert!(page.body.contains("og:image"), "{page:?}");
+
+    let page = serve("public").await.get(&VISITOR, "/").await;
+    assert!(!page.body.contains("buhtig-embeds"), "{page:?}");
 }
 
 /// FR-SHARE-03 and FR-SHARE-10: in private mode, there are no cards and no badges. Visitors

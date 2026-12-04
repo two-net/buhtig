@@ -19,8 +19,8 @@
 //! (FR-PAT-07).
 //!
 //! Visitors may fetch only so much from GitHub (FR-DATA-10, FR-DATA-11). Once they may not,
-//! they are served what the cache has, however old, as during an outage. Badges fetch as
-//! visitors do, held back only by the reserve (FR-SHARE-08).
+//! they are served what the cache has, however old, as during an outage. Badges and summary
+//! cards fetch as visitors do, held back only by the reserve (FR-SHARE-03, FR-SHARE-08).
 //!
 //! Requests that miss the same data in the same scope at the same time wait for one fetch
 //! (FR-DATA-08). Those fetches, and the marks that limit refreshes (FR-DATA-07), are held
@@ -75,26 +75,27 @@ pub enum Viewer {
         pat: Secret<String>,
         sign_in: Secret<String>,
     },
-    /// A badge, for whoever shows it (FR-SHARE-08): no user, the shared cache, and BuhTig's
-    /// application credential, as for a visitor. Unlike a visitor's, its fetches count
-    /// towards no one's limit, since an image proxy makes all of a badge's readers one
-    /// visitor. They are held back only by the reserve (FR-DATA-11), and a badge bounds
-    /// them itself.
-    Badge,
+    /// An image that other sites show, a badge or a summary card, for whoever shows it
+    /// (FR-SHARE-03, FR-SHARE-08): no user, the shared cache, and BuhTig's application
+    /// credential, as for a visitor. Unlike a visitor's, its fetches count towards no one's
+    /// limit, since an image proxy makes all of an image's readers one visitor. They are
+    /// held back only by the reserve (FR-DATA-11), and the image bounds them itself
+    /// ([`crate::card::refresh`]).
+    Embed,
 }
 
 impl Viewer {
     /// The signed-in user's `users.id`, unless the viewer is a visitor.
     pub fn user_id(&self) -> Option<i64> {
         match self {
-            Viewer::Visitor(_) | Viewer::Badge => None,
+            Viewer::Visitor(_) | Viewer::Embed => None,
             Viewer::SignedIn { user_id, .. } | Viewer::TokenUser { user_id, .. } => Some(*user_id),
         }
     }
 
     fn scope(&self) -> Scope {
         match self {
-            Viewer::Visitor(_) | Viewer::Badge | Viewer::SignedIn { .. } => Scope::Shared,
+            Viewer::Visitor(_) | Viewer::Embed | Viewer::SignedIn { .. } => Scope::Shared,
             Viewer::TokenUser { user_id, .. } => Scope::User(*user_id),
         }
     }
@@ -102,7 +103,7 @@ impl Viewer {
     /// The token the viewer's requests carry, if any.
     fn token(&self) -> Option<&Secret<String>> {
         match self {
-            Viewer::Visitor(_) | Viewer::Badge => None,
+            Viewer::Visitor(_) | Viewer::Embed => None,
             Viewer::SignedIn { sign_in, .. } => Some(sign_in),
             Viewer::TokenUser { pat, .. } => Some(pat),
         }
@@ -119,7 +120,7 @@ impl Viewer {
     fn pat(&self) -> Option<i64> {
         match self {
             Viewer::TokenUser { credential_id, .. } => Some(*credential_id),
-            Viewer::Visitor(_) | Viewer::Badge | Viewer::SignedIn { .. } => None,
+            Viewer::Visitor(_) | Viewer::Embed | Viewer::SignedIn { .. } => None,
         }
     }
 }
@@ -680,23 +681,28 @@ impl Cache {
 
     /// One resource, for a dashboard, as the shared cache holds it while it is fresh,
     /// without asking GitHub: public data (FR-DATA-04) that anyone may be shown, as in a
-    /// link preview (FR-NAV-06). Nothing is fetched, so no visitor's load counts.
-    pub async fn fresh_shared(&self, dashboard: &str, path: &Path) -> Result<Option<Value>, Error> {
+    /// link preview (FR-NAV-06). Nothing is fetched, so no visitor's load counts, and
+    /// `stale` is `None`.
+    pub async fn fresh_shared(
+        &self,
+        dashboard: &str,
+        path: &Path,
+    ) -> Result<Option<Cached<Value>>, Error> {
         self.shared(dashboard, path, &ChronoUtc::now).await
     }
 
     /// A resource that may not exist, such as a repository's latest release, as
-    /// [`Cache::fresh_shared`] reads one: `None` if nothing fresh is held, `Some(None)` if
-    /// GitHub found nothing there.
+    /// [`Cache::fresh_shared`] reads one: `None` if nothing fresh is held, `None` in its data
+    /// if GitHub found nothing there.
     pub async fn fresh_shared_optional(
         &self,
         dashboard: &str,
         path: &Path,
-    ) -> Result<Option<Option<Value>>, Error> {
+    ) -> Result<Option<Cached<Option<Value>>>, Error> {
         let value = self
             .shared_value(Fetch::Optional(path), dashboard, &ChronoUtc::now)
             .await?;
-        Ok(value.and_then(value_optional))
+        Ok(value.and_then(|value| read_as(value, value_optional)))
     }
 
     /// A list, of at most `limit` items with only their `fields`, as
@@ -707,21 +713,22 @@ impl Cache {
         path: &Path,
         limit: usize,
         fields: &[&str],
-    ) -> Result<Option<List>, Error> {
+    ) -> Result<Option<Cached<List>>, Error> {
         let fetch = Fetch::List {
             path,
             limit,
             fields,
         };
         let value = self.shared_value(fetch, dashboard, &ChronoUtc::now).await?;
-        Ok(value.and_then(value_list))
+        Ok(value.and_then(|value| read_as(value, value_list)))
     }
 
     /// One resource as the shared cache holds it, however old, without asking GitHub: what
-    /// a badge shows of a repository that it may not refresh just now, and how it tells
-    /// that the repository was opened on this BuhTig at all (FR-SHARE-08). Like
-    /// [`Cache::fresh_shared`], it holds public data alone (FR-DATA-04).
-    pub async fn stored_shared(&self, path: &Path) -> Result<Option<Value>, Error> {
+    /// a badge or a summary card shows of a resource that it may not refresh just now, and
+    /// how it tells that the resource was opened on this BuhTig at all (FR-SHARE-03,
+    /// FR-SHARE-08). Like [`Cache::fresh_shared`], it holds public data alone
+    /// (FR-DATA-04), and its `stale` is `None`: whoever reads it tells whether it is fresh.
+    pub async fn stored_shared(&self, path: &Path) -> Result<Option<Cached<Value>>, Error> {
         self.stored_shared_value(Fetch::One(path)).await
     }
 
@@ -730,9 +737,9 @@ impl Cache {
     pub async fn stored_shared_optional(
         &self,
         path: &Path,
-    ) -> Result<Option<Option<Value>>, Error> {
+    ) -> Result<Option<Cached<Option<Value>>>, Error> {
         let value = self.stored_shared_value(Fetch::Optional(path)).await?;
-        Ok(value.and_then(value_optional))
+        Ok(value.and_then(|value| read_as(value, value_optional)))
     }
 
     /// A list, as [`Cache::stored_shared`] reads one, however old, and as
@@ -742,22 +749,22 @@ impl Cache {
         path: &Path,
         limit: usize,
         fields: &[&str],
-    ) -> Result<Option<List>, Error> {
+    ) -> Result<Option<Cached<List>>, Error> {
         let fetch = Fetch::List {
             path,
             limit,
             fields,
         };
         let value = self.stored_shared_value(fetch).await?;
-        Ok(value.and_then(value_list))
+        Ok(value.and_then(|value| read_as(value, value_list)))
     }
 
-    async fn stored_shared_value(&self, fetch: Fetch<'_>) -> Result<Option<Value>, Error> {
+    async fn stored_shared_value(&self, fetch: Fetch<'_>) -> Result<Option<Cached<Value>>, Error> {
         let entry = self.stored(Scope::Shared, &fetch.key(), fetch).await?;
         // As a safeguard, as in `shared_value`.
         Ok(entry
-            .map(|entry| entry.data)
-            .filter(|data| !marks_private(data)))
+            .filter(|entry| !marks_private(&entry.data))
+            .map(|entry| cached(entry, None)))
     }
 
     async fn shared(
@@ -765,7 +772,7 @@ impl Cache {
         dashboard: &str,
         path: &Path,
         clock: &Clock,
-    ) -> Result<Option<Value>, Error> {
+    ) -> Result<Option<Cached<Value>>, Error> {
         self.shared_value(Fetch::One(path), dashboard, clock).await
     }
 
@@ -775,14 +782,14 @@ impl Cache {
         fetch: Fetch<'_>,
         dashboard: &str,
         clock: &Clock,
-    ) -> Result<Option<Value>, Error> {
+    ) -> Result<Option<Cached<Value>>, Error> {
         let entry = self
             .fresh(Scope::Shared, &fetch.key(), fetch, dashboard, clock)
             .await?;
         // As a safeguard: nothing marked private is stored there in the first place.
         Ok(entry
-            .map(|entry| entry.data)
-            .filter(|data| !marks_private(data)))
+            .filter(|entry| !marks_private(&entry.data))
+            .map(|entry| cached(entry, None)))
     }
 
     async fn optional(
@@ -887,7 +894,7 @@ impl Cache {
         dashboard: &str,
         now: DateTimeUtc,
     ) -> Result<(), Refused> {
-        if matches!(viewer, Viewer::Visitor(_) | Viewer::Badge) {
+        if matches!(viewer, Viewer::Visitor(_) | Viewer::Embed) {
             return Err(Refused::SignInRequired);
         }
         let id = (viewer.scope(), mark(dashboard));
@@ -971,7 +978,7 @@ impl Cache {
                                     self.github.visitor_rate_limit(),
                                     clock(),
                                 ),
-                                Viewer::Badge => {
+                                Viewer::Embed => {
                                     self.visitors.reserve(self.github.visitor_rate_limit())
                                 }
                                 Viewer::SignedIn { .. } | Viewer::TokenUser { .. } => Ok(()),
@@ -1310,6 +1317,15 @@ fn cached(entry: cache_entry::Model, stale: Option<Stale>) -> Cached<Value> {
         fetched_at: entry.fetched_at,
         stale,
     }
+}
+
+/// `cached` with its data read as `read` reads it, if it does.
+fn read_as<T>(cached: Cached<Value>, read: fn(Value) -> Option<T>) -> Option<Cached<T>> {
+    Some(Cached {
+        data: read(cached.data)?,
+        fetched_at: cached.fetched_at,
+        stale: cached.stale,
+    })
 }
 
 /// The key of a dashboard's refresh mark. GitHub's names ignore case.
@@ -1688,7 +1704,8 @@ mod tests {
             path: &Path,
             now: DateTimeUtc,
         ) -> Option<Value> {
-            self.shared(dashboard, path, &move || now).await.unwrap()
+            let cached = self.shared(dashboard, path, &move || now).await.unwrap();
+            cached.map(|cached| cached.data)
         }
     }
 

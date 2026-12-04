@@ -1,25 +1,36 @@
-//! Summary cards of dashboards (FR-SHARE-01 to FR-SHARE-05): an image of a repository's or an
-//! organization's headline figures, at `/-/card/{owner}/{repo}` or `/-/card/{org}`, that
-//! people can post or put in a README, and that is its dashboard's link-preview image
-//! (FR-NAV-06). `?theme=dark` draws it in the dark theme rather than the light one, and
-//! `?format=png` as a PNG rather than an SVG, for the sites that take no SVG. Both are
-//! 1200 by 630 pixels.
+//! Summary cards of dashboards (FR-SHARE-01 to FR-SHARE-05, FR-SHARE-11): an image of a
+//! repository's or an organization's headline figures, at `/-/card/{owner}/{repo}` or
+//! `/-/card/{org}`, that people can post or put in a README, and that is its dashboard's
+//! link-preview image (FR-NAV-06). A card is 1200 by 630 pixels, in the light theme, as an
+//! SVG, with all its figures, unless its query asks otherwise:
 //!
-//! A card tells only what the shared cache holds while it is fresh, as a link preview does
-//! ([`crate::preview`]): public data (FR-DATA-04), no older than what a visitor's dashboard
-//! shows (FR-ACC-07). Serving one never asks GitHub, so a dashboard that no one has opened
-//! within `cache.ttl` has no card, nor does a private resource, nor any in private mode.
-//! Of what the dashboard reads, a card needs only the resource itself; it leaves out what
-//! else is not fresh.
+//! - `?theme=dark` for the dark theme;
+//! - `?format=png` for a PNG, for the sites that take no SVG;
+//! - `?layout=compact` for a card 800 pixels wide, a README's column's width, and as tall as
+//!   what it shows;
+//! - `?show=stars,forks` for some of its figures alone;
+//! - `?animate=1` for an SVG that enters as the dashboard does, its numbers counting up and
+//!   its chart drawing in, unless `ui.animations` is off.
+//!
+//! A card tells what the shared cache holds (FR-DATA-04), so public data alone, of a resource
+//! opened on this BuhTig, however long ago (FR-SHARE-03). It reads only what its figures
+//! need, through the [`Refresher`] that badges read theirs through, which asks GitHub again
+//! for what is no longer fresh, at most once per `cache.ttl`, so that a card in a README
+//! stays up to date. While it cannot, the card shows what it last had, "as of" the day of
+//! the oldest of it. A private resource has no card, and nor has one that only a PAT read,
+//! nor is there any in private mode. With `sharing.embeds` off, a card shows only what is
+//! fresh, and serving it never asks GitHub, as for a link preview ([`crate::preview`]).
 //!
 //! Cards are drawn in process (CON-06), in [`render`], which costs some CPU, so no more
 //! than [`RENDERS`] are drawn at once, and the last [`MEMO`] that were drawn are kept, to
-//! be served again while what they show has not changed (NFR-CAP-01).
+//! be served again while what they show has not changed (NFR-CAP-01), whatever their
+//! layout and figures.
 //!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
 pub mod badge;
 mod draw;
+pub mod refresh;
 mod render;
 
 pub(crate) use render::{HEIGHT, WIDTH};
@@ -30,9 +41,9 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use sea_orm::entity::prelude::ChronoUtc;
+use sea_orm::entity::prelude::DateTimeUtc;
 use sea_orm::sea_query::prelude::chrono::DateTime;
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -40,10 +51,10 @@ use tracing::error;
 use url::Url;
 
 use crate::accounts::is_account_name;
-use crate::cache::Cache;
 use crate::preview::summary;
 use crate::repositories::{self, is_repository_name, names, status, text};
 use crate::{github, organizations};
+use refresh::{Read, Refresher, Resource};
 use render::drawable;
 
 /// Where cards are, before their dashboard's path.
@@ -55,8 +66,26 @@ const RENDERS: usize = 2;
 /// How many of the cards last drawn are kept.
 const MEMO: usize = 64;
 
-/// The longest that those who fetch a card may keep it, if `cache.ttl` is longer.
+/// The longest that those who fetch a card or a badge may keep it, if `cache.ttl` is
+/// longer.
 const MAX_AGE: Duration = Duration::from_secs(5 * 60);
+
+/// How long, in seconds, those who fetch a card or a badge may keep it when it shows what
+/// is not fresh, or not all that it would: briefly, so that they soon ask again.
+const STALE_MAX_AGE: u64 = 60;
+
+/// How long, in seconds, a cache that may no longer keep a card or a badge may still serve
+/// it while it fetches it again, as GitHub's image proxy may for a README: a day, so that a
+/// README shows its last images at once rather than waits for them.
+const REVALIDATE: u64 = 24 * 60 * 60;
+
+/// The figures of a repository's card, by their names in `?show=` (FR-SHARE-02): its stars,
+/// forks, open issues and pull requests, latest release, and commit activity.
+const REPOSITORY_FIGURES: [&str; 6] = ["stars", "forks", "issues", "pulls", "release", "activity"];
+
+/// The figures of an organization's card: its number of public repositories, their total
+/// stars and top language, and the most starred of them.
+const ORGANIZATION_FIGURES: [&str; 4] = ["repositories", "stars", "language", "top"];
 
 // What cards say, kept apart from how they are drawn so that it can be translated
 // (NFR-UX-07).
@@ -72,7 +101,7 @@ const REPOSITORIES: &str = "Public repositories";
 const LANGUAGE: &str = "Top language";
 const MOST_STARRED: &str = "Most starred";
 const ACTIVITY_NONE: &str = "No commits in the last 52 weeks";
-/// When the card was drawn, with `{day}` for the day, such as "1 Dec 2026".
+/// When what the card shows is from, with `{day}` for the day, such as "1 Dec 2026".
 const AS_OF: &str = "As of {day}";
 
 /// The label of a latest release made on `day`.
@@ -115,13 +144,11 @@ fn repository_alt(repository: &Repository) -> String {
     if let Some(forks) = repository.forks {
         parts.push(counted(forks, "fork", "forks"));
     }
-    if let Some(open) = &repository.open {
-        parts.push(counted(open.issues, "open issue", "open issues"));
-        parts.push(counted(
-            open.pulls,
-            "open pull request",
-            "open pull requests",
-        ));
+    if let Some(issues) = repository.issues {
+        parts.push(counted(issues, "open issue", "open issues"));
+    }
+    if let Some(pulls) = repository.pulls {
+        parts.push(counted(pulls, "open pull request", "open pull requests"));
     }
     if let Some(release) = &repository.release {
         parts.push(match &release.day {
@@ -149,21 +176,20 @@ fn organization_alt(organization: &Organization) -> String {
             true => format!("over {count}"),
             false => count,
         });
-        parts.push(format!(
-            "{} in all",
-            counted(repositories.stars, "star", "stars")
-        ));
-        if let Some(language) = &repositories.language {
-            parts.push(format!("mostly in {language}"));
-        }
-        if !repositories.top.is_empty() {
-            let top: Vec<&str> = repositories
-                .top
-                .iter()
-                .map(|(name, _)| name.as_str())
-                .collect();
-            parts.push(format!("most starred: {}", top.join(", ")));
-        }
+    }
+    if let Some(stars) = organization.stars {
+        parts.push(format!("{} in all", counted(stars, "star", "stars")));
+    }
+    if let Some(language) = &organization.language {
+        parts.push(format!("mostly in {language}"));
+    }
+    if !organization.top.is_empty() {
+        let top: Vec<&str> = organization
+            .top
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        parts.push(format!("most starred: {}", top.join(", ")));
     }
     alt(
         &format!("the GitHub organization {}", organization.login),
@@ -248,6 +274,59 @@ impl Format {
     }
 }
 
+/// How a card is laid out: as large as a link preview, or compact, for a README.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Layout {
+    Large,
+    Compact,
+}
+
+/// Which of its figures a card shows (FR-SHARE-02), of those its kind of resource has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Show(u8);
+
+impl Show {
+    const ALL: Show = Show(u8::MAX);
+
+    /// The figures that `list` names, such as `stars,forks`, of `figures`, in any order:
+    /// `None` if it names none, or one that is not among them.
+    fn of(list: &str, figures: &[&str]) -> Option<Show> {
+        let mut shown = 0;
+        for name in list.split(',') {
+            let at = figures.iter().position(|figure| *figure == name)?;
+            shown |= 1 << at;
+        }
+        Some(Show(shown))
+    }
+
+    /// Whether it shows `figure`, of `figures`.
+    fn shows(self, figures: &[&str], figure: &str) -> bool {
+        let at = figures.iter().position(|known| *known == figure);
+        debug_assert!(at.is_some(), "a card has no figure {figure}");
+        at.is_some_and(|at| self.0 & (1 << at) != 0)
+    }
+}
+
+/// What a card's query asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Options {
+    theme: Theme,
+    format: Format,
+    layout: Layout,
+    show: Show,
+    animate: bool,
+}
+
+/// How a card is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Look {
+    theme: Theme,
+    format: Format,
+    layout: Layout,
+    /// Whether it enters with motion, as an SVG.
+    animated: bool,
+}
+
 /// What a card shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Card {
@@ -255,7 +334,7 @@ struct Card {
     /// Where its dashboard is, without the scheme, such as
     /// `buhtig.example.com/owner/repo`.
     address: String,
-    /// The day it was drawn, such as "1 Dec 2026".
+    /// The day that the oldest of what it shows is from, such as "1 Dec 2026".
     day: String,
 }
 
@@ -266,7 +345,7 @@ enum Subject {
 }
 
 /// What a repository's card shows, with the names as GitHub spells them, of which only
-/// the name is sure to be known.
+/// the name is sure to be known: of its figures, those it is to show that it has.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Repository {
     owner: String,
@@ -274,16 +353,11 @@ struct Repository {
     description: Option<String>,
     stars: Option<u64>,
     forks: Option<u64>,
-    open: Option<Open>,
+    issues: Option<u64>,
+    pulls: Option<u64>,
     release: Option<Release>,
     /// Commits in each of the last 52 weeks, oldest first.
     weeks: Option<Vec<u64>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Open {
-    issues: u64,
-    pulls: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -293,39 +367,77 @@ struct Release {
     day: Option<String>,
 }
 
-/// What an organization's card shows.
+/// What an organization's card shows, of its public repositories as its dashboard reads
+/// them (FR-ORG-02), as [`Repository`] has it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Organization {
     login: String,
     /// Its display name, if it has one.
     name: Option<String>,
     description: Option<String>,
-    repositories: Option<Repositories>,
-}
-
-/// An organization's public repositories, as its dashboard reads them (FR-ORG-02).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Repositories {
-    count: u64,
-    /// Whether it has more than BuhTig reads (FR-ORG-08).
-    truncated: bool,
-    stars: u64,
+    repositories: Option<Count>,
+    /// Their stars in all.
+    stars: Option<u64>,
     language: Option<String>,
     /// The most starred, the most first, with their stars.
     top: Vec<(String, u64)>,
 }
 
+/// How many public repositories an organization has.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Count {
+    count: u64,
+    /// Whether it has more than BuhTig reads (FR-ORG-08).
+    truncated: bool,
+}
+
+/// How old what a card shows is: whether all that it needs is fresh, and when GitHub gave
+/// the oldest of it.
+struct Age {
+    fresh: bool,
+    oldest: DateTimeUtc,
+}
+
+impl Age {
+    fn of<T>(read: &Read<T>) -> Age {
+        Age {
+            fresh: read.fresh,
+            oldest: read.fetched_at,
+        }
+    }
+
+    /// Counts in a `read` of what the card needs, of which it may have none.
+    fn add<T>(&mut self, read: Option<&Read<T>>) {
+        match read {
+            Some(read) => {
+                self.fresh &= read.fresh;
+                self.oldest = self.oldest.min(read.fetched_at);
+            }
+            None => self.fresh = false,
+        }
+    }
+}
+
+/// What `read` reads, if it is `wanted`: `None` if it is not, and `Some(None)` if it reads
+/// nothing.
+async fn wanted<T>(wanted: bool, read: impl Future<Output = Option<T>>) -> Option<Option<T>> {
+    match wanted {
+        true => Some(read.await),
+        false => None,
+    }
+}
+
 /// Images drawn in process, such as cards and badges, each `K` once while it is among the
 /// last `memo` drawn, and no more than [`RENDERS`] at once (NFR-CAP-01).
-struct Drawer<K> {
+struct Drawer<K, V> {
     memo: usize,
     renders: Semaphore,
     /// The images last drawn, the last last.
-    drawn: Mutex<VecDeque<(K, Bytes)>>,
+    drawn: Mutex<VecDeque<(K, V)>>,
 }
 
-impl<K: Clone + PartialEq + Send + 'static> Drawer<K> {
-    fn new(memo: usize) -> Drawer<K> {
+impl<K: Clone + PartialEq + Send + 'static, V: Clone + Send + 'static> Drawer<K, V> {
+    fn new(memo: usize) -> Drawer<K, V> {
         Drawer {
             memo,
             renders: Semaphore::new(RENDERS),
@@ -337,8 +449,8 @@ impl<K: Clone + PartialEq + Send + 'static> Drawer<K> {
     async fn image(
         &self,
         key: K,
-        draw: impl FnOnce(&K) -> Result<Vec<u8>, String> + Send + 'static,
-    ) -> Result<Bytes, String> {
+        draw: impl FnOnce(&K) -> Result<V, String> + Send + 'static,
+    ) -> Result<V, String> {
         if let Some(image) = self.drawn(&key) {
             return Ok(image);
         }
@@ -351,13 +463,12 @@ impl<K: Clone + PartialEq + Send + 'static> Drawer<K> {
         let image = tokio::task::spawn_blocking(move || draw(&drawing))
             .await
             .map_err(|error| error.to_string())??;
-        let image = Bytes::from(image);
         self.keep(key, image.clone());
         Ok(image)
     }
 
     /// The image of `key`, if it was drawn lately, which is then the last drawn.
-    fn drawn(&self, key: &K) -> Option<Bytes> {
+    fn drawn(&self, key: &K) -> Option<V> {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
         let at = drawn.iter().position(|(drawn, _)| drawn == key)?;
         let entry = drawn.remove(at)?;
@@ -367,7 +478,7 @@ impl<K: Clone + PartialEq + Send + 'static> Drawer<K> {
     }
 
     /// Keeps the image of `key`, in place of the one drawn longest ago if there are `memo`.
-    fn keep(&self, key: K, image: Bytes) {
+    fn keep(&self, key: K, image: V) {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
         if drawn.len() == self.memo {
             drawn.pop_front();
@@ -376,58 +487,87 @@ impl<K: Clone + PartialEq + Send + 'static> Drawer<K> {
     }
 }
 
+/// A card as drawn: its image, and the Content Security Policy under which its own CSS
+/// applies, if it has any.
+#[derive(Clone)]
+struct Drawn {
+    image: Bytes,
+    policy: Option<HeaderValue>,
+}
+
 pub struct Cards {
-    cache: Arc<Cache>,
+    refresher: Arc<Refresher>,
     /// Where BuhTig is reached, which a card's footer names.
     public_url: Url,
-    /// How long, in seconds, those who fetch a card may keep it.
-    max_age: u64,
-    drawer: Drawer<(Card, Theme, Format)>,
+    /// Whether cards may move, as `ui.animations` says (FR-ANIM-10).
+    animations: bool,
+    drawer: Drawer<(Card, Look), Drawn>,
 }
 
 impl Cards {
-    /// Cards from `cache`, kept by those who fetch them no longer than `ttl`, and not over
-    /// [`MAX_AGE`].
-    pub fn new(cache: Arc<Cache>, public_url: Url, ttl: Duration) -> Cards {
+    /// Cards of what `refresher` reads, that move when asked to if `animations` are on.
+    pub fn new(refresher: Arc<Refresher>, public_url: Url, animations: bool) -> Cards {
         Cards {
-            cache,
+            refresher,
             public_url,
-            max_age: max_age(ttl),
+            animations,
             drawer: Drawer::new(MEMO),
         }
     }
 
-    /// The card of the repository `owner/repo`, if the shared cache holds it fresh. Names
-    /// must be checked.
-    async fn repository(&self, owner: &str, repo: &str) -> Option<Card> {
+    /// The card of the repository `owner/repo` that `show`s some of its figures, and whether
+    /// all it needs is fresh, if the shared cache holds the repository. Names must be
+    /// checked.
+    async fn repository(&self, owner: &str, repo: &str, show: Show) -> Option<(Card, bool)> {
+        let refresher = &self.refresher;
         let dashboard = format!("/{owner}/{repo}");
-        let data = self.one(&dashboard, ["repos", owner, repo]).await?;
+        let path = github::Path::new(["repos", owner, repo]).ok()?;
+        let read = refresher
+            .subject(&dashboard, Resource::Repository, &path)
+            .await?;
+        let data = &read.data;
         let name = data
             .get("full_name")
             .and_then(Value::as_str)
             .filter(|name| names(name).is_some())?;
-        // What is under it is read by the names GitHub gave, as the dashboard reads it.
+        let shows = |figure| show.shows(&REPOSITORY_FIGURES, figure);
+        // What is under it is read by the names GitHub gave, as the dashboard reads it, and
+        // only for the figures shown, so that a card that needs less costs GitHub less.
         let (pulls, latest, activity) = (
             repositories::open_pulls(name),
             repositories::latest_release(name),
             repositories::activity(name),
         );
         let (pulls, latest, activity) = tokio::join!(
-            self.read(&dashboard, &pulls),
-            self.optional(&dashboard, &latest),
-            self.read(&dashboard, &activity),
+            wanted(
+                shows("issues") || shows("pulls"),
+                refresher.one(&dashboard, Resource::Pulls, &pulls),
+            ),
+            wanted(
+                shows("release"),
+                refresher.optional(&dashboard, Resource::Release, &latest),
+            ),
+            wanted(
+                shows("activity"),
+                refresher.one(&dashboard, Resource::Activity, &activity),
+            ),
         );
-        let open = pulls
-            .as_ref()
-            .and_then(repositories::total)
-            .and_then(|pulls| {
-                Some(Open {
-                    issues: repositories::open_issues(&data, pulls)?,
-                    pulls,
-                })
-            });
+        let mut age = Age::of(&read);
+        if let Some(pulls) = &pulls {
+            age.add(pulls.as_ref());
+        }
+        if let Some(latest) = &latest {
+            age.add(latest.as_ref());
+        }
+        if let Some(activity) = &activity {
+            age.add(activity.as_ref());
+        }
+        let open_pulls = pulls
+            .flatten()
+            .and_then(|pulls| repositories::total(&pulls.data));
         let release = latest
             .flatten()
+            .and_then(|latest| latest.data)
             .as_ref()
             .and_then(repositories::release)
             .and_then(|release| {
@@ -440,8 +580,9 @@ impl Cards {
                 })
             });
         let weeks = activity
+            .flatten()
             .as_ref()
-            .and_then(repositories::weeks)
+            .and_then(|activity| repositories::weeks(&activity.data))
             .map(|weeks| {
                 weeks
                     .iter()
@@ -449,85 +590,119 @@ impl Cards {
                     .collect()
             });
         let (owner, repo) = names(name)?;
-        let count = |key| data.get(key).and_then(Value::as_u64);
-        Some(self.card(
-            name,
-            Subject::Repository(Repository {
-                owner: owner.to_owned(),
-                repo: repo.to_owned(),
-                description: described(&data, "description"),
-                stars: count("stargazers_count"),
-                forks: count("forks_count"),
-                open,
-                release,
-                weeks,
-            }),
-        ))
+        let count = |figure, key| match shows(figure) {
+            true => data.get(key).and_then(Value::as_u64),
+            false => None,
+        };
+        let repository = Repository {
+            owner: owner.to_owned(),
+            repo: repo.to_owned(),
+            description: described(data, "description"),
+            stars: count("stars", "stargazers_count"),
+            forks: count("forks", "forks_count"),
+            issues: match shows("issues") {
+                true => open_pulls.and_then(|pulls| repositories::open_issues(data, pulls)),
+                false => None,
+            },
+            pulls: open_pulls.filter(|_| shows("pulls")),
+            release,
+            weeks,
+        };
+        let card = self.card(name, Subject::Repository(repository), age.oldest);
+        Some((card, age.fresh))
     }
 
-    /// The card of the organization `org`, if the shared cache holds it fresh: as its
-    /// dashboard reads it, or else as the search box read it before it opened the dashboard
-    /// (FR-SRCH-06), as a link preview has it. A name must be checked.
-    async fn organization(&self, org: &str) -> Option<Card> {
+    /// The card of the organization `org`, as [`Cards::repository`] has a repository's, if
+    /// the shared cache holds it: as its dashboard reads it, or else as the search box read
+    /// it before it opened the dashboard (FR-SRCH-06), as a link preview has it.
+    async fn organization(&self, org: &str, show: Show) -> Option<(Card, bool)> {
+        let refresher = &self.refresher;
         let dashboard = format!("/{org}");
-        let (data, about) = match self.one(&dashboard, ["orgs", org]).await {
-            Some(data) => (data, "description"),
+        let path = github::Path::new(["orgs", org]).ok()?;
+        let (read, about) = match refresher
+            .subject(&dashboard, Resource::Organization, &path)
+            .await
+        {
+            Some(read) => (read, "description"),
             None => {
-                let data = self.one(&dashboard, ["users", org]).await?;
-                // Users have no dashboards (FR-SRCH-06).
-                if data.get("type").and_then(Value::as_str) != Some("Organization") {
+                // Users have no dashboards (FR-SRCH-06), as what is held tells, so that
+                // asking for one's card costs GitHub nothing.
+                let is_organization =
+                    |data: &Value| data.get("type").and_then(Value::as_str) == Some("Organization");
+                let path = github::Path::new(["users", org]).ok()?;
+                if !is_organization(&refresher.held(&dashboard, &path).await?) {
                     return None;
                 }
+                let read = refresher
+                    .one(&dashboard, Resource::Organization, &path)
+                    .await
+                    .filter(|read| is_organization(&read.data))?;
                 // GitHub gives an organization's description as its `bio` here.
-                (data, "bio")
+                (read, "bio")
             }
         };
-        let login = organizations::login(&data)?;
-        let list = self
-            .cache
-            .fresh_shared_list_of(
-                &dashboard,
-                &organizations::repositories_path(login),
-                self.cache.org_repositories(),
-                &organizations::REPOSITORY_FIELDS,
-            )
-            .await
-            .unwrap_or_else(|error| {
-                error!("cannot read a summary card: {error}");
-                None
-            });
-        let repositories = list.map(|list| {
-            let figures = organizations::figures(&list);
-            let top = organizations::top(&list);
-            let top = top["repositories"].as_array().map(|top| {
-                top.iter()
-                    .filter_map(|repository| {
-                        let name = repository.get("name")?.as_str()?;
-                        Some((name.to_owned(), repository.get("stars")?.as_u64()?))
-                    })
-                    .collect()
-            });
-            Repositories {
-                count: figures["repositories"].as_u64().unwrap_or(0),
-                truncated: figures["truncated"].as_bool().unwrap_or(false),
-                stars: figures["stars"].as_u64().unwrap_or(0),
-                language: figures["top_language"].as_str().and_then(drawable),
-                top: top.unwrap_or_default(),
+        let data = &read.data;
+        let login = organizations::login(data)?;
+        let shows = |figure| show.shows(&ORGANIZATION_FIGURES, figure);
+        let mut age = Age::of(&read);
+        let mut organization = Organization {
+            login: login.to_owned(),
+            name: described(data, "name"),
+            description: described(data, about),
+            repositories: None,
+            stars: None,
+            language: None,
+            top: Vec::new(),
+        };
+        // Every figure is of its repositories.
+        if ORGANIZATION_FIGURES.iter().any(|figure| shows(figure)) {
+            let list = refresher
+                .list_of(
+                    &dashboard,
+                    Resource::Repositories,
+                    &organizations::repositories_path(login),
+                    refresher.cache().org_repositories(),
+                    &organizations::REPOSITORY_FIELDS,
+                )
+                .await;
+            age.add(list.as_ref());
+            if let Some(list) = list.map(|list| list.data) {
+                let figures = organizations::figures(&list);
+                if shows("repositories") {
+                    organization.repositories = Some(Count {
+                        count: figures["repositories"].as_u64().unwrap_or(0),
+                        truncated: figures["truncated"].as_bool().unwrap_or(false),
+                    });
+                }
+                if shows("stars") {
+                    organization.stars = Some(figures["stars"].as_u64().unwrap_or(0));
+                }
+                if shows("language") {
+                    organization.language = figures["top_language"].as_str().and_then(drawable);
+                }
+                if shows("top") {
+                    let top = organizations::top(&list);
+                    organization.top = top["repositories"]
+                        .as_array()
+                        .map(|top| {
+                            top.iter()
+                                .filter_map(|repository| {
+                                    let name = repository.get("name")?.as_str()?;
+                                    let stars = repository.get("stars")?.as_u64()?;
+                                    Some((name.to_owned(), stars))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                }
             }
-        });
-        Some(self.card(
-            login,
-            Subject::Organization(Organization {
-                login: login.to_owned(),
-                name: described(&data, "name"),
-                description: described(&data, about),
-                repositories,
-            }),
-        ))
+        }
+        let card = self.card(login, Subject::Organization(organization), age.oldest);
+        Some((card, age.fresh))
     }
 
-    /// A card of `subject`, whose dashboard is at `/{name}`, drawn today.
-    fn card(&self, name: &str, subject: Subject) -> Card {
+    /// A card of `subject`, whose dashboard is at `/{name}`, as of `when`.
+    fn card(&self, name: &str, subject: Subject, when: DateTimeUtc) -> Card {
         let host = self.public_url.host_str().unwrap_or_default();
         let port = self
             .public_url
@@ -537,57 +712,32 @@ impl Cards {
         Card {
             subject,
             address: format!("{host}{port}/{name}"),
-            day: ChronoUtc::now().format(DAY).to_string(),
+            day: when.format(DAY).to_string(),
         }
     }
 
-    /// What the shared cache holds, fresh, for a dashboard's resource at `segments`.
-    async fn one<'a>(
-        &self,
-        dashboard: &str,
-        segments: impl IntoIterator<Item = &'a str>,
-    ) -> Option<Value> {
-        self.read(dashboard, &github::Path::new(segments).ok()?)
-            .await
-    }
-
-    async fn read(&self, dashboard: &str, path: &github::Path) -> Option<Value> {
-        self.cache
-            .fresh_shared(dashboard, path)
-            .await
-            .unwrap_or_else(|error| {
-                error!("cannot read a summary card: {error}");
-                None
-            })
-    }
-
-    async fn optional(&self, dashboard: &str, path: &github::Path) -> Option<Option<Value>> {
-        self.cache
-            .fresh_shared_optional(dashboard, path)
-            .await
-            .unwrap_or_else(|error| {
-                error!("cannot read a summary card: {error}");
-                None
-            })
-    }
-
-    /// `card` as an image, drawn unless it was lately, or 404 if there is none.
-    async fn serve(&self, card: Option<Card>, theme: Theme, format: Format) -> Response {
-        let Some(card) = card else {
+    /// `card` as an image, drawn as `options` ask unless it was lately, or 404 if there is
+    /// none. Those who fetch it may keep it as a badge, the shorter if not all it needs is
+    /// fresh.
+    async fn serve(&self, card: Option<(Card, bool)>, options: Options) -> Response {
+        let Some((card, fresh)) = card else {
             return status(StatusCode::NOT_FOUND);
+        };
+        let look = Look {
+            theme: options.theme,
+            format: options.format,
+            layout: options.layout,
+            animated: options.animate && self.animations,
         };
         let drawn = self
             .drawer
-            .image((card, theme, format), |(card, theme, format)| {
-                let source = draw::source(card, *theme);
-                match format {
-                    Format::Svg => render::svg(&source, &card.alt()),
-                    Format::Png => render::png(&source),
-                }
-            })
+            .image((card, look), |(card, look)| draw(card, *look))
             .await;
         match drawn {
-            Ok(image) => image_response(format.content_type(), self.max_age, image),
+            Ok(Drawn { image, policy }) => {
+                let max_age = max_age(self.refresher.ttl(), fresh);
+                image_response(look.format.content_type(), max_age, image, policy)
+            }
             Err(error) => {
                 error!("cannot draw a summary card: {error}");
                 status(StatusCode::INTERNAL_SERVER_ERROR)
@@ -596,22 +746,61 @@ impl Cards {
     }
 }
 
-/// How long, in seconds, those who fetch an image of what the cache holds may keep it: no
-/// longer than it stays fresh, `ttl`, and not over [`MAX_AGE`].
-fn max_age(ttl: Duration) -> u64 {
-    ttl.min(MAX_AGE).as_secs()
+/// `card` drawn as `look` says.
+fn draw(card: &Card, look: Look) -> Result<Drawn, String> {
+    let drawing = draw::source(card, look.theme, look.layout, look.animated);
+    match look.format {
+        Format::Svg => {
+            let style = drawing.style.as_deref();
+            Ok(Drawn {
+                image: Bytes::from(render::svg(&drawing.source, &card.alt(), style)?),
+                policy: style.map(render::policy),
+            })
+        }
+        Format::Png => Ok(Drawn {
+            image: Bytes::from(render::png(&drawing.source)?),
+            policy: None,
+        }),
+    }
 }
 
-/// `image`, of `content_type`, which those who fetch it may keep for `max_age` seconds.
-fn image_response(content_type: &'static str, max_age: u64, image: Bytes) -> Response {
-    (
+/// How long, in seconds, those who fetch an image of what the cache holds may keep it: no
+/// longer than it stays fresh, `ttl`, and not over [`MAX_AGE`], or [`STALE_MAX_AGE`] if it
+/// shows what is not `fresh`.
+fn max_age(ttl: Duration, fresh: bool) -> u64 {
+    let max_age = ttl.min(MAX_AGE).as_secs();
+    match fresh {
+        true => max_age,
+        false => max_age.min(STALE_MAX_AGE),
+    }
+}
+
+/// `image`, of `content_type`, which those who fetch it may keep for `max_age` seconds, and
+/// serve for [`REVALIDATE`] more while they fetch it again, under its own `policy`, if it
+/// has one.
+fn image_response(
+    content_type: &'static str,
+    max_age: u64,
+    image: Bytes,
+    policy: Option<HeaderValue>,
+) -> Response {
+    let mut response = (
         [
             (header::CONTENT_TYPE, content_type.to_owned()),
-            (header::CACHE_CONTROL, format!("public, max-age={max_age}")),
+            (
+                header::CACHE_CONTROL,
+                format!("public, max-age={max_age}, stale-while-revalidate={REVALIDATE}"),
+            ),
         ],
         image,
     )
-        .into_response()
+        .into_response();
+    if let Some(policy) = policy {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    response
 }
 
 impl Card {
@@ -648,27 +837,40 @@ pub(crate) fn image_url(public_url: &Url, path: &str) -> Option<Url> {
     public_url.join(&format!("{PREFIX}{path}?format=png")).ok()
 }
 
-/// The theme and format that a card's query asks for, light and SVG unless it says
-/// otherwise, or `None` if it asks for one there is not. Other parameters are let be, such
-/// as those that README authors add to have an image fetched anew.
-fn options(query: Option<&str>) -> Option<(Theme, Format)> {
-    let (mut theme, mut format) = (Theme::Light, Format::Svg);
+/// What a card's query asks for, of a resource whose card has `figures`: light, SVG, large,
+/// with all of them and still, unless it says otherwise. `None` if it asks for what there is
+/// not, such as a theme or a figure, or for a PNG that moves. Other parameters are let be,
+/// such as those that README authors add to have an image fetched anew.
+fn options(query: Option<&str>, figures: &[&str]) -> Option<Options> {
+    let mut options = Options {
+        theme: Theme::Light,
+        format: Format::Svg,
+        layout: Layout::Large,
+        show: Show::ALL,
+        animate: false,
+    };
     for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         match (key.as_ref(), value.as_ref()) {
-            ("theme", "light") => theme = Theme::Light,
-            ("theme", "dark") => theme = Theme::Dark,
-            ("format", "svg") => format = Format::Svg,
-            ("format", "png") => format = Format::Png,
-            ("theme" | "format", _) => return None,
+            ("theme", "light") => options.theme = Theme::Light,
+            ("theme", "dark") => options.theme = Theme::Dark,
+            ("format", "svg") => options.format = Format::Svg,
+            ("format", "png") => options.format = Format::Png,
+            ("layout", "large") => options.layout = Layout::Large,
+            ("layout", "compact") => options.layout = Layout::Compact,
+            ("animate", "0") => options.animate = false,
+            ("animate", "1") => options.animate = true,
+            ("show", list) => options.show = Show::of(list, figures)?,
+            ("theme" | "format" | "layout" | "animate", _) => return None,
             _ => {}
         }
     }
-    Some((theme, format))
+    // A PNG cannot move.
+    (!(options.animate && options.format == Format::Png)).then_some(options)
 }
 
 /// `/-/card/{owner}/{repo}`: the card of a repository's dashboard, as an image, or 404 if
-/// there is none, as in private mode. A name that cannot be a repository's, or a theme or
-/// format there is not, is 400.
+/// there is none, as in private mode. A name that cannot be a repository's, or a query
+/// that asks for what there is not, is 400.
 pub async fn repository(
     State(cards): State<Option<Arc<Cards>>>,
     Path((owner, repo)): Path<(String, String)>,
@@ -677,14 +879,14 @@ pub async fn repository(
     let Some(cards) = cards else {
         return status(StatusCode::NOT_FOUND);
     };
-    let Some((theme, format)) = options(query.as_deref()) else {
+    let Some(options) = options(query.as_deref(), &REPOSITORY_FIGURES) else {
         return status(StatusCode::BAD_REQUEST);
     };
     if !is_account_name(&owner) || !is_repository_name(&repo) {
         return status(StatusCode::BAD_REQUEST);
     }
-    let card = cards.repository(&owner, &repo).await;
-    cards.serve(card, theme, format).await
+    let card = cards.repository(&owner, &repo, options.show).await;
+    cards.serve(card, options).await
 }
 
 /// `/-/card/{org}`: the card of an organization's dashboard, as [`repository`] serves a
@@ -697,33 +899,44 @@ pub async fn organization(
     let Some(cards) = cards else {
         return status(StatusCode::NOT_FOUND);
     };
-    let Some((theme, format)) = options(query.as_deref()) else {
+    let Some(options) = options(query.as_deref(), &ORGANIZATION_FIGURES) else {
         return status(StatusCode::BAD_REQUEST);
     };
     if !is_account_name(&org) {
         return status(StatusCode::BAD_REQUEST);
     }
-    let card = cards.organization(&org).await;
-    cards.serve(card, theme, format).await
+    let card = cards.organization(&org, options.show).await;
+    cards.serve(card, options).await
 }
 
 #[cfg(test)]
 mod tests {
-    use axum::http::HeaderMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use axum::http::{HeaderMap, HeaderValue};
     use resvg::tiny_skia::Pixmap;
+    use sea_orm::entity::prelude::ChronoUtc;
+    use sea_orm::sea_query::Expr;
+    use sea_orm::sea_query::prelude::chrono::TimeDelta;
+    use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 
     use crate::preview::escape;
 
     use super::*;
-    use crate::cache::Viewer;
+    use crate::cache::{Cache, Viewer};
     use crate::config::{CacheConfig, DatabaseConfig, LimitsConfig, Secret};
     use crate::db;
+    use crate::entity::cache_entry;
     use crate::github::stub::{Stub, answer, client};
     use crate::test_cluster::cluster;
     use crate::visitors::Visitor;
+    use badge::Badges;
 
     /// The first week of the stub's commit activity, a Sunday.
     pub(super) const WEEK: i64 = 1_730_592_000;
+
+    const MINUTE: Duration = Duration::from_secs(60);
+    const HOUR: Duration = Duration::from_secs(60 * 60);
 
     /// A stub GitHub with a repository that has all a card shows, others with less, and an
     /// organization. Like GitHub, it ignores the case of names.
@@ -807,9 +1020,30 @@ mod tests {
         }
     }
 
-    /// Cards from a cache on a database of its own, in front of `stub`, that keeps data
-    /// fresh for `ttl`.
-    async fn cards(stub: &Arc<Stub>, ttl: Duration) -> (Cards, Arc<Cache>) {
+    /// How a test's cards are set up.
+    struct Setup {
+        /// How long the cache keeps data fresh.
+        ttl: Duration,
+        /// How often cards may ask GitHub for each resource that is not fresh, or `None` if
+        /// never, as with `sharing.embeds` off.
+        every: Option<Duration>,
+        /// Whether cards may move, as `ui.animations` says.
+        animations: bool,
+    }
+
+    impl Setup {
+        /// Cards that keep up to date, from a cache that keeps data fresh for `ttl`.
+        fn fresh_for(ttl: Duration) -> Setup {
+            Setup {
+                ttl,
+                every: Some(ttl),
+                animations: true,
+            }
+        }
+    }
+
+    /// Cards from a cache on a database of its own, in front of `stub`, as `setup` says.
+    async fn cards_with(stub: &Arc<Stub>, setup: Setup) -> (Cards, Arc<Cache>, DatabaseConnection) {
         let cluster = cluster();
         let database = cluster.create_database();
         let db = db::connect(&DatabaseConfig {
@@ -820,10 +1054,10 @@ mod tests {
         .unwrap();
         db::migrate(&db).await.unwrap();
         let cache = Arc::new(Cache::new(
-            db,
+            db.clone(),
             Arc::new(client(stub)),
             &CacheConfig {
-                ttl,
+                ttl: setup.ttl,
                 retention: Duration::from_secs(30 * 24 * 60 * 60),
             },
             &LimitsConfig {
@@ -831,8 +1065,20 @@ mod tests {
                 visitor_fetches_per_hour: 30,
             },
         ));
+        let refresher = Refresher::new(
+            cache.clone(),
+            setup.every.unwrap_or(setup.ttl),
+            setup.every.is_some(),
+        );
         let public_url = Url::parse("https://buhtig.example.com").unwrap();
-        (Cards::new(cache.clone(), public_url, ttl), cache)
+        let cards = Cards::new(Arc::new(refresher), public_url, setup.animations);
+        (cards, cache, db)
+    }
+
+    /// Cards that keep up to date, from a cache that keeps data fresh for `ttl`.
+    async fn cards(stub: &Arc<Stub>, ttl: Duration) -> (Cards, Arc<Cache>) {
+        let (cards, cache, _) = cards_with(stub, Setup::fresh_for(ttl)).await;
+        (cards, cache)
     }
 
     pub(super) fn visitor() -> Viewer {
@@ -840,6 +1086,14 @@ mod tests {
             "203.0.113.1".parse().unwrap(),
             &HeaderMap::new(),
         ))
+    }
+
+    /// A signed-in user without a PAT, whose dashboards fill the shared cache.
+    pub(super) fn signed_in() -> Viewer {
+        Viewer::SignedIn {
+            user_id: 1,
+            sign_in: Secret::new("gho_alice".to_owned()),
+        }
     }
 
     /// Reads what a visitor's dashboard of the repository at `/{owner}/{repo}` reads, into
@@ -900,11 +1154,46 @@ mod tests {
         ChronoUtc::now().format(DAY).to_string()
     }
 
-    fn repository_card(card: Option<Card>) -> Repository {
-        match card.map(|card| card.subject) {
+    fn repository_card(card: Option<(Card, bool)>) -> Repository {
+        match card.map(|(card, _)| card.subject) {
             Some(Subject::Repository(repository)) => repository,
             other => panic!("not a repository's card: {other:?}"),
         }
+    }
+
+    /// What Acme/Widget's card shows of all its figures.
+    fn widget() -> Repository {
+        Repository {
+            owner: "Acme".to_owned(),
+            repo: "Widget".to_owned(),
+            description: Some("<b>\"Widgets\" & 'more'</b> for all".to_owned()),
+            stars: Some(12345),
+            forks: Some(678),
+            issues: Some(90),
+            pulls: Some(10),
+            release: Some(Release {
+                tag: "v1.2.3".to_owned(),
+                day: Some("2 Nov 2026".to_owned()),
+            }),
+            weeks: Some((0..52).map(|week| week % 5).collect()),
+        }
+    }
+
+    /// The options of a query of a repository's card.
+    fn asked(query: &str) -> Options {
+        options(Some(query), &REPOSITORY_FIGURES).unwrap()
+    }
+
+    /// The card of `owner/repo` that `query` asks for, as `/-/card/{owner}/{repo}` serves it.
+    async fn card(
+        cards: &Arc<Cards>,
+        owner: &str,
+        repo: &str,
+        query: &str,
+    ) -> (StatusCode, HeaderMap, Bytes) {
+        let names = (owner.to_owned(), repo.to_owned());
+        let query = (!query.is_empty()).then(|| query.to_owned());
+        body(repository(State(Some(cards.clone())), Path(names), RawQuery(query)).await).await
     }
 
     #[tokio::test]
@@ -913,75 +1202,316 @@ mod tests {
         let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
         view_repository(&cache, "acme", "widget", true).await;
         let read = stub.urls();
-        let card = cards.repository("acme", "widget").await.unwrap();
+        let (card, fresh) = cards.repository("acme", "widget", Show::ALL).await.unwrap();
+        assert!(fresh);
         assert_eq!(card.address, "buhtig.example.com/Acme/Widget");
         assert_eq!(card.day, today());
-        let weeks: Vec<u64> = (0..52).map(|week| week % 5).collect();
-        assert_eq!(
-            card.subject,
-            Subject::Repository(Repository {
-                owner: "Acme".to_owned(),
-                repo: "Widget".to_owned(),
-                description: Some("<b>\"Widgets\" & 'more'</b> for all".to_owned()),
-                stars: Some(12345),
-                forks: Some(678),
-                open: Some(Open {
-                    issues: 90,
-                    pulls: 10
-                }),
-                release: Some(Release {
-                    tag: "v1.2.3".to_owned(),
-                    day: Some("2 Nov 2026".to_owned()),
-                }),
-                weeks: Some(weeks),
-            })
-        );
+        assert_eq!(card.subject, Subject::Repository(widget()));
         assert_eq!(
             card.alt(),
             "Summary card of the GitHub repository Acme/Widget: 12,345 stars, 678 forks, \
              90 open issues, 10 open pull requests, latest release v1.2.3 of 2 Nov 2026, and \
              101 commits in the last 52 weeks."
         );
-        // Serving a card asks GitHub nothing (FR-SHARE-03).
+        // What is fresh costs GitHub nothing.
         assert_eq!(stub.urls(), read);
     }
 
+    /// FR-SHARE-02: a card shows the figures that its query chooses, and reads no more.
     #[tokio::test]
-    async fn what_is_not_fresh_is_left_out() {
+    async fn cards_show_the_figures_chosen() {
         let stub = github();
         let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        view_repository(&cache, "acme", "widget", false).await;
+        let read = stub.urls();
+        let show = Show::of("forks,stars", &REPOSITORY_FIGURES).unwrap();
+        let (card, fresh) = cards.repository("acme", "widget", show).await.unwrap();
+        assert!(fresh);
+        assert_eq!(
+            card.alt(),
+            "Summary card of the GitHub repository Acme/Widget: 12,345 stars and 678 forks."
+        );
+        assert_eq!(stub.urls(), read);
+
+        let show = Show::of("issues", &REPOSITORY_FIGURES).unwrap();
+        let issues = repository_card(cards.repository("acme", "widget", show).await);
+        assert_eq!(
+            (issues.stars, issues.issues, issues.pulls),
+            (None, Some(90), None)
+        );
+        assert_eq!(
+            stub.urls()[read.len()..],
+            [
+                "https://api.github.com/search/issues?q=repo%3AAcme%2FWidget+is%3Apr+is%3Aopen&per_page=1"
+            ]
+        );
+
+        view_organization(&cache, "acme").await;
+        let show = Show::of("top,stars", &ORGANIZATION_FIGURES).unwrap();
+        let (card, _) = cards.organization("acme", show).await.unwrap();
+        assert_eq!(
+            card.alt(),
+            "Summary card of the GitHub organization Acme: 12,444 stars in all and most \
+             starred: widget, gadget."
+        );
+    }
+
+    /// FR-SHARE-10: with embeds off, a card shows only what is fresh, and asks GitHub
+    /// nothing.
+    #[tokio::test]
+    async fn without_embeds_what_is_not_fresh_is_left_out() {
+        let stub = github();
+        let setup = Setup {
+            every: None,
+            ..Setup::fresh_for(Duration::from_secs(15 * 60))
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
         view_repository(&cache, "acme", "plain", false).await;
         view_repository(&cache, "acme", "widget", false).await;
-        let plain = cards.repository("acme", "plain").await.unwrap();
+        let read = stub.urls();
+        let (plain, fresh) = cards.repository("acme", "plain", Show::ALL).await.unwrap();
         assert_eq!(
             plain.alt(),
             "Summary card of the GitHub repository Acme/plain: 1 star and 0 forks."
         );
-        let widget = repository_card(cards.repository("acme", "widget").await);
+        // It misses figures that it would show.
+        assert!(!fresh);
+        let widget = repository_card(cards.repository("acme", "widget", Show::ALL).await);
         assert_eq!(widget.stars, Some(12345));
         assert_eq!(
-            (widget.open, widget.release, widget.weeks),
+            (widget.pulls, widget.release, widget.weeks),
             (None, None, None)
         );
+        assert_eq!(stub.urls(), read);
     }
 
+    /// FR-SHARE-10: with embeds off, a card is only of what the shared cache holds fresh.
     #[tokio::test]
-    async fn only_what_the_shared_cache_holds_fresh_is_carded() {
+    async fn without_embeds_only_what_the_shared_cache_holds_fresh_is_carded() {
         let stub = github();
-        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let setup = Setup {
+            every: None,
+            ..Setup::fresh_for(Duration::from_secs(15 * 60))
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
         view_repository(&cache, "acme", "widget", true).await;
         let path = github::Path::new(["users", "octocat"]).unwrap();
         cache.get(&visitor(), "/octocat", &path).await.unwrap();
         let read = stub.urls();
         // Never opened, or a user, which has no dashboard (FR-SRCH-06).
-        assert_eq!(cards.repository("acme", "plain").await, None);
-        assert_eq!(cards.organization("acme").await, None);
-        assert_eq!(cards.organization("octocat").await, None);
+        assert_eq!(cards.repository("acme", "plain", Show::ALL).await, None);
+        assert_eq!(cards.organization("acme", Show::ALL).await, None);
+        assert_eq!(cards.organization("octocat", Show::ALL).await, None);
         assert_eq!(stub.urls(), read);
 
-        let (stale, cache) = super::tests::cards(&stub, Duration::ZERO).await;
+        let setup = Setup {
+            every: None,
+            ..Setup::fresh_for(Duration::ZERO)
+        };
+        let (stale, cache, _db) = cards_with(&stub, setup).await;
         view_repository(&cache, "acme", "widget", true).await;
-        assert_eq!(stale.repository("acme", "widget").await, None);
+        let read = stub.urls();
+        assert_eq!(stale.repository("acme", "widget", Show::ALL).await, None);
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// FR-SHARE-03: a card of what no one opened here costs GitHub nothing.
+    #[tokio::test]
+    async fn what_was_never_opened_has_no_card_and_costs_github_nothing() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::ZERO).await;
+        let path = github::Path::new(["users", "octocat"]).unwrap();
+        cache.get(&visitor(), "/octocat", &path).await.unwrap();
+        let read = stub.urls();
+        assert_eq!(cards.repository("acme", "widget", Show::ALL).await, None);
+        assert_eq!(cards.organization("acme", Show::ALL).await, None);
+        // A user has no dashboard (FR-SRCH-06).
+        assert_eq!(cards.organization("octocat", Show::ALL).await, None);
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// FR-SHARE-03: a README's card asks GitHub once per `cache.ttl` for each resource it
+    /// shows, however often and in whatever look it is shown, and no visitor's limit holds
+    /// it back.
+    #[tokio::test]
+    async fn cards_are_refreshed_once_per_resource_per_ttl() {
+        let stub = github();
+        // Nothing the cache holds stays fresh, and cards ask again once an hour.
+        let setup = Setup {
+            every: Some(HOUR),
+            ..Setup::fresh_for(Duration::ZERO)
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
+        let cards = Arc::new(cards);
+        view_repository_as(&cache, &signed_in(), "acme", "widget", false).await;
+        let seeded = stub.urls().len();
+        let (status, headers, _) = card(&cards, "acme", "widget", "layout=compact").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
+        // The repository, and what it was never read with: its pull requests, its latest
+        // release, and its commit activity.
+        assert_eq!(stub.urls().len(), seeded + 4, "{:#?}", stub.urls());
+        for query in ["", "theme=dark", "format=png", "layout=compact&animate=1"] {
+            for _ in 0..5 {
+                let (status, headers, _) = card(&cards, "acme", "widget", query).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                // What is not fresh is kept only briefly.
+                assert_eq!(
+                    headers[header::CACHE_CONTROL],
+                    "public, max-age=60, stale-while-revalidate=86400"
+                );
+            }
+        }
+        assert_eq!(stub.urls().len(), seeded + 4);
+        let (card, fresh) = cards.repository("acme", "widget", Show::ALL).await.unwrap();
+        assert_eq!(card.subject, Subject::Repository(widget()));
+        assert!(!fresh);
+    }
+
+    /// FR-SHARE-03, FR-SHARE-08: cards and badges ask GitHub for what they show once per
+    /// `cache.ttl` together, and a card that needs less asks for less.
+    #[tokio::test]
+    async fn cards_and_badges_share_their_fetches() {
+        let stub = github();
+        let setup = Setup {
+            every: Some(HOUR),
+            ..Setup::fresh_for(Duration::ZERO)
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
+        let badges = Arc::new(Badges::new(cards.refresher.clone()));
+        let cards = Arc::new(cards);
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        let seeded = stub.urls().len();
+        let (status, _, _) = card(&cards, "acme", "widget", "show=stars,forks").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(stub.urls().len(), seeded + 1);
+        for file in ["stars.svg", "commits.svg", "release.svg", "pulls.svg"] {
+            let names = ("acme".to_owned(), "widget".to_owned(), file.to_owned());
+            let response = badge::repository(State(Some(badges.clone())), Path(names)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{file}");
+        }
+        let (status, _, _) = card(&cards, "acme", "widget", "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(stub.urls().len(), seeded + 4, "{:#?}", stub.urls());
+    }
+
+    /// FR-SHARE-03, FR-DATA-05: while GitHub fails, a card shows what it last had, as of the
+    /// day of the oldest of it.
+    #[tokio::test]
+    async fn the_last_figures_are_shown_as_of_their_day_while_github_fails() {
+        let down = Arc::new(AtomicBool::new(false));
+        let stub = Stub::new({
+            let down = down.clone();
+            move |request| match down.load(Ordering::SeqCst) {
+                true => answer(502, &[], ""),
+                false => answers(request),
+            }
+        });
+        let setup = Setup {
+            every: Some(HOUR),
+            ..Setup::fresh_for(Duration::from_secs(15 * 60))
+        };
+        let (cards, cache, db) = cards_with(&stub, setup).await;
+        let cards = Arc::new(cards);
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        // The repository was read two days ago, and its commit activity three.
+        let ago = |days| ChronoUtc::now() - TimeDelta::days(days);
+        for (key, days) in [("/repos/acme/widget", 2), ("%/stats/commit_activity", 3)] {
+            cache_entry::Entity::update_many()
+                .col_expr(cache_entry::Column::FetchedAt, Expr::value(ago(days)))
+                .col_expr(cache_entry::Column::ExpiresAt, Expr::value(ago(days)))
+                .filter(cache_entry::Column::ResourceKey.like(key))
+                .exec(&db)
+                .await
+                .unwrap();
+        }
+        down.store(true, Ordering::SeqCst);
+        let seeded = stub.urls().len();
+        for _ in 0..3 {
+            let (status, headers, _) = card(&cards, "acme", "widget", "format=png").await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                headers[header::CACHE_CONTROL],
+                "public, max-age=60, stale-while-revalidate=86400"
+            );
+        }
+        // The repository and its commit activity, once each.
+        assert_eq!(stub.urls().len(), seeded + 2);
+        let (card, fresh) = cards.repository("acme", "widget", Show::ALL).await.unwrap();
+        assert_eq!(card.subject, Subject::Repository(widget()));
+        assert_eq!(card.day, ago(3).format(DAY).to_string());
+        assert!(!fresh);
+    }
+
+    /// FR-SHARE-03, FR-DATA-11.
+    #[tokio::test]
+    async fn the_reserve_holds_cards_back() {
+        // Visitors' rate limit, which cards share, has less than a tenth left.
+        let stub = Stub::new(|request| {
+            let mut response = answers(request)?;
+            let reset = (ChronoUtc::now().timestamp() + 3600).to_string();
+            for (name, value) in [
+                ("x-ratelimit-limit", "5000"),
+                ("x-ratelimit-remaining", "100"),
+                ("x-ratelimit-reset", &reset),
+                ("x-ratelimit-resource", "core"),
+            ] {
+                response
+                    .headers_mut()
+                    .insert(name, HeaderValue::from_str(value).unwrap());
+            }
+            Ok(response)
+        });
+        let setup = Setup {
+            every: Some(HOUR),
+            ..Setup::fresh_for(Duration::ZERO)
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
+        let cards = Arc::new(cards);
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        let seeded = stub.urls().len();
+        // A card asks as a visitor does, so the repository's answer tells how much visitors
+        // have left, and from then on, until the reset, cards show what the cache holds.
+        let (status, headers, _) = card(&cards, "acme", "widget", "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=60, stale-while-revalidate=86400"
+        );
+        assert_eq!(stub.urls().len(), seeded + 1);
+        let (card, _) = cards.repository("acme", "widget", Show::ALL).await.unwrap();
+        assert_eq!(card.subject, Subject::Repository(widget()));
+    }
+
+    /// FR-SHARE-03, FR-DATA-04: a repository made private since it was opened loses its card.
+    #[tokio::test]
+    async fn repositories_made_private_lose_their_card() {
+        let private = Arc::new(AtomicBool::new(false));
+        let stub = Stub::new({
+            let private = private.clone();
+            move |request| {
+                let path = request.uri().path().to_ascii_lowercase();
+                match (path.as_str(), private.load(Ordering::SeqCst)) {
+                    ("/repos/acme/widget", true) => answer(
+                        200,
+                        &[],
+                        r#"{"full_name": "Acme/Widget", "private": true,
+                            "stargazers_count": 12345}"#,
+                    ),
+                    _ => answers(request),
+                }
+            }
+        });
+        let (cards, cache) = cards(&stub, Duration::ZERO).await;
+        let cards = Arc::new(cards);
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        private.store(true, Ordering::SeqCst);
+        let (status, headers, _) = card(&cards, "acme", "widget", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
     }
 
     #[tokio::test]
@@ -989,7 +1519,8 @@ mod tests {
         let stub = github();
         let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
         view_organization(&cache, "acme").await;
-        let card = cards.organization("acme").await.unwrap();
+        let (card, fresh) = cards.organization("acme", Show::ALL).await.unwrap();
+        assert!(fresh);
         assert_eq!(card.address, "buhtig.example.com/Acme");
         assert_eq!(
             card.subject,
@@ -997,13 +1528,13 @@ mod tests {
                 login: "Acme".to_owned(),
                 name: Some("Acme Inc".to_owned()),
                 description: Some("We make widgets.".to_owned()),
-                repositories: Some(Repositories {
+                repositories: Some(Count {
                     count: 3,
                     truncated: false,
-                    stars: 12444,
-                    language: Some("Rust".to_owned()),
-                    top: vec![("widget".to_owned(), 12345), ("gadget".to_owned(), 99)],
                 }),
+                stars: Some(12444),
+                language: Some("Rust".to_owned()),
+                top: vec![("widget".to_owned(), 12345), ("gadget".to_owned(), 99)],
             })
         );
         assert_eq!(
@@ -1017,10 +1548,14 @@ mod tests {
     #[tokio::test]
     async fn organizations_are_carded_as_the_search_box_read_them() {
         let stub = github();
-        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let setup = Setup {
+            every: None,
+            ..Setup::fresh_for(Duration::from_secs(15 * 60))
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
         let path = github::Path::new(["users", "plain"]).unwrap();
         cache.get(&visitor(), "/plain", &path).await.unwrap();
-        let card = cards.organization("plain").await.unwrap();
+        let (card, _) = cards.organization("plain", Show::ALL).await.unwrap();
         assert_eq!(
             card.subject,
             Subject::Organization(Organization {
@@ -1028,6 +1563,9 @@ mod tests {
                 name: None,
                 description: None,
                 repositories: None,
+                stars: None,
+                language: None,
+                top: Vec::new(),
             })
         );
         assert_eq!(card.alt(), "Summary card of the GitHub organization Plain.");
@@ -1038,7 +1576,7 @@ mod tests {
         let stub = github();
         let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
         view_repository(&cache, "acme", "faraway", false).await;
-        let card = repository_card(cards.repository("acme", "faraway").await);
+        let card = repository_card(cards.repository("acme", "faraway", Show::ALL).await);
         assert_eq!(card.description, None);
     }
 
@@ -1053,25 +1591,32 @@ mod tests {
         let stub = github();
         let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
         view_repository(&cache, "acme", "widget", true).await;
-        let card = cards.repository("acme", "widget").await;
-        let alt = card.as_ref().unwrap().alt();
+        let card = cards.repository("acme", "widget", Show::ALL).await;
+        let alt = card.as_ref().unwrap().0.alt();
 
-        let (status, headers, svg) =
-            body(cards.serve(card.clone(), Theme::Light, Format::Svg).await).await;
+        let (status, headers, svg) = body(cards.serve(card.clone(), asked("")).await).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
-        assert_eq!(headers[header::CACHE_CONTROL], "public, max-age=300");
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
+        // Its own policy is BuhTig's, which the app adds (NFR-SEC-06).
+        assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
         let svg = String::from_utf8(svg.to_vec()).unwrap();
         assert!(
             svg.contains(&format!("<title>{}</title>", escape(&alt))),
             "{svg}"
         );
-        // The text is outlines, so nothing from GitHub is in it as markup.
+        // The text is outlines, so nothing from GitHub is in it as markup, and it is still.
         assert!(!svg.contains("<text") && !svg.contains("<b>"), "{svg}");
+        assert!(!svg.contains("<style"), "{svg}");
 
-        for (theme, background) in [(Theme::Light, [255, 255, 255]), (Theme::Dark, [13, 17, 23])] {
-            let (status, headers, png) =
-                body(cards.serve(card.clone(), theme, Format::Png).await).await;
+        for (query, background) in [
+            ("format=png", [255, 255, 255]),
+            ("format=png&theme=dark", [13, 17, 23]),
+        ] {
+            let (status, headers, png) = body(cards.serve(card.clone(), asked(query)).await).await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(headers[header::CONTENT_TYPE], "image/png");
             let png = Pixmap::decode_png(&png).unwrap();
@@ -1080,25 +1625,156 @@ mod tests {
             assert_eq!(
                 [pixel.red(), pixel.green(), pixel.blue()],
                 background,
-                "{theme:?}"
+                "{query}"
             );
         }
         assert_eq!(cards.drawer.drawn.lock().unwrap().len(), 3);
     }
 
+    /// FR-SHARE-01: a compact card is a README's column's width, and as tall as what it
+    /// shows.
+    #[tokio::test]
+    async fn compact_cards_are_as_tall_as_what_they_show() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        let size = |png: Bytes| {
+            let png = Pixmap::decode_png(&png).unwrap();
+            (png.width(), png.height())
+        };
+        let (_, _, all) = card(&cards, "acme", "widget", "layout=compact&format=png").await;
+        let (width, all) = size(all);
+        assert_eq!(width, 800);
+        let query = "layout=compact&format=png&show=stars,forks";
+        let (_, _, some) = card(&cards, "acme", "widget", query).await;
+        let (width, some) = size(some);
+        assert_eq!(width, 800);
+        assert!(some < all && all < 300, "{some} {all}");
+        // As the SVG says too.
+        let (_, _, svg) = card(&cards, "acme", "widget", "layout=compact").await;
+        let svg = String::from_utf8(svg.to_vec()).unwrap();
+        assert!(
+            svg.contains(&format!("width=\"800\" height=\"{all}\"")),
+            "{svg}"
+        );
+        // The large card stays the size of a link preview, whatever it shows.
+        let (_, _, large) = card(&cards, "acme", "widget", "show=stars&format=png").await;
+        assert_eq!(size(large), (1200, 630));
+    }
+
+    /// FR-SHARE-11: an animated card's numbers count up and its chart draws in, by CSS that
+    /// its own policy lets apply, unless motion is off.
+    #[tokio::test]
+    async fn animated_cards_count_up_and_draw_in() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        let (status, headers, svg) = card(&cards, "acme", "widget", "animate=1").await;
+        assert_eq!(status, StatusCode::OK);
+        let svg = String::from_utf8(svg.to_vec()).unwrap();
+        let style = svg
+            .split_once("<style>")
+            .and_then(|(_, rest)| rest.split_once("</style>"))
+            .map(|(style, _)| style)
+            .unwrap_or_else(|| panic!("no style: {svg}"));
+        assert_eq!(
+            headers[header::CONTENT_SECURITY_POLICY],
+            render::policy(style)
+        );
+        assert!(
+            style.ends_with("@media (prefers-reduced-motion:reduce){*{animation:none!important}}"),
+            "{style}"
+        );
+        for part in [
+            "#bt-v0 path",
+            "[id^=\"bt-f1-\"] path",
+            "#bt-line path",
+            "#bt-t0",
+        ] {
+            assert!(style.contains(part), "{part}: {style}");
+        }
+        // Each number counts up in frames that are hidden but while they play, and the
+        // values that they count up to, and the chart, keep their ids.
+        // The stars, 12.3K, count up in 7 frames, the 8th of which would show 12.3K, and the
+        // forks, 678, in 8.
+        assert!(!svg.contains("bt-f7-0"), "{svg}");
+        for id in [
+            "bt-v0", "bt-v3", "bt-f0-0", "bt-f6-0", "bt-f7-1", "bt-line", "bt-area", "bt-t0",
+        ] {
+            assert!(svg.contains(&format!("<g id=\"{id}\"")), "{id}: {svg}");
+        }
+        assert!(svg.contains("visibility=\"hidden\""), "{svg}");
+        // Still, it is the card without them.
+        let (_, headers, still) = card(&cards, "acme", "widget", "animate=0").await;
+        let still = String::from_utf8(still.to_vec()).unwrap();
+        assert!(
+            !still.contains("<style") && !still.contains("bt-"),
+            "{still}"
+        );
+        assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        let (_, _, again) = card(&cards, "acme", "widget", "").await;
+        assert_eq!(again, still.as_bytes());
+
+        // FR-ANIM-10: an operator may keep cards still.
+        let setup = Setup {
+            animations: false,
+            ..Setup::fresh_for(Duration::from_secs(15 * 60))
+        };
+        let (cards, cache, _db) = cards_with(&stub, setup).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        let (status, headers, svg) = card(&cards, "acme", "widget", "animate=1").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!svg.windows(6).any(|part| part == b"<style"));
+        assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
+    }
+
+    #[tokio::test]
+    async fn queries_that_ask_for_what_there_is_not_are_bad_requests() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        for query in [
+            "theme=sepia",
+            "layout=tiny",
+            "show=stars,watchers",
+            "show=top",
+            "show=",
+            "animate=yes",
+            "animate=1&format=png",
+        ] {
+            let (status, _, _) = card(&cards, "acme", "widget", query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        }
+        let query = Some("show=forks".to_owned());
+        let response = organization(
+            State(Some(cards.clone())),
+            Path("acme".to_owned()),
+            RawQuery(query),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
     #[tokio::test]
     async fn cards_that_were_drawn_are_served_again() {
         let stub = github();
-        let (cards, cache) = cards(&stub, Duration::from_secs(60)).await;
+        let (cards, cache) = cards(&stub, MINUTE).await;
         view_organization(&cache, "acme").await;
-        let card = cards.organization("acme").await;
-        let (_, headers, first) =
-            body(cards.serve(card.clone(), Theme::Dark, Format::Png).await).await;
-        assert_eq!(headers[header::CACHE_CONTROL], "public, max-age=60");
-        let (_, _, again) = body(cards.serve(card.clone(), Theme::Dark, Format::Png).await).await;
+        let card = cards.organization("acme", Show::ALL).await;
+        let png = asked("format=png&theme=dark");
+        let (_, headers, first) = body(cards.serve(card.clone(), png).await).await;
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=60, stale-while-revalidate=86400"
+        );
+        let (_, _, again) = body(cards.serve(card.clone(), png).await).await;
         assert_eq!(first, again);
         assert_eq!(cards.drawer.drawn.lock().unwrap().len(), 1);
-        let (status, headers, _) = body(cards.serve(None, Theme::Dark, Format::Png).await).await;
+        let (status, headers, _) = body(cards.serve(None, png).await).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
     }
@@ -1106,66 +1782,86 @@ mod tests {
     #[tokio::test]
     async fn only_the_cards_last_drawn_are_kept() {
         let stub = github();
-        let (cards, _) = cards(&stub, Duration::from_secs(60)).await;
+        let (cards, _) = cards(&stub, MINUTE).await;
         let card = |day: usize| Card {
             subject: Subject::Organization(Organization {
                 login: "Acme".to_owned(),
                 name: None,
                 description: None,
                 repositories: None,
+                stars: None,
+                language: None,
+                top: Vec::new(),
             }),
             address: String::new(),
             day: day.to_string(),
         };
+        let look = Look {
+            theme: Theme::Light,
+            format: Format::Svg,
+            layout: Layout::Large,
+            animated: false,
+        };
+        let drawn = Drawn {
+            image: Bytes::new(),
+            policy: None,
+        };
         for day in 0..=MEMO {
-            cards
-                .drawer
-                .keep((card(day), Theme::Light, Format::Svg), Bytes::new());
+            cards.drawer.keep((card(day), look), drawn.clone());
         }
-        assert!(
-            cards
-                .drawer
-                .drawn(&(card(0), Theme::Light, Format::Svg))
-                .is_none()
-        );
-        assert!(
-            cards
-                .drawer
-                .drawn(&(card(1), Theme::Light, Format::Svg))
-                .is_some()
-        );
+        assert!(cards.drawer.drawn(&(card(0), look)).is_none());
+        assert!(cards.drawer.drawn(&(card(1), look)).is_some());
         // That one is now the last drawn, so it stays when another is kept.
-        cards
-            .drawer
-            .keep((card(MEMO + 1), Theme::Light, Format::Svg), Bytes::new());
-        assert!(
-            cards
-                .drawer
-                .drawn(&(card(1), Theme::Light, Format::Svg))
-                .is_some()
-        );
-        assert!(
-            cards
-                .drawer
-                .drawn(&(card(2), Theme::Light, Format::Svg))
-                .is_none()
-        );
+        cards.drawer.keep((card(MEMO + 1), look), drawn);
+        assert!(cards.drawer.drawn(&(card(1), look)).is_some());
+        assert!(cards.drawer.drawn(&(card(2), look)).is_none());
     }
 
     #[test]
-    fn queries_choose_a_theme_and_a_format() {
-        assert_eq!(options(None), Some((Theme::Light, Format::Svg)));
+    fn queries_choose_how_a_card_looks_and_what_it_shows() {
         assert_eq!(
-            options(Some("theme=dark")),
-            Some((Theme::Dark, Format::Svg))
+            options(None, &REPOSITORY_FIGURES),
+            Some(Options {
+                theme: Theme::Light,
+                format: Format::Svg,
+                layout: Layout::Large,
+                show: Show::ALL,
+                animate: false,
+            })
         );
+        assert_eq!(asked("theme=dark").theme, Theme::Dark);
+        let png = asked("format=png&theme=light&v=2");
+        assert_eq!((png.theme, png.format), (Theme::Light, Format::Png));
+        assert_eq!(asked("layout=compact").layout, Layout::Compact);
+        assert!(asked("animate=1").animate);
+        assert!(!asked("animate=1&animate=0").animate);
+        // Figures in any order, and as often as they like.
+        let show = asked("show=activity,stars,stars").show;
+        assert_eq!(show, asked("show=stars,activity").show);
+        assert!(show.shows(&REPOSITORY_FIGURES, "stars"));
+        assert!(show.shows(&REPOSITORY_FIGURES, "activity"));
+        assert!(!show.shows(&REPOSITORY_FIGURES, "forks"));
+        // The last `show` counts, as the last of any parameter does.
         assert_eq!(
-            options(Some("format=png&theme=light&v=2")),
-            Some((Theme::Light, Format::Png))
+            asked("show=forks&show=stars").show,
+            Show::of("stars", &REPOSITORY_FIGURES).unwrap()
         );
-        assert_eq!(options(Some("theme=sepia")), None);
-        assert_eq!(options(Some("format=gif")), None);
-        assert_eq!(options(Some("theme=Dark")), None);
+        assert!(options(Some("show=top,language"), &ORGANIZATION_FIGURES).is_some());
+        for query in [
+            "theme=sepia",
+            "format=gif",
+            "theme=Dark",
+            "layout=Compact",
+            "show=Stars",
+            "show=stars,,forks",
+            "show=top",
+            "animate=true",
+            "animate=1&format=png",
+            "format=png&animate=1",
+        ] {
+            assert_eq!(options(Some(query), &REPOSITORY_FIGURES), None, "{query}");
+        }
+        assert_eq!(options(Some("show=forks"), &ORGANIZATION_FIGURES), None);
     }
 
     #[test]

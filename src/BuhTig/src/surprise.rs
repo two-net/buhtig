@@ -122,7 +122,7 @@ pub async fn repository(
     );
     let (activity, card) = tokio::join!(cache.stored_shared(&activity), cache.stored_shared(&card));
     let (activity, card) = match (activity, card) {
-        (Ok(activity), Ok(card)) => (activity, card),
+        (Ok(activity), Ok(card)) => (activity.map(|it| it.data), card.map(|it| it.data)),
         (Err(error), _) | (_, Err(error)) => {
             error!("cannot read what to tell of a repository: {error}");
             return status(StatusCode::SERVICE_UNAVAILABLE);
@@ -159,7 +159,11 @@ pub async fn organization(State(cache): State<Arc<Cache>>, Path(org): Path<Strin
         )
         .await;
     match list {
-        Ok(list) => found(list.as_ref().and_then(organization_insight)),
+        Ok(list) => found(
+            list.map(|list| list.data)
+                .as_ref()
+                .and_then(organization_insight),
+        ),
         Err(error) => {
             error!("cannot read what to tell of an organization: {error}");
             status(StatusCode::SERVICE_UNAVAILABLE)

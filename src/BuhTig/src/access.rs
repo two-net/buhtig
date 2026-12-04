@@ -247,7 +247,7 @@ mod tests {
         async fn told(Extension(viewer): Extension<Viewer>) -> String {
             match viewer {
                 Viewer::Visitor(_) => "visitor".to_owned(),
-                Viewer::Badge => "badge".to_owned(),
+                Viewer::Embed => "embed".to_owned(),
                 Viewer::SignedIn { user_id, .. } => format!("signed in {user_id}"),
                 Viewer::TokenUser { user_id, .. } => format!("token user {user_id}"),
             }

@@ -43,6 +43,11 @@ BuhTig.</p>
 /// reduced motion (FR-ANIM-10).
 pub const STILL: &str = "<meta name=\"buhtig-animations\" content=\"off\">\n";
 
+/// What the app's page carries in its `<head>` when `sharing.embeds` is `false`, so that
+/// Share offers no code for other sites to show a summary card by, since it would not keep
+/// up to date (FR-SHARE-10).
+pub const NO_EMBEDS: &str = "<meta name=\"buhtig-embeds\" content=\"off\">\n";
+
 /// The compressed copies of a file that the build may write, by the coding each is in,
 /// the one that compresses best first: `main-E5OAMLPD.js.br` and `main-E5OAMLPD.js.gz`
 /// beside `main-E5OAMLPD.js` (see `scripts/compress.mjs` in the UI).

@@ -225,11 +225,17 @@ export const LINK_COPIED = 'Link copied';
 export const LINK_COPY_FAILED = "BuhTig couldn't copy the link. Select it and copy it yourself.";
 export const DONE = 'Done';
 
-/** FR-SHARE-01: the dashboard's summary card, in the light or the dark theme. */
+/** FR-SHARE-01: the dashboard's summary card, large or compact, in the light or the dark theme. */
 export const CARD = 'Summary card';
 export const CARD_THEME = 'Theme of the summary card';
 export const LIGHT = 'Light';
 export const DARK = 'Dark';
+export const CARD_LAYOUT = 'Layout of the summary card';
+export const LARGE = 'Large';
+export const COMPACT = 'Compact';
+/** FR-SHARE-09: the code that shows the card elsewhere, which may follow the reader's theme. */
+export const CARD_CODE_FORMAT = "Format of the summary card's embed code";
+export const BOTH_THEMES = 'Both themes';
 export const COPY_IMAGE = 'Copy image';
 export const CARD_COPIED = 'Card copied';
 export const CARD_COPY_FAILED = "BuhTig couldn't copy the card. Download it instead.";
@@ -239,7 +245,7 @@ export const DOWNLOAD_SVG = 'Download SVG';
 /** FR-SHARE-03: a dashboard that has no card, such as one fetched with a PAT. */
 export const NO_CARD =
   'No summary card of this dashboard right now. Cards show only public data that BuhTig ' +
-  'fetched lately without a personal access token, and private instances have none.';
+  'fetched without a personal access token, and private instances have none.';
 
 /** FR-SHARE-09: a repository's badges, and the code that shows one on another site. */
 export const BADGE = 'Badge';

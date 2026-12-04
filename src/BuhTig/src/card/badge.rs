@@ -6,29 +6,21 @@
 //!
 //! A badge shows what the shared cache holds (FR-DATA-04), so only public data, and only
 //! of a repository opened on this BuhTig: one that the shared cache holds, however old.
-//! Arbitrary names cost GitHub nothing. Unlike a card, a badge keeps what it shows fresh,
-//! since a README shows it whether or not anyone opens the dashboard. When a figure is
-//! older than `cache.ttl`, it asks GitHub again, as a visitor does, with BuhTig's
-//! application credential:
-//!
-//! - at most once per figure per `cache.ttl`, however often it is shown, and in one fetch
-//!   for all the requests that want it at once (FR-DATA-08);
-//! - held back by the reserve that visitors keep (FR-DATA-11), but by no visitor's own limit
-//!   (FR-DATA-10), since an image proxy, as GitHub's for READMEs, makes all of a badge's
-//!   readers one visitor.
-//!
-//! When it cannot, or GitHub fails, it shows the figure that it last had (FR-DATA-05), and
-//! those who fetch it may keep it only briefly. A badge reads no session, so it is the same
-//! for everyone, carries no private data, and sets no cookie (NFR-PRIV-01).
+//! Arbitrary names cost GitHub nothing. It keeps what it shows fresh, as summary cards do,
+//! since a README shows it whether or not anyone opens the dashboard: it reads its figure
+//! through the [`Refresher`] that cards read theirs through, which asks GitHub for each at
+//! most once per `cache.ttl`, whichever of them asks (FR-SHARE-08). When it cannot, or
+//! GitHub fails, it shows the figure that it last had (FR-DATA-05), and those who fetch it
+//! may keep it only briefly. A badge reads no session, so it is the same for everyone,
+//! carries no private data, and sets no cookie (NFR-PRIV-01).
 //!
 //! Badges are drawn as cards are, in BuhTig's fonts as outlines, in colors that read on
 //! light and dark pages alike.
 
-use std::collections::HashMap;
 use std::fmt::Write;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -36,20 +28,16 @@ use serde_json::Value;
 use tracing::error;
 
 use super::draw::{LIGHT, fit, mark};
+use super::refresh::{Refresher, Resource};
 use super::render::{self, REGULAR, SEMIBOLD, TEXT};
 use super::{Drawer, compact, counted, drawable, image_response, max_age};
 use crate::accounts::is_account_name;
-use crate::cache::{Cache, Outcome, Viewer};
 use crate::github;
 use crate::preview::escape;
 use crate::repositories::{self, is_repository_name, names, status};
 
 /// How many of the badges last drawn are kept.
 const MEMO: usize = 256;
-
-/// How long, in seconds, those who fetch a badge may keep it when it shows a figure that is
-/// not fresh, or none: briefly, so that they soon ask again.
-const STALE_MAX_AGE: u64 = 60;
 
 /// How many of the last weeks of commit activity a badge counts.
 const WEEKS: usize = 4;
@@ -171,34 +159,16 @@ impl Badge {
     }
 }
 
-/// What a badge read of a figure, and whether it is fresh.
-struct Read<T> {
-    data: T,
-    fresh: bool,
-}
-
 pub struct Badges {
-    cache: Arc<Cache>,
-    /// How long a figure counts as fresh: `cache.ttl`, and so how often a badge may ask
-    /// GitHub for each.
-    ttl: Duration,
-    /// How long, in seconds, those who fetch a badge of fresh figures may keep it.
-    max_age: u64,
-    /// When a badge last asked GitHub for each figure, by its lowercased dashboard, held
-    /// only while that limits it. In memory alone (NFR-REL-02).
-    asked: Mutex<HashMap<(String, Metric), Instant>>,
-    drawer: Drawer<Badge>,
+    refresher: Arc<Refresher>,
+    drawer: Drawer<Badge, Bytes>,
 }
 
 impl Badges {
-    /// Badges from `cache`, which ask GitHub for each figure at most once per `ttl`, and
-    /// are kept by those who fetch them no longer than that, and not over 5 minutes.
-    pub fn new(cache: Arc<Cache>, ttl: Duration) -> Badges {
+    /// Badges of what `refresher` reads.
+    pub fn new(refresher: Arc<Refresher>) -> Badges {
         Badges {
-            cache,
-            ttl,
-            max_age: max_age(ttl),
-            asked: Mutex::default(),
+            refresher,
             drawer: Drawer::new(MEMO),
         }
     }
@@ -206,61 +176,62 @@ impl Badges {
     /// The badge of `metric` of the repository `owner/repo`, and whether what it shows is
     /// fresh, if the shared cache holds the repository. Names must be checked.
     async fn badge(&self, owner: &str, repo: &str, metric: Metric) -> Option<(Badge, bool)> {
+        let refresher = &self.refresher;
         let dashboard = format!("/{owner}/{repo}");
         let path = github::Path::new(["repos", owner, repo]).ok()?;
         // Only a repository opened on this BuhTig, so that no other costs GitHub anything.
-        let stored = self.stored(self.cache.stored_shared(&path).await)?;
-        // The stars are the repository's own figure, so it is read afresh for them. The other
-        // figures take only its name from it, which whatever the cache holds tells.
-        let read = match metric {
-            Metric::Stars => self.one(&dashboard, metric, &path).await?,
-            _ => Read {
-                data: stored,
-                fresh: false,
-            },
+        let held = refresher.held(&dashboard, &path).await?;
+        let name_of = |data: &Value| {
+            data.get("full_name")
+                .and_then(Value::as_str)
+                .filter(|name| names(name).is_some())
+                .map(str::to_owned)
         };
-        let name = read
-            .data
-            .get("full_name")
-            .and_then(Value::as_str)
-            .filter(|name| names(name).is_some())?
-            .to_owned();
-        // What is under it is read by the names GitHub gave, as the dashboard reads it.
-        let (figure, fresh) = match metric {
+        // The stars are the repository's own figure, so it is read afresh for them. The other
+        // figures take only its name from it, which whatever the cache holds tells. What is
+        // under it is read by the names GitHub gave, as the dashboard reads it.
+        let (name, figure, fresh) = match metric {
             Metric::Stars => {
+                let read = refresher
+                    .one(&dashboard, Resource::Repository, &path)
+                    .await?;
                 let stars = read.data.get("stargazers_count").and_then(Value::as_u64);
-                (stars.map(Figure::Count), read.fresh)
+                (name_of(&read.data)?, stars.map(Figure::Count), read.fresh)
             }
             Metric::Commits => {
+                let name = name_of(&held)?;
                 let activity = repositories::activity(&name);
-                let read = self.one(&dashboard, metric, &activity).await;
+                let read = refresher
+                    .one(&dashboard, Resource::Activity, &activity)
+                    .await;
                 let commits = read.as_ref().and_then(|read| commits(&read.data));
-                (
-                    commits.map(Figure::Count),
-                    read.is_some_and(|read| read.fresh),
-                )
+                let fresh = read.is_some_and(|read| read.fresh);
+                (name, commits.map(Figure::Count), fresh)
             }
             Metric::Pulls => {
+                let name = name_of(&held)?;
                 let pulls = repositories::open_pulls(&name);
-                let read = self.one(&dashboard, metric, &pulls).await;
+                let read = refresher.one(&dashboard, Resource::Pulls, &pulls).await;
                 let pulls = read
                     .as_ref()
                     .and_then(|read| repositories::total(&read.data));
-                (
-                    pulls.map(Figure::Count),
-                    read.is_some_and(|read| read.fresh),
-                )
+                let fresh = read.is_some_and(|read| read.fresh);
+                (name, pulls.map(Figure::Count), fresh)
             }
             Metric::Release => {
+                let name = name_of(&held)?;
                 let latest = repositories::latest_release(&name);
-                let read = self.optional(&dashboard, metric, &latest).await;
+                let read = refresher
+                    .optional(&dashboard, Resource::Release, &latest)
+                    .await;
                 let release = read.as_ref().and_then(|read| match &read.data {
                     Some(latest) => repositories::release(latest)
                         .and_then(|release| drawable(release.get("tag")?.as_str()?))
                         .map(Figure::Release),
                     None => Some(Figure::NoRelease),
                 });
-                (release, read.is_some_and(|read| read.fresh))
+                let fresh = read.is_some_and(|read| read.fresh);
+                (name, release, fresh)
             }
         };
         let fresh = fresh && figure.is_some();
@@ -275,111 +246,17 @@ impl Badges {
         ))
     }
 
-    /// A figure's resource at `path`: fresh from the cache, else from GitHub, if a badge
-    /// has not asked for it within `cache.ttl`, else however old the cache holds it.
-    async fn one(
-        &self,
-        dashboard: &str,
-        metric: Metric,
-        path: &github::Path,
-    ) -> Option<Read<Value>> {
-        if let Some(data) = self.stored(self.cache.fresh_shared(dashboard, path).await) {
-            return Some(Read { data, fresh: true });
-        }
-        if self.may_ask(dashboard, metric) {
-            match self.cache.get(&Viewer::Badge, dashboard, path).await {
-                Ok(Outcome::Data(cached)) => {
-                    return Some(Read {
-                        fresh: cached.stale.is_none(),
-                        data: cached.data,
-                    });
-                }
-                // GitHub is still computing it, or the reserve holds the badge back and
-                // nothing is stored, or GitHub has none, as for a repository gone since.
-                Ok(Outcome::Computing) | Err(_) => {}
-            }
-        }
-        let data = self.stored(self.cache.stored_shared(path).await)?;
-        Some(Read { data, fresh: false })
-    }
-
-    /// A figure's resource at `path` that may not exist, such as a latest release, as
-    /// [`Badges::one`] reads one: `None` in its data if GitHub found nothing there.
-    async fn optional(
-        &self,
-        dashboard: &str,
-        metric: Metric,
-        path: &github::Path,
-    ) -> Option<Read<Option<Value>>> {
-        if let Some(data) = self.stored(self.cache.fresh_shared_optional(dashboard, path).await) {
-            return Some(Read { data, fresh: true });
-        }
-        if self.may_ask(dashboard, metric) {
-            match self
-                .cache
-                .get_optional(&Viewer::Badge, dashboard, path)
-                .await
-            {
-                Ok(Outcome::Data(cached)) => {
-                    return Some(Read {
-                        fresh: cached.stale.is_none(),
-                        data: cached.data,
-                    });
-                }
-                Ok(Outcome::Computing) | Err(_) => {}
-            }
-        }
-        let data = self.stored(self.cache.stored_shared_optional(path).await)?;
-        Some(Read { data, fresh: false })
-    }
-
-    /// What the cache read, with a database error logged as nothing.
-    fn stored<T>(&self, read: Result<Option<T>, crate::cache::Error>) -> Option<T> {
-        read.unwrap_or_else(|error| {
-            error!("cannot read a badge: {error}");
-            None
-        })
-    }
-
-    /// Whether a badge may ask GitHub for `metric` of `dashboard` now: unless one did
-    /// within `cache.ttl`, whatever it got. If it may, it is then asking.
-    fn may_ask(&self, dashboard: &str, metric: Metric) -> bool {
-        let now = Instant::now();
-        let key = (dashboard.to_ascii_lowercase(), metric);
-        let mut asked = self.asked();
-        if asked
-            .get(&key)
-            .is_some_and(|at| now.duration_since(*at) < self.ttl)
-        {
-            return false;
-        }
-        if !asked.contains_key(&key) {
-            // Adding a figure first drops those that no longer limit anything, so that
-            // only current ones stay in memory.
-            asked.retain(|_, at| now.duration_since(*at) < self.ttl);
-        }
-        asked.insert(key, now);
-        true
-    }
-
-    /// The times asked, even if a thread panicked while it held them: every change to
-    /// them leaves them consistent.
-    fn asked(&self) -> MutexGuard<'_, HashMap<(String, Metric), Instant>> {
-        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// `badge` as an SVG, drawn unless it was lately.
     async fn serve(&self, badge: Badge, fresh: bool) -> Response {
         let drawn = self
             .drawer
-            .image(badge, |badge| render::svg(&source(badge), &badge.alt()))
+            .image(badge, |badge| {
+                render::svg(&source(badge), &badge.alt(), None).map(Bytes::from)
+            })
             .await;
-        let max_age = match fresh {
-            true => self.max_age,
-            false => self.max_age.min(STALE_MAX_AGE),
-        };
+        let max_age = max_age(self.refresher.ttl(), fresh);
         match drawn {
-            Ok(image) => image_response("image/svg+xml", max_age, image),
+            Ok(image) => image_response("image/svg+xml", max_age, image, None),
             Err(error) => {
                 error!("cannot draw a badge: {error}");
                 status(StatusCode::INTERNAL_SERVER_ERROR)
@@ -500,8 +377,11 @@ mod tests {
     use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
     use url::Url;
 
-    use super::super::tests::{answers, body, view_repository_as, visitor};
+    use std::time::Duration;
+
+    use super::super::tests::{answers, body, signed_in, view_repository_as, visitor};
     use super::*;
+    use crate::cache::{Cache, Viewer};
     use crate::config::{CacheConfig, DatabaseConfig, LimitsConfig, Secret};
     use crate::db;
     use crate::entity::{credential, user};
@@ -540,15 +420,8 @@ mod tests {
                 visitor_fetches_per_hour: 0,
             },
         ));
-        (Arc::new(Badges::new(cache.clone(), HOUR)), cache, db)
-    }
-
-    /// A signed-in user without a PAT, whose dashboards fill the shared cache.
-    fn signed_in() -> Viewer {
-        Viewer::SignedIn {
-            user_id: 1,
-            sign_in: Secret::new("gho_alice".to_owned()),
-        }
+        let refresher = Arc::new(Refresher::new(cache.clone(), HOUR, true));
+        (Arc::new(Badges::new(refresher)), cache, db)
     }
 
     /// The badge at `/-/badge/{owner}/{repo}/{file}`: its status, headers and text.
@@ -606,7 +479,10 @@ mod tests {
             let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
             assert_eq!(status, StatusCode::OK, "{file}");
             assert_eq!(headers[CONTENT_TYPE], "image/svg+xml");
-            assert_eq!(headers[CACHE_CONTROL], "public, max-age=300");
+            assert_eq!(
+                headers[CACHE_CONTROL],
+                "public, max-age=300, stale-while-revalidate=86400"
+            );
             assert_says(&svg, alt);
         }
         // What is fresh costs GitHub nothing.
@@ -651,13 +527,19 @@ mod tests {
         for (file, alt) in WIDGET {
             let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
             assert_eq!(status, StatusCode::OK, "{file}");
-            assert_eq!(headers[CACHE_CONTROL], "public, max-age=300");
+            assert_eq!(
+                headers[CACHE_CONTROL],
+                "public, max-age=300, stale-while-revalidate=86400"
+            );
             assert_says(&svg, alt);
             for _ in 0..20 {
                 let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
                 assert_eq!(status, StatusCode::OK, "{file}");
                 // What is not fresh is kept only briefly.
-                assert_eq!(headers[CACHE_CONTROL], "public, max-age=60");
+                assert_eq!(
+                    headers[CACHE_CONTROL],
+                    "public, max-age=60, stale-while-revalidate=86400"
+                );
                 assert_says(&svg, alt);
             }
         }
@@ -686,7 +568,10 @@ mod tests {
             for _ in 0..3 {
                 let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
                 assert_eq!(status, StatusCode::OK, "{file}");
-                assert_eq!(headers[CACHE_CONTROL], "public, max-age=60");
+                assert_eq!(
+                    headers[CACHE_CONTROL],
+                    "public, max-age=60, stale-while-revalidate=86400"
+                );
                 assert_says(&svg, alt);
             }
         }
@@ -719,14 +604,20 @@ mod tests {
         // A badge asks as a visitor does, so its answer tells how much visitors have left.
         let (status, headers, svg) = badge(Some(&badges), "acme", "widget", "stars.svg").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers[CACHE_CONTROL], "public, max-age=300");
+        assert_eq!(
+            headers[CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
         assert_says(&svg, WIDGET[0].1);
         assert_eq!(stub.urls().len(), seeded + 1);
         // From then on, until the reset, badges show what the cache holds.
         for (file, alt) in &WIDGET[1..] {
             let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
             assert_eq!(status, StatusCode::OK, "{file}");
-            assert_eq!(headers[CACHE_CONTROL], "public, max-age=60");
+            assert_eq!(
+                headers[CACHE_CONTROL],
+                "public, max-age=60, stale-while-revalidate=86400"
+            );
             assert_says(&svg, alt);
         }
         assert_eq!(stub.urls().len(), seeded + 1);
@@ -813,7 +704,10 @@ mod tests {
         view_repository_as(&cache, &signed_in(), "acme", "plain", false).await;
         let (status, headers, svg) = badge(Some(&badges), "acme", "plain", "commits.svg").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers[CACHE_CONTROL], "public, max-age=60");
+        assert_eq!(
+            headers[CACHE_CONTROL],
+            "public, max-age=60, stale-while-revalidate=86400"
+        );
         assert_says(
             &svg,
             "The commits of Acme/plain in the last 4 weeks are not known yet. Badge by BuhTig.",
@@ -821,7 +715,10 @@ mod tests {
         // A repository that has made no release has a badge that says so.
         let (status, headers, svg) = badge(Some(&badges), "acme", "plain", "release.svg").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers[CACHE_CONTROL], "public, max-age=300");
+        assert_eq!(
+            headers[CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
         assert_says(&svg, "Acme/plain has made no release. Badge by BuhTig.");
     }
 
@@ -844,7 +741,7 @@ mod tests {
             "{width}"
         );
         assert!(source.contains('…'), "{source}");
-        render::svg(&source, &badge.alt()).unwrap();
+        render::svg(&source, &badge.alt(), None).unwrap();
     }
 
     /// The relative luminance of the color `#rrggbb`, as WCAG defines it.

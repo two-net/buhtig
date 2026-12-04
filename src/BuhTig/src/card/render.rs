@@ -23,11 +23,15 @@
 
 use std::sync::{Arc, OnceLock};
 
+use axum::http::HeaderValue;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{self, fontdb};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::{FontRef, MetadataProvider};
 
+use crate::crypto;
 use crate::preview::escape;
 
 /// A card's width, in pixels: that of the images that link previews show largest.
@@ -53,6 +57,9 @@ pub(super) const REGULAR: Face = Face(include_bytes!("../../fonts/NotoSans-Regul
 
 /// [`TEXT`] at its semibold weight, 600.
 pub(super) const SEMIBOLD: Face = Face(include_bytes!("../../fonts/NotoSans-SemiBold.ttf"));
+
+/// [`DISPLAY`], which has the letters of "BuhTig" alone.
+pub(super) const WORDMARK: Face = Face(DISPLAY_FONT);
 
 impl Face {
     fn font(&self) -> FontRef<'static> {
@@ -121,8 +128,10 @@ fn tree(source: &str) -> Result<usvg::Tree, String> {
 }
 
 /// `source` as an SVG whose text is outlines, which says what it shows as `alt`, both to
-/// assistive technology and as its title (FR-SHARE-05).
-pub(super) fn svg(source: &str, alt: &str) -> Result<Vec<u8>, String> {
+/// assistive technology and as its title (FR-SHARE-05), with `style` as its CSS, if it has
+/// any: usvg keeps no `<style>` of its own, though it keeps the ids of groups, which CSS
+/// may then name.
+pub(super) fn svg(source: &str, alt: &str, style: Option<&str>) -> Result<Vec<u8>, String> {
     // To the hundredth of a pixel, which is plenty, rather than to 8 decimals, and on as
     // few lines as can be: an SVG of outlines is large enough.
     let options = usvg::WriteOptions {
@@ -132,33 +141,48 @@ pub(super) fn svg(source: &str, alt: &str) -> Result<Vec<u8>, String> {
         ..usvg::WriteOptions::default()
     };
     let svg = tree(source)?.to_string(&options);
-    titled(&svg, alt)
+    titled(&svg, alt, style)
         .map(String::into_bytes)
         .ok_or_else(|| "the SVG has no root element".to_owned())
 }
 
-/// `source` as a PNG of [`WIDTH`] by [`HEIGHT`] pixels.
+/// `source` as a PNG, of the size that it says.
 pub(super) fn png(source: &str) -> Result<Vec<u8>, String> {
     let tree = tree(source)?;
-    let mut pixmap = Pixmap::new(WIDTH, HEIGHT).expect("a card has a size");
+    let size = tree.size().to_int_size();
+    let mut pixmap = Pixmap::new(size.width(), size.height()).ok_or("an image has no size")?;
     resvg::render(&tree, Transform::default(), &mut pixmap.as_mut());
     pixmap.encode_png().map_err(|error| error.to_string())
 }
 
-/// `svg` with `alt` as its accessible name and its title, at the start of its root element.
-fn titled(svg: &str, alt: &str) -> Option<String> {
+/// `svg` with `alt` as its accessible name and its title, and `style`, if any, as its CSS,
+/// at the start of its root element. `style` must be text that needs no escaping, which
+/// BuhTig's own CSS is.
+fn titled(svg: &str, alt: &str, style: Option<&str>) -> Option<String> {
     let start = svg.find("<svg")?;
     let end = start + svg[start..].find('>')?;
     if svg[..end].ends_with('/') {
         return None;
     }
     let alt = escape(alt);
+    let style = style
+        .map(|style| format!("<style>{style}</style>"))
+        .unwrap_or_default();
     Some(format!(
-        "{}<svg role=\"img\" aria-label=\"{alt}\"{}><title>{alt}</title>{}",
+        "{}<svg role=\"img\" aria-label=\"{alt}\"{}><title>{alt}</title>{style}{}",
         &svg[..start],
         &svg[start + "<svg".len()..end],
         &svg[end + 1..],
     ))
+}
+
+/// The Content Security Policy of an SVG whose CSS is `style` (FR-SHARE-11): that CSS alone,
+/// by its hash, rather than BuhTig's pages' policy, which allows no style in the document
+/// itself (NFR-SEC-06). Nothing else may load.
+pub(super) fn policy(style: &str) -> HeaderValue {
+    let hash = STANDARD.encode(crypto::sha256(style.as_bytes()));
+    HeaderValue::try_from(format!("default-src 'none'; style-src 'sha256-{hash}'"))
+        .expect("base64 is a header")
 }
 
 #[cfg(test)]
@@ -205,12 +229,17 @@ mod tests {
     #[test]
     fn svgs_say_what_they_show() {
         assert_eq!(
-            titled("<svg width=\"1\">\n<path/></svg>", "A & <b>").unwrap(),
+            titled("<svg width=\"1\">\n<path/></svg>", "A & <b>", None).unwrap(),
             "<svg role=\"img\" aria-label=\"A &amp; &lt;b&gt;\" width=\"1\">\
              <title>A &amp; &lt;b&gt;</title>\n<path/></svg>"
         );
-        assert_eq!(titled("<svg/>", "A"), None);
-        assert_eq!(titled("<path/>", "A"), None);
+        assert_eq!(
+            titled("<svg>\n<path/></svg>", "A", Some("path{fill:red}")).unwrap(),
+            "<svg role=\"img\" aria-label=\"A\"><title>A</title><style>path{fill:red}</style>\
+             \n<path/></svg>"
+        );
+        assert_eq!(titled("<svg/>", "A", None), None);
+        assert_eq!(titled("<path/>", "A", None), None);
     }
 
     /// `text` at 40 pixels in `family`, as an SVG of outlines.
@@ -220,7 +249,7 @@ mod tests {
              <text x=\"10\" y=\"50\" font-family=\"{family}\" font-size=\"40\">{text}</text>\
              </svg>"
         );
-        String::from_utf8(svg(&source, "A card").unwrap()).unwrap()
+        String::from_utf8(svg(&source, "A card", None).unwrap()).unwrap()
     }
 
     #[test]

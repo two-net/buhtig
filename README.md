@@ -35,14 +35,26 @@ The home page, as a visitor sees it:
 
 ## Sharing
 
-Each public dashboard has a summary card, 1200 × 630, which its links show in chat tools and on
-social sites: `/-/card/{owner}/{repo}` or `/-/card/{org}`, with `?theme=dark` for the dark
-theme and `?format=png` for a PNG rather than an SVG. Share, in the dashboard's header, copies
-the link and the card, or downloads the card.
+Each public dashboard has a summary card, which its links show in chat tools and on social
+sites, and which READMEs can show too: `/-/card/{owner}/{repo}` or `/-/card/{org}`. It takes:
 
-A card shows only what BuhTig fetched in the last `cache.ttl`, and serving it never calls
-GitHub, so a dashboard that no one opened lately has none. To put a card in a README, download
-it from Share and commit it, rather than linking to it.
+- `?layout=compact` for a card about a README's column wide, 800 pixels, and as tall as what
+  it shows, rather than 1200 × 630;
+- `?theme=dark` for the dark theme;
+- `?format=png` for a PNG rather than an SVG;
+- `?show=` to choose its figures, in any order: of a repository, `stars`, `forks`, `issues`,
+  `pulls`, `release` and `activity`; of an organization, `repositories`, `stars`, `language`
+  and `top`;
+- `?animate=1` for an SVG whose numbers count up and whose chart draws in as it is shown,
+  except for readers who ask for reduced motion, or when `ui.animations` is `false`.
+
+Share, in the dashboard's header, copies the link and the card, or downloads the card, in
+either layout, and copies the card's Markdown or HTML, linked to the dashboard. Its HTML for
+both themes shows the card that matches the reader's:
+
+```html
+<a href="https://buhtig.example.com/tokio-rs/axum"><picture><source media="(prefers-color-scheme: dark)" srcset="https://buhtig.example.com/-/card/tokio-rs/axum?theme=dark&amp;layout=compact"><img src="https://buhtig.example.com/-/card/tokio-rs/axum?layout=compact" alt="Summary card of the GitHub repository tokio-rs/axum: its stars, forks, open issues and pull requests, latest release, and commit activity."></picture></a>
+```
 
 Each public repository also has badges, which READMEs and other sites can link to and which
 keep themselves up to date: `/-/badge/{owner}/{repo}/stars.svg`, and `commits.svg` (commits in
@@ -53,10 +65,13 @@ Share, on a repository's dashboard, copies a badge's Markdown or HTML, linked to
 [![Stars of tokio-rs/axum, on BuhTig](https://buhtig.example.com/-/badge/tokio-rs/axum/stars.svg)](https://buhtig.example.com/tokio-rs/axum)
 ```
 
-A badge shows only repositories that someone opened on the instance. It asks GitHub for its
-figure at most once per `cache.ttl`, however many people see it, and shows the last figure it
-had while GitHub is unreachable. To turn badges off, set `[sharing] embeds = false`. Private
-instances have none.
+Cards and badges show only repositories and organizations that someone opened on the
+instance, however long ago. They keep themselves up to date: they ask GitHub for each figure
+at most once per `cache.ttl` between them, however many people see them, and only for the
+figures they show. While GitHub is unreachable, they show the last figures they had, and a
+card's "As of" date is the day of its oldest. To turn badges off, and keep cards to what
+BuhTig fetched in the last `cache.ttl` without ever asking GitHub for them, set
+`[sharing] embeds = false`. Private instances have neither.
 
 Each dashboard's Highlights tab, at `/{owner}/{repo}/pulse` or `/orgs/{org}/insights`, sums up
 the last 52 weeks in one panel to screenshot and share: commits, the busiest week and weekday,

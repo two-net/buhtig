@@ -229,11 +229,12 @@ impl Visitors {
         Ok(())
     }
 
-    /// Lets a badge fetch from GitHub for its figures, or says why not (FR-SHARE-08). A badge
-    /// is held back only while less than a tenth of visitors' shared rate limit remains
-    /// (FR-DATA-11), and never by a visitor's own limit (FR-DATA-10): an image proxy, such
-    /// as GitHub's for READMEs, makes all of a badge's readers one visitor. What bounds a
-    /// badge's fetches instead is that it asks at most once per `cache.ttl` for each figure.
+    /// Lets an image that other sites show, a badge or a summary card, fetch from GitHub for
+    /// its figures, or says why not (FR-SHARE-03, FR-SHARE-08). It is held back only while
+    /// less than a tenth of visitors' shared rate limit remains (FR-DATA-11), and never by a
+    /// visitor's own limit (FR-DATA-10): an image proxy, such as GitHub's for READMEs, makes
+    /// all of an image's readers one visitor. What bounds those fetches instead is that each
+    /// figure is asked for at most once per `cache.ttl` ([`crate::card::refresh`]).
     pub fn reserve(&self, reading: Option<RateLimit>) -> Result<(), Held> {
         Self::keep_reserve(&mut self.counters(), reading)
     }
@@ -389,10 +390,10 @@ mod tests {
         );
     }
 
-    /// FR-SHARE-08: badges keep off the reserve too, but have no limit of their own, and
-    /// count towards no visitor's.
+    /// FR-SHARE-03, FR-SHARE-08: badges and cards keep off the reserve too, but have no limit
+    /// of their own, and count towards no visitor's.
     #[test]
-    fn badges_keep_off_the_reserve_alone() {
+    fn embeds_keep_off_the_reserve_alone() {
         let visitors = Visitors::new(0);
         assert_eq!(visitors.reserve(None), Ok(()));
         assert_eq!(visitors.reserve(remaining(500)), Ok(()));

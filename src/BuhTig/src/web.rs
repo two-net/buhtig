@@ -59,6 +59,9 @@ struct Pages {
     previews: Option<Arc<Previews>>,
     /// `ui.animations`: whether the UI may move (FR-ANIM-10).
     animations: bool,
+    /// `sharing.embeds`: whether other sites may show cards that keep up to date, and
+    /// badges (FR-SHARE-10).
+    embeds: bool,
 }
 
 /// Every request may carry a session, so each has the [`Sessions`] at hand, to tell who
@@ -82,11 +85,13 @@ pub fn router(
     tokens: Arc<Tokens>,
     shortcuts: Arc<Shortcuts>,
     animations: bool,
+    embeds: bool,
 ) -> Router {
     let pages = Pages {
         health: health.clone(),
         previews: previews.map(Arc::new),
         animations,
+        embeds,
     };
     let cards = cards.map(Arc::new);
     let badges = badges.map(Arc::new);
@@ -339,17 +344,26 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
             .and_then(|_| ui::dashboard_preload::<Ui>("compare")),
     };
     let tags = preview.map(|preview| preview.tags());
-    ui::app::<Ui>(head(preload, tags, pages.animations).as_deref())
+    let head = head(preload, tags, pages.animations, pages.embeds);
+    ui::app::<Ui>(head.as_deref())
 }
 
 /// What the app's page adds to its `<head>`: a dashboard's `preload` of its code and its
-/// link preview `tags`, and [`ui::STILL`] unless `animations` are on. `None` if that is
-/// nothing.
-fn head(preload: Option<String>, tags: Option<String>, animations: bool) -> Option<String> {
+/// link preview `tags`, [`ui::STILL`] unless `animations` are on, and [`ui::NO_EMBEDS`]
+/// unless `embeds` are. `None` if that is nothing.
+fn head(
+    preload: Option<String>,
+    tags: Option<String>,
+    animations: bool,
+    embeds: bool,
+) -> Option<String> {
     let mut head = preload.unwrap_or_default();
     head.push_str(&tags.unwrap_or_default());
     if !animations {
         head.push_str(ui::STILL);
+    }
+    if !embeds {
+        head.push_str(ui::NO_EMBEDS);
     }
     (!head.is_empty()).then_some(head)
 }
@@ -559,14 +573,30 @@ mod tests {
 
     #[test]
     fn pages_say_to_keep_still_only_when_animations_are_off() {
-        assert_eq!(head(None, None, true), None);
-        assert_eq!(head(None, None, false).as_deref(), Some(ui::STILL));
+        assert_eq!(head(None, None, true, true), None);
+        assert_eq!(head(None, None, false, true).as_deref(), Some(ui::STILL));
 
         let tags = "<meta name=\"description\" content=\"x\">\n";
-        assert_eq!(head(None, Some(tags.into()), true).as_deref(), Some(tags));
         assert_eq!(
-            head(None, Some(tags.into()), false),
+            head(None, Some(tags.into()), true, true).as_deref(),
+            Some(tags)
+        );
+        assert_eq!(
+            head(None, Some(tags.into()), false, true),
             Some(format!("{tags}{}", ui::STILL))
+        );
+    }
+
+    /// FR-SHARE-10: so that Share offers no code for cards that would not keep up to date.
+    #[test]
+    fn pages_say_when_embeds_are_off() {
+        assert_eq!(
+            head(None, None, true, false).as_deref(),
+            Some(ui::NO_EMBEDS)
+        );
+        assert_eq!(
+            head(None, None, false, false),
+            Some(format!("{}{}", ui::STILL, ui::NO_EMBEDS))
         );
     }
 
@@ -575,7 +605,7 @@ mod tests {
         let preload = "<link rel=\"modulepreload\" href=\"/repository-ABCDEFGH.js\">\n";
         let tags = "<meta name=\"description\" content=\"x\">\n";
         assert_eq!(
-            head(Some(preload.into()), Some(tags.into()), false),
+            head(Some(preload.into()), Some(tags.into()), false, true),
             Some(format!("{preload}{tags}{}", ui::STILL))
         );
     }

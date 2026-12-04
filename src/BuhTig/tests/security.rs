@@ -53,6 +53,7 @@ fn every_response_is_guarded() {
         running.get("/owner/repo/pull/42"),
         running.get("/favicon.ico"),
         running.get("/-/badge/owner/repo/stars.svg"),
+        running.get("/-/card/owner/repo?animate=1"),
         running.get("/-/health"),
         running.get("/-/api/session"),
         send(&running, "DELETE /-/api/history", "", ""),

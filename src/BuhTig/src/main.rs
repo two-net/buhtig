@@ -55,6 +55,7 @@ use crate::auth::Auth;
 use crate::cache::Cache;
 use crate::card::Cards;
 use crate::card::badge::Badges;
+use crate::card::refresh::Refresher;
 use crate::config::{AccessMode, Config, LogLevel};
 use crate::crypto::Sealer;
 use crate::health::Health;
@@ -224,16 +225,24 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
     // nor a card (FR-SHARE-03).
     let public = config.access.mode == AccessMode::Public;
     let previews = public.then(|| Previews::new(cache.clone(), config.server.public_url.clone()));
-    let cards = public.then(|| {
-        Cards::new(
+    // Cards and badges read what they show alike, and ask GitHub for each resource at most
+    // once per `cache.ttl` together, unless the operator turns that off (FR-SHARE-10).
+    let refresher = public.then(|| {
+        Arc::new(Refresher::new(
             cache.clone(),
-            config.server.public_url.clone(),
             config.cache.ttl,
+            config.sharing.embeds,
+        ))
+    });
+    let cards = refresher.clone().map(|refresher| {
+        Cards::new(
+            refresher,
+            config.server.public_url.clone(),
+            config.ui.animations,
         )
     });
-    // Nor any badge, and the operator may turn them off (FR-SHARE-10).
-    let badges =
-        (public && config.sharing.embeds).then(|| Badges::new(cache.clone(), config.cache.ttl));
+    // Nor any badge, and the operator may turn them off.
+    let badges = refresher.filter(|_| config.sharing.embeds).map(Badges::new);
     // One for sign-in credentials and PATs alike (DR-03).
     let sealer = Arc::new(Sealer::new(config.security.encryption_key.expose()));
     let sessions = Arc::new(Sessions::new(
@@ -266,6 +275,7 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         tokens,
         shortcuts,
         config.ui.animations,
+        config.sharing.embeds,
     )
 }
 
