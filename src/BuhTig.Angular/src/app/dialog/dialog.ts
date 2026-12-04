@@ -9,6 +9,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { isField } from '../keys/keys';
 
 let count = 0;
 
@@ -95,12 +96,4 @@ export class Dialog {
   private focusable(): HTMLElement[] {
     return [...this.dialog().nativeElement.querySelectorAll<HTMLElement>(FOCUSABLE)];
   }
-}
-
-/** Whether `target` takes text, so that `/` typed there is meant for it. */
-function isField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || target.matches('input, textarea, select'))
-  );
 }

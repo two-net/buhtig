@@ -154,9 +154,10 @@ export class OrganizationDashboard implements OrganizationData {
       repositories: ready(this.counted.stats)?.repositories,
       people: ready(this.counted.members)?.count,
     };
-    return ORGANIZATION_TABS.map(({ tab, label, icon }) => ({
+    return ORGANIZATION_TABS.map(({ tab, label, icon, key }) => ({
       label,
       icon,
+      key,
       link: this.links.organization(this.login(), tab),
       current: tab === this.tab(),
       count: counts[tab],

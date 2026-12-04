@@ -1,16 +1,16 @@
 import { TestBed } from '@angular/core/testing';
-import { Shortcut } from './shortcut';
+import { CharacterKeys } from './character-keys';
 
-describe('Shortcut', () => {
+describe('CharacterKeys', () => {
   afterEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  /** The shortcut as a page newly loaded finds it. */
-  function loaded(): Shortcut {
+  /** The setting as a page newly loaded finds it. */
+  function loaded(): CharacterKeys {
     TestBed.resetTestingModule();
-    return TestBed.inject(Shortcut);
+    return TestBed.inject(CharacterKeys);
   }
 
   it('is on unless turned off', () => {
@@ -25,6 +25,11 @@ describe('Shortcut', () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it('is off for whoever turned / off before it turned off the other keys too', () => {
+    localStorage.setItem('buhtig.slash-off', '');
+    expect(loaded().enabled()).toBe(false);
+  });
+
   it('still turns off where the browser keeps nothing, for as long as the page is open', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('Blocked', 'SecurityError');
@@ -32,9 +37,9 @@ describe('Shortcut', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('Full', 'QuotaExceededError');
     });
-    const shortcut = loaded();
-    expect(shortcut.enabled()).toBe(true);
-    shortcut.set(false);
-    expect(shortcut.enabled()).toBe(false);
+    const keys = loaded();
+    expect(keys.enabled()).toBe(true);
+    keys.set(false);
+    expect(keys.enabled()).toBe(false);
   });
 });

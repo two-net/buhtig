@@ -14,11 +14,15 @@ export function resourceName(resource: Resource): string {
 /** The input's label, for assistive technology. */
 export const LABEL = 'GitHub repository or organization URL';
 
-/** What the input says while it is empty, by where it is. */
+/**
+ * What the input says while it is empty, by where it is: in a header, that `/` focuses it, unless
+ * single-key shortcuts are off (FR-KEY-06, UI-03).
+ */
 export const PLACEHOLDERS = {
   hero: 'github.com/owner/repo or github.com/org',
   narrow: 'Repository or organization URL',
   header: 'Type / to open a dashboard',
+  headerWithoutSlash: 'Open a dashboard',
 } as const;
 
 export const SHOW_DASHBOARD = 'Show dashboard';

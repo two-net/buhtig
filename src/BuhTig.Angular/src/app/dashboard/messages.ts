@@ -179,6 +179,14 @@ export function unpinned(name: string): string {
   return `Unpinned ${name}`;
 }
 
+/** FR-PERS-02: pinning or unpinning a dashboard, as the command palette offers it (FR-KEY-02). */
+export function pinCommand(name: string): string {
+  return `Pin ${name}`;
+}
+export function unpinCommand(name: string): string {
+  return `Unpin ${name}`;
+}
+
 /** FR-PERS-02: a user may pin up to 12 dashboards. */
 export const PIN_LIMIT = 'You can pin up to 12 dashboards. Unpin one in Settings first.';
 

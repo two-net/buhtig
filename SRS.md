@@ -52,6 +52,8 @@ BuhTig is read-only: it never changes anything on GitHub. Its name is "GitHub" s
 | Demo | BuhTig's dashboards on sample data, which anyone can try at once (§4.20). |
 | Sample data | A made-up organization, its repositories and its people, made in the browser for the demo. It is never GitHub's data. |
 | View | What a tab shows of its data, such as an organization's Rust repositories, most starred first (FR-NAV-07). |
+| Command palette | A dialog, opened with ⌘K or Ctrl+K, that finds a dashboard or a command as the user types (§4.21). |
+| Single-key shortcut | A key of one character that does something when pressed alone, such as `/`. The user can turn them all off (FR-KEY-06). |
 | Visitor | Someone using BuhTig without signing in. |
 | Signed-in user | Someone signed in to BuhTig with their GitHub account. |
 | Token user | A signed-in user who has saved a valid personal access token. |
@@ -117,6 +119,7 @@ The browser talks only to BuhTig, except during sign-in, when it is redirected t
 - **Surprises:** "Surprise me", and an optional playful mode with insights and seasonal touches (§4.18).
 - **Roast or toast:** in playful mode, an optional few lines of praise, or teasing, from a dashboard's own figures (§4.19).
 - **Demo:** the dashboards on sample data, to try BuhTig at once, as on a new instance with nothing to try yet (§4.20).
+- **Keyboard:** a command palette, a list of every shortcut, and keys for dashboards' tabs (§4.21).
 - **Accounts:** sign-in with GitHub (§4.5) and an optional personal access token (§4.6).
 - **Access:** public and private access rules and modes (§4.7).
 - **Personal shortcuts:** history and pinned dashboards (§4.8).
@@ -250,7 +253,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 |---|---|---|
 | UI-01 | Every screen shall have one obvious primary action, generous whitespace, and a restrained palette. | Must |
 | UI-02 | A visitor's home page shall center the BuhTig wordmark, the search box, and a primary "Show dashboard" button, with "Surprise me" (FR-SRCH-10) and repositories to try (FR-SRCH-11), or the demo when there are none (FR-DEMO-01), below. A signed-in user's home page shall show the search box with their shortcuts beside it (FR-SRCH-08). The top-right corner shall hold "Sign in" or, when signed in, the user's avatar with a menu (Home, Settings, Sign out) that says whether BuhTig has a personal access token of theirs. | Must |
-| UI-03 | The dashboard header shall show the wordmark (linking home), breadcrumbs of the resource, the search box pre-filled with the current resource, and "Sign in" or the avatar menu. In the demo, the breadcrumbs shall start with "Sample data", and the search box shall be empty (FR-DEMO-04, FR-DEMO-05). Below it, the dashboard's tabs shall show how many items each has, once known. | Must |
+| UI-03 | The dashboard header shall show the wordmark (linking home), breadcrumbs of the resource, the search box pre-filled with the current resource, and "Sign in" or the avatar menu. Empty, the search box shall say that `/` focuses it, unless single-key shortcuts are off (FR-KEY-06). In the demo, the breadcrumbs shall start with "Sample data", and the search box shall be empty (FR-DEMO-04, FR-DEMO-05). Below it, the dashboard's tabs shall show how many items each has, once known. | Must |
 | UI-04 | Page titles shall be "BuhTig" on the home page, "{owner}/{repo} · BuhTig" or "{org} · BuhTig" on dashboards, and "{a} vs {b} · BuhTig" on comparisons, such as "owner/repo vs other/repo · BuhTig" (FR-COMP-01). A tab other than the overview shall come first, such as "Issues · owner/repo · BuhTig", and a dashboard of the demo shall say so after the name, such as "Issues · acme/rocket · Sample data · BuhTig" (FR-DEMO-04). | Must |
 | UI-05 | Dashboard widgets shall sit in a main column with a sidebar, which collapses to one column below 1012 px. Highlights are one framed panel instead (FR-HIGH-01), and a comparison puts its two sides side by side, one above the other below 1012 px (FR-COMP-10). | Must |
 | UI-06 | Large numbers shall be shown compactly (e.g., 12.3k) and dates relatively (e.g., "3 days ago"). Exact values shall appear on hover and focus. All numbers and dates shall be formatted for the browser's locale. | Must |
@@ -287,7 +290,7 @@ BuhTig looks like GitHub, after its open-source Primer design system, so that it
 | FR-SRCH-04 | Before calling GitHub, BuhTig shall check names for allowed characters and length. The check shall be permissive enough to accept older names that predate GitHub's current naming rules. Input that fails shall produce an inline message and no navigation. | Must |
 | FR-SRCH-05 | URLs on any host other than github.com shall be rejected with the message "BuhTig supports github.com URLs only." | Must |
 | FR-SRCH-06 | If an account turns out to be a user rather than an organization, its dashboard shall say so and offer up to 6 of that user's public repositories, those pushed to last, instead. | Must |
-| FR-SRCH-07 | On desktop, the input shall be focused when the home page loads. Pressing `/` outside a text field shall focus it, and Esc shall clear it. | Should |
+| FR-SRCH-07 | On desktop, the input shall be focused when the home page loads. Pressing `/` outside a text field or a dialog shall focus it, unless single-key shortcuts are off (FR-KEY-06), and Esc shall clear it. | Should |
 | FR-SRCH-08 | Signed-in users' home page shall list up to 12 shortcuts beside the input, which they can filter by name: pinned dashboards first, then recent ones (§4.8). | Should |
 | FR-SRCH-09 | As the user types, the input shall show what it recognizes (e.g., "Repository · owner/repo" or "Organization · org") or why the input is invalid. | Could |
 | FR-SRCH-10 | A secondary "Surprise me" button shall open the dashboard of a public repository or organization picked at random from the shared cache (FR-PLAY-02). Now and then its label shall name the language of the repository it opens, as "Surprise me in Rust". The browser shall remember the last 50 it opened, which BuhTig never sees (NFR-PRIV-01), and pass over them while there are others. The button shall be hidden while that cache holds neither. | Could |
@@ -633,6 +636,32 @@ The demo lets anyone try BuhTig's dashboards at once, with no setup, as on a new
 | FR-DEMO-05 | The demo shall offer nothing that needs GitHub or the server: no Refresh, Pin, Share or Compare, and no "Open on GitHub". The header's search box shall not be pre-filled, so that Enter sends no made-up name to the server. It shall have no summary card, badge or link preview (§4.14). Roast or toast (§4.19), made in the browser, shall still be offered in playful mode. | Should |
 | FR-DEMO-06 | The demo shall load apart from the home page, which shall keep to its transfer budget (NFR-PERF-02). In private mode, it shall be behind sign-in as the dashboards are (FR-ACC-03). | Should |
 
+### 4.21 Keyboard
+
+BuhTig works by keyboard alone (NFR-UX-03), and keys make it quick. A command palette finds a dashboard or a command as the user types, a list names every key, and dashboards' tabs have keys of their own, as GitHub's pages do. A key of a single character is easy to press by mistake, as speech input may, so the user can turn all of them off at once (WCAG 2.1.4).
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-KEY-01 | ⌘K on Apple's systems, and Ctrl+K elsewhere, shall open the command palette on every page, from a text field too, as it types nothing, and close it again. It shall be a dialog with one input, whose list narrows as the user types (FR-KEY-03). Ctrl+K shall be left to text fields on Apple's systems, where it deletes to the end of the line; the browser keeps Ctrl+E and Ctrl+L, which also take the user to its address bar. In another dialog, the key shall be left to that dialog. | Should |
+| FR-KEY-02 | The palette shall offer: the dashboard that what is typed names, as the search box would open it (Table 4-1), first if it looks like a URL or `owner/repo`; a signed-in user's pins, then their history, as their home page lists them (FR-SRCH-08), or to a visitor the public repositories opened on the instance lately (FR-SRCH-11), and no one else's; the tabs of the dashboard shown, and Refresh (FR-DATA-07), Pin or Unpin (FR-PERS-02), Copy link (FR-SHARE-06) and "Open on GitHub", where and as its head offers them, so never on sample data (FR-DEMO-05); Home, About, Privacy, the list of shortcuts (FR-KEY-04), and Settings to a signed-in user; and Sign in, or Sign out. | Should |
+| FR-KEY-03 | The palette's input shall be a combobox, and its list a listbox of options in groups (WAI-ARIA 1.2). Typing shall narrow the list to the commands that hold every word typed, in any letter case, those that start with it first. ↑ and ↓ shall choose an option, round the list, and Enter or a click shall run it. An option that cannot run for now, as Refresh during its minute, shall be listed, but shall not run. Assistive technology shall be told how many options there are; when there are none, everyone shall be told why, as why a URL names no dashboard (FR-SRCH-09). Running a command, or Esc, shall close the palette, and focus shall go back to where it was before the palette opened, before a command opens another page. | Should |
+| FR-KEY-04 | `?` shall open the list of every key that BuhTig answers to, by where each works, in a dialog over any page. The palette and the signed-in home page's "Show all shortcuts" shall open it too, and the About page shall show it. It shall name the palette's keys as the user's keyboard does, ⌘ or Ctrl, and say of keys pressed in turn, such as `g` then `i`, that they are. | Should |
+| FR-KEY-05 | On a repository's or an organization's dashboard, `g` then a letter of Table 4-5 shall open that tab, and assistive technology shall be told which. The letters shall be GitHub's own where GitHub has the same page. `g` shall wait 1.5 seconds for the letter, and any other key shall do as it would have. The keys shall work wherever a dashboard shows its tabs, in the demo too (§4.20). | Could |
+| FR-KEY-06 | Single-key shortcuts, `/` (FR-SRCH-07), `?` and `g` then a letter, shall never be taken from a text field or a dialog, nor held down, nor with Ctrl, Alt or ⌘, so that they never stand in the way of typing, of the browser, or of a screen reader. One setting, on the About page and in the list of shortcuts, shall turn them all off and on again. The browser shall keep it, which BuhTig never sees (NFR-PRIV-01), and a choice made to turn `/` off before it turned off them all shall hold for them all. While they are off, the header's search box (UI-03) and the lists of keys shall not name them. | Must |
+| FR-KEY-07 | The palette and the list of shortcuts shall load as each first opens, apart from the home page, which shall keep to its transfer budget (NFR-PERF-02). Without motion (FR-ANIM-10), they shall fade in, in 150 ms or less. | Should |
+
+**Table 4-5. Keys of dashboards' tabs**
+
+| Keys | On a repository's dashboard | On an organization's dashboard |
+|---|---|---|
+| `g` then `o` | Overview | Overview |
+| `g` then `a` | Activity | — |
+| `g` then `h` | Highlights | Highlights |
+| `g` then `i` | Issues | — |
+| `g` then `p` | Pull requests | People |
+| `g` then `c` | Contributors | — |
+| `g` then `r` | Releases | Repositories |
+
 ---
 
 ## 5. Data requirements
@@ -715,7 +744,7 @@ The design targets one instance with up to 10,000 users, up to 100,000 cache ent
 |---|---|---|
 | NFR-PRIV-01 | BuhTig shall collect only the data in §5.1 and use no analytics or third-party tracking. It shall set only strictly necessary cookies: the session cookie and a short-lived sign-in state cookie. | Must |
 | NFR-PRIV-02 | For visitors, BuhTig shall keep no server-side records other than transient rate-limit counters and standard request logs. | Must |
-| NFR-PRIV-03 | The Privacy page shall state what BuhTig stores, why, for how long, and how to delete it, and that public repositories opened on the instance are listed on its home pages (FR-SRCH-11). It shall also say what BuhTig notes in the browser's storage (FR-SRCH-10, FR-PLAY-01, FR-ROAST-01), and that the demo's sample data is made up in the browser and none of it is sent to BuhTig (FR-DEMO-03). | Should |
+| NFR-PRIV-03 | The Privacy page shall state what BuhTig stores, why, for how long, and how to delete it, and that public repositories opened on the instance are listed on its home pages (FR-SRCH-11). It shall also say what BuhTig notes in the browser's storage (FR-SRCH-10, FR-PLAY-01, FR-ROAST-01, FR-KEY-06), and that the demo's sample data is made up in the browser and none of it is sent to BuhTig (FR-DEMO-03). | Should |
 
 ### 6.6 Usability and accessibility
 
@@ -723,7 +752,7 @@ The design targets one instance with up to 10,000 users, up to 100,000 cache ent
 |---|---|---|
 | NFR-UX-01 | In public mode, a first-time visitor shall get from the home page to a dashboard by pasting a URL and pressing Enter, with no other step. | Must |
 | NFR-UX-02 | BuhTig shall conform to WCAG 2.2 level AA. | Must |
-| NFR-UX-03 | Every function shall be operable by keyboard alone, with a visible focus indicator. | Must |
+| NFR-UX-03 | Every function shall be operable by keyboard alone, with a visible focus indicator. The user shall be able to turn off every single-key shortcut (FR-KEY-06, WCAG 2.1.4). | Must |
 | NFR-UX-04 | Every chart shall have a text alternative: a one-sentence summary, plus its data as a table on request. | Must |
 | NFR-UX-05 | Color shall never be the only carrier of meaning in charts, badges, or states. | Must |
 | NFR-UX-06 | Error messages shall say, in plain language, what happened and what the user can do next. | Must |
@@ -767,6 +796,7 @@ These scenarios are the minimum release checks. Each should be automated where p
 | AC-20 | Public mode. Playful mode is on. `owner/repo` has 30 issues open and 10 closed, and has merged 2 of its 32 closed pull requests. A visitor opens `/owner/repo`, turns on Roast or toast in its head, chooses Roast, and reloads the page. | Atop the Overview, a box first gives Toast's lines. With Roast, it says that the backlog is winning, with 30 issues open and 10 closed, and that 6.3% of its closed pull requests were merged, 2 of 32. After the reload, it still says so. GitHub receives no request for them beyond the Overview's. The Issues tab, Highlights and the repository's summary card show none of it, and with playful mode off, neither the toggle nor the box shows. |
 | AC-21 | Public mode. A visitor opens `/orgs/org/repositories?q=lang:rust sort:stars`, of an organization with Rust repositories. They type `api` in the name filter, choose Forks, copy the link from Share, and go Back twice. | The URL becomes `/orgs/org/repositories?language=Rust&sort=stars`, and the list shows the Rust repositories, most starred first. After the typing and the choice, it is `?q=api&type=forks&language=Rust&sort=stars`, which Share copies. Back shows the Rust repositories named like `api` of all types, and then all the Rust ones. The server keeps nothing of the views. |
 | AC-22 | Public mode, on a new instance whose shared cache is empty. A visitor opens the home page, clicks "Try a demo on sample data", and then a repository in the organization's list. Then the instance is switched to private mode, and the visitor opens `/-/demo`. | `/-/demo/acme` shows the sample organization, labelled as sample data, with no Refresh, Pin, Share, Compare or "Open on GitHub". The repository's dashboard opens below `/-/demo`. Neither GitHub nor BuhTig's server receives a request for their data. In private mode, the visitor is sent to sign in. |
+| AC-23 | Public mode, on a Mac. A visitor opens `/-/demo/acme/rocket`, presses ⌘K, types `go to iss` and presses Enter. Then they press `g` then `c`, and `?`. In the list of shortcuts, they turn single-key shortcuts off, close the list, and press `?`, `g` then `i`, and ⌘K. They reload the page. | ⌘K opens the palette, with focus in its input. It lists "Go to Issues" first, with its keys. Enter closes it and opens the Issues tab. `g` then `c` opens Contributors. `?` lists every key, ⌘K among them. With single-key shortcuts off, `?` and `g` then `i` do nothing, the header's search box says "Open a dashboard" with no `/`, and ⌘K still opens the palette. After the reload, they are still off. |
 
 ---
 

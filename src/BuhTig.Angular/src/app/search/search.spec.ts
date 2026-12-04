@@ -7,7 +7,7 @@ import { Icon } from '../icon/icon';
 import { Motion } from '../motion/motion';
 import { LABEL, PLACEHOLDERS } from './messages';
 import { Search, SearchVariant } from './search';
-import { Shortcut } from './shortcut';
+import { CharacterKeys } from '../keys/character-keys';
 
 describe('Search', () => {
   let fixture: ComponentFixture<Search>;
@@ -283,19 +283,34 @@ describe('Search', () => {
       expect(event.defaultPrevented).toBe(true);
     });
 
-    it('leaves / be once the user has turned it off (WCAG 2.1.4)', () => {
-      const shortcut = TestBed.inject(Shortcut);
-      shortcut.set(false);
+    it('leaves / be once the user has turned single-key shortcuts off (FR-KEY-06)', () => {
+      const keys = TestBed.inject(CharacterKeys);
+      keys.set(false);
       try {
         const event = press(document.body, '/');
         expect(document.activeElement).not.toBe(input());
         expect(event.defaultPrevented).toBe(false);
 
-        shortcut.set(true);
+        keys.set(true);
         press(document.body, '/');
         expect(document.activeElement).toBe(input());
       } finally {
-        shortcut.set(true);
+        keys.set(true);
+      }
+    });
+
+    it('leaves / to a dialog over the page, and when it is held down', () => {
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      const button = document.createElement('button');
+      dialog.append(button);
+      document.body.append(dialog);
+      try {
+        expect(press(button, '/').defaultPrevented).toBe(false);
+        expect(press(document.body, '/', { repeat: true }).defaultPrevented).toBe(false);
+        expect(document.activeElement).not.toBe(input());
+      } finally {
+        dialog.remove();
       }
     });
 
@@ -377,6 +392,18 @@ describe('Search', () => {
       expect(key.textContent).toBe('/');
       expect(key.getAttribute('aria-hidden')).toBe('true');
       expect(input().placeholder).toBe('Type / to open a dashboard');
+    });
+
+    it('says nothing of / in a header while single-key shortcuts are off (FR-KEY-06)', async () => {
+      const keys = TestBed.inject(CharacterKeys);
+      keys.set(false);
+      try {
+        await at('header');
+        expect(element().querySelector('kbd')).toBeNull();
+        expect(input().placeholder).toBe('Open a dashboard');
+      } finally {
+        keys.set(true);
+      }
     });
   });
 

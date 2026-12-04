@@ -98,6 +98,13 @@ of praise from the figures the dashboard reads anyway, such as "Closes what it o
 its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle teasing. The
 lines are BuhTig's own, chosen by fixed rules; each names its figure, and none names a person.
 
+BuhTig works by keyboard alone. ⌘K, or Ctrl+K off Apple's systems, opens a command palette on
+any page: type a GitHub URL or `owner/repo` to open its dashboard, or a word to find one of your
+pins or your history, a tab of the dashboard shown, Refresh, Pin, Copy link, Open on GitHub, or
+one of BuhTig's pages. `?` lists every key, and on a dashboard `g` then a letter opens a tab, as
+`g i` for Issues. Keys of a single character, `/`, `?` and `g`, never fire in a text field, and
+one setting, on the About page or in the list of keys, turns them all off.
+
 ## Build
 
 ```sh

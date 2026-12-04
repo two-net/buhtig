@@ -9,8 +9,10 @@ import { DEMO_PATH } from '../dashboard/tabs';
 import { Header } from '../header/header';
 import { Icon } from '../icon/icon';
 import { RecentRepository } from '../recent/recent';
+import { CharacterKeys } from '../keys/character-keys';
+import { Keys, paletteKeys } from '../keys/keys';
+import { ALL_SHORTCUTS, PALETTE, SHOW_ALL_SHORTCUTS } from '../keys/messages';
 import { Search } from '../search/search';
-import { Shortcut as SlashShortcut } from '../search/shortcut';
 import { Session } from '../session/session';
 import { Seasons } from '../surprise/seasons';
 import { HomeStyles } from '../styles/styles';
@@ -45,7 +47,7 @@ import { TRY_DEMO } from './messages';
 })
 export class SignedInHome {
   private readonly session = inject(Session);
-  private readonly slash = inject(SlashShortcut).enabled;
+  private readonly keys = inject(Keys);
 
   /** The day the header's wordmark marks, in playful mode (FR-PLAY-04). */
   protected readonly season = inject(Seasons).season;
@@ -100,7 +102,14 @@ export class SignedInHome {
     return !token ? 'none' : token.status;
   });
   protected readonly tokenText = computed(() => TOKEN_TEXTS[this.token()]);
-  protected readonly slashOn = this.slash;
+  /** Whether to list the single-key shortcuts, which are on unless the user turned them off. */
+  protected readonly singleKeys = inject(CharacterKeys).enabled;
+  protected readonly paletteKeys = paletteKeys();
+
+  /** Opens the list of every shortcut (FR-KEY-04). */
+  protected showShortcuts(): void {
+    this.keys.show('cheat-sheet');
+  }
 
   protected readonly TOP_DASHBOARDS = TOP_DASHBOARDS;
   protected readonly FIND_DASHBOARD = FIND_DASHBOARD;
@@ -112,4 +121,7 @@ export class SignedInHome {
   protected readonly DEMO_PATH = DEMO_PATH;
   protected readonly PRIVATE_REPOSITORIES = PRIVATE_REPOSITORIES;
   protected readonly KEYBOARD = KEYBOARD;
+  protected readonly PALETTE = PALETTE;
+  protected readonly ALL_SHORTCUTS = ALL_SHORTCUTS;
+  protected readonly SHOW_ALL_SHORTCUTS = SHOW_ALL_SHORTCUTS;
 }

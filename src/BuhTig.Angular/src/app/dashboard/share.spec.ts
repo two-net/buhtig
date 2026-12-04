@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE_FIGURE,
@@ -146,6 +147,29 @@ describe('Share', () => {
       .find((b) => b.textContent?.trim() === 'Copy link')!
       .click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(link));
+  });
+
+  it('offers the command palette to copy the link, with the view, without the dialog (FR-KEY-02)', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard({ writeText });
+    fixture.destroy();
+    const host = TestBed.createComponent(ViewHost);
+    host.debugElement.injector.get(TabView).query.set('?q=api');
+    await host.whenStable();
+    const copy = TestBed.inject(Commands)
+      .list()
+      .find(({ id }) => id === 'copy-link')!;
+    expect([copy.label, copy.group, copy.keywords]).toEqual([
+      'Copy link',
+      'dashboard',
+      ['share', 'url'],
+    ]);
+    copy.run();
+    await vi.waitFor(() => expect(toasts()).toEqual([[LINK_COPIED, 'link']]));
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}${location.pathname}?q=api`);
+    expect((host.nativeElement as HTMLElement).querySelector('[role="dialog"]')).toBeNull();
+    host.destroy();
+    expect(TestBed.inject(Commands).list()).toEqual([]);
   });
 
   it('says when the link cannot be copied, so that it is copied by hand (NFR-UX-06)', async () => {

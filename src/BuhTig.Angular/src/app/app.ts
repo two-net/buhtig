@@ -1,22 +1,25 @@
 import { Component, effect, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ENDED } from './account/messages';
+import { KeyHost } from './keys/host';
 import { AnnouncerHost } from './live/announcer';
 import { Session } from './session/session';
 import { ToastHost, Toasts } from './toast/toasts';
 
 /**
  * The app: the page the router shows, and what every page shares, which goes over it: toasts,
- * and what assistive technology is told.
+ * what assistive technology is told, and the keys that work on every page, with the dialogs they
+ * open (§4.21).
  */
 @Component({
-  imports: [AnnouncerHost, RouterOutlet, ToastHost],
+  imports: [AnnouncerHost, KeyHost, RouterOutlet, ToastHost],
   selector: 'app-root',
   template: `
     <a class="sr skip" href="#main">Skip to content</a>
     <router-outlet />
     <app-toasts />
     <app-announcer />
+    <app-keys />
   `,
 })
 export class App {

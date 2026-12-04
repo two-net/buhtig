@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Shortcut } from '../search/shortcut';
+import { CharacterKeys } from '../keys/character-keys';
 import { Playful } from '../surprise/playful';
 import { About } from './about';
 
@@ -42,29 +42,48 @@ describe('About', () => {
     );
   });
 
-  it('names the keys that BuhTig answers to (NFR-UX-03)', () => {
-    const keys = [...element().querySelectorAll('main ul kbd')].map((key) => key.textContent);
-    expect(keys).toEqual(['/', 'Enter', 'Esc', '←', '→', 'Home', 'End']);
+  it('lists the keys that BuhTig answers to, by where they work (FR-KEY-04)', () => {
+    const headings = [...element().querySelectorAll('main app-key-list h3')].map(
+      (heading) => heading.textContent,
+    );
+    expect(headings).toEqual([
+      'Anywhere',
+      'In the search box',
+      "On a repository's dashboard",
+      "On an organization's dashboard",
+      'In a chart',
+      'In the command palette',
+    ]);
+    const anywhere = [...element().querySelectorAll('main app-key-list section')][0];
+    expect([...anywhere.querySelectorAll('kbd')].map((key) => key.textContent)).toEqual([
+      'Ctrl',
+      'K',
+      '?',
+      '/',
+    ]);
   });
 
-  it('turns / off and on again (WCAG 2.1.4)', async () => {
-    const shortcut = TestBed.inject(Shortcut);
+  it('turns single-key shortcuts off and on again (FR-KEY-06, WCAG 2.1.4)', async () => {
+    const keys = TestBed.inject(CharacterKeys);
     expect(box().closest('label')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Use / to jump to the search box',
+      'Use single-key shortcuts: /, ? and g then a letter',
     );
     expect(box().checked).toBe(true);
 
     box().click();
     await fixture.whenStable();
-    expect(shortcut.enabled()).toBe(false);
+    expect(keys.enabled()).toBe(false);
+    expect(element().querySelector('main app-key-list')?.textContent).toContain(
+      'Single-key shortcuts are off',
+    );
 
     box().click();
     await fixture.whenStable();
-    expect(shortcut.enabled()).toBe(true);
+    expect(keys.enabled()).toBe(true);
   });
 
-  it('shows / as off once it has been turned off', async () => {
-    TestBed.inject(Shortcut).set(false);
+  it('shows single-key shortcuts as off once they have been turned off', async () => {
+    TestBed.inject(CharacterKeys).set(false);
     const again = TestBed.createComponent(About);
     await again.whenStable();
     expect(

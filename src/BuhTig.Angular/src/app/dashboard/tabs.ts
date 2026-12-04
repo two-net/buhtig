@@ -44,23 +44,28 @@ export interface TabInfo<T extends string> {
   tab: T;
   label: string;
   icon: IconName;
+  /**
+   * The letter that opens it after `g` (FR-KEY-05, Table 4-5): GitHub's own where it has the
+   * same page, as `i` for Issues and `p` for Pull requests, and otherwise its label's first.
+   */
+  key: string;
 }
 
 export const REPOSITORY_TABS: TabInfo<RepositoryTab>[] = [
-  { tab: 'overview', label: 'Overview', icon: 'repo' },
-  { tab: 'activity', label: 'Activity', icon: 'pulse' },
-  { tab: 'highlights', label: 'Highlights', icon: 'sparkle' },
-  { tab: 'issues', label: 'Issues', icon: 'issue' },
-  { tab: 'pulls', label: 'Pull requests', icon: 'pr' },
-  { tab: 'contributors', label: 'Contributors', icon: 'people' },
-  { tab: 'releases', label: 'Releases', icon: 'tag' },
+  { tab: 'overview', label: 'Overview', icon: 'repo', key: 'o' },
+  { tab: 'activity', label: 'Activity', icon: 'pulse', key: 'a' },
+  { tab: 'highlights', label: 'Highlights', icon: 'sparkle', key: 'h' },
+  { tab: 'issues', label: 'Issues', icon: 'issue', key: 'i' },
+  { tab: 'pulls', label: 'Pull requests', icon: 'pr', key: 'p' },
+  { tab: 'contributors', label: 'Contributors', icon: 'people', key: 'c' },
+  { tab: 'releases', label: 'Releases', icon: 'tag', key: 'r' },
 ];
 
 export const ORGANIZATION_TABS: TabInfo<OrganizationTab>[] = [
-  { tab: 'overview', label: 'Overview', icon: 'home' },
-  { tab: 'highlights', label: 'Highlights', icon: 'sparkle' },
-  { tab: 'repositories', label: 'Repositories', icon: 'repo' },
-  { tab: 'people', label: 'People', icon: 'people' },
+  { tab: 'overview', label: 'Overview', icon: 'home', key: 'o' },
+  { tab: 'highlights', label: 'Highlights', icon: 'sparkle', key: 'h' },
+  { tab: 'repositories', label: 'Repositories', icon: 'repo', key: 'r' },
+  { tab: 'people', label: 'People', icon: 'people', key: 'p' },
 ];
 
 /** The path of a repository's `tab`, such as `/owner/repo/graphs/contributors`. */

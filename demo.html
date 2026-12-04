@@ -647,6 +647,32 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .dialog>div:not(.acts){padding:16px}
 .dialog p{color:var(--fg-muted);margin:0 0 16px}
 .dialog .acts{display:flex;justify-content:flex-end;gap:8px;padding:16px;border-top:1px solid var(--border-muted)}
+/* The keyboard's dialogs: the command palette, near the top, and the list of shortcuts (§4.21) */
+.backdrop.palette{place-items:start center;padding-top:max(16px,12vh)}
+.palette .dialog{width:min(600px,100%);display:flex;flex-direction:column;max-height:min(520px,calc(100vh - max(16px,12vh) - 16px));overflow:hidden}
+.palette .dialog>h2{position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.palette .dialog>div:not(.acts){display:flex;flex-direction:column;min-height:0;padding:0}
+.pal-box{display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--border-muted);color:var(--fg-muted)}
+.pal-box:focus-within{box-shadow:inset 0 -2px 0 var(--fg-accent)}
+.pal-box input{flex:1;min-width:0;height:48px;border:0;outline:0;background:none;font:inherit;font-size:16px;color:var(--fg)}
+.pal-list{overflow:auto;padding:0 8px 8px}
+.pal-list:empty{display:none}
+.pal-h{margin:12px 8px 4px;font-size:12px;font-weight:600;color:var(--fg-muted)}
+.pal-opt{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 8px;border-radius:6px;font-size:14px;cursor:pointer}
+.pal-opt>.icon{flex:none;color:var(--fg-muted)}
+.pal-opt[aria-selected="true"]{background:var(--control-bg-hover);box-shadow:inset 3px 0 0 var(--fg-accent)}
+.pal-opt[aria-disabled="true"]{color:var(--fg-muted);cursor:default}
+.pal-detail{color:var(--fg-muted);font-size:12px}
+.pal-keys{display:flex;gap:3px;margin-left:auto}
+.pal-status{margin:0!important;padding:12px 16px}
+.backdrop.sheet .dialog{width:min(640px,100%)}
+.keys .check{display:flex;align-items:center;gap:8px;color:var(--fg)}
+.keylist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:16px 24px;margin:0 0 16px}
+.keylist .off{grid-column:1/-1;margin:0}
+.keylist h3{margin:0 0 8px;font-size:14px;font-weight:600}
+.keylist ul{margin:0;padding:0;list-style:none}
+.keylist li{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:14px;color:var(--fg-muted)}
+.keylist .combo{display:inline-flex;flex:none;gap:3px;min-width:80px}
 .acct{display:flex;align-items:center;gap:12px;width:100%;padding:12px;margin-bottom:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);text-align:left;cursor:pointer}
 .acct:hover{background:var(--control-bg-hover)}
 .acct .av{width:32px;height:32px}
@@ -753,6 +779,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 @keyframes spin{to{transform:rotate(360deg)}}
 [data-motion="reduced"] *,[data-motion="reduced"] *::before,[data-motion="reduced"] *::after{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
 [data-motion="reduced"] .skel,[data-motion="reduced"] .calc .icon{animation:none!important}
+[data-motion="reduced"] .backdrop.keys,[data-motion="reduced"] .keys .dialog{animation:fade .12s!important}
 </style>
 </head>
 <body>
@@ -1400,11 +1427,11 @@ function createSearch({ variant = 'hero', value = '', button, onBeforeGo, placeh
   const compact = variant === 'header';
   const input = h('input', {
     type: 'text', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go',
-    'aria-label': 'GitHub repository or organization URL', value,
-    placeholder: placeholder || (compact ? 'Type / to open a dashboard' : window.innerWidth < 520 ? 'Repository or organization URL' : 'github.com/owner/repo or github.com/org'),
+    'aria-label': 'GitHub repository or organization URL', value, 'data-slash': compact && !placeholder,
+    placeholder: placeholder || (compact ? slashHint() : window.innerWidth < 520 ? 'Repository or organization URL' : 'github.com/owner/repo or github.com/org'),
   });
   const clear = h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Clear', hidden: !value }, icon('x'));
-  const box = h('div', { class: 'search' }, icon('search'), input, clear, compact ? h('kbd', { 'aria-hidden': 'true' }, '/') : null);
+  const box = h('div', { class: 'search' }, icon('search'), input, clear, compact ? h('kbd', { 'aria-hidden': 'true', hidden: !keysOn() }, '/') : null);
   const msg = h('div', { class: 'search-msg', id: uid('search-msg'), 'aria-live': 'polite' });
   input.setAttribute('aria-describedby', msg.id);
   const submitBtn = button ? h('button', { class: 'btn primary lg', type: 'submit' }, button) : null;
@@ -1455,7 +1482,7 @@ function renderHeader(o = {}) {
 }
 function tabsNav(items, active) {
   return h('nav', { class: 'unav', 'aria-label': 'Dashboard sections' }, items.map(t =>
-    h('a', { href: '#/' + t.href, 'aria-current': t.key === active ? 'page' : null },
+    h('a', { href: '#/' + t.href, 'aria-current': t.key === active ? 'page' : null, 'data-letter': TAB_LETTERS[t.key] },
       icon(t.icon), h('span', null, t.label),
       t.counted ? h('span', { class: 'counter', 'data-count': t.key, hidden: true }) : null)));
 }
@@ -1755,7 +1782,11 @@ function viewDashboardHome(app) {
         h('p', null, ts === 'valid' ? 'Your personal access token is active. Private repositories it can read appear on dashboards.' : ts === 'invalid' ? 'GitHub rejected your token, so private repositories are hidden.' : 'Add a personal access token to include private repositories you can read.'),
         h('a', { class: 'btn sm', href: '#/-/settings', style: { 'margin-top': '12px' } }, icon('key'), ts === 'valid' ? 'Manage token' : 'Add a token')),
       h('div', { class: 'aside-card' }, h('h2', null, 'Keyboard shortcuts'),
-        h('ul', null, h('li', null, h('kbd', null, '/'), 'Jump to search'), h('li', null, h('kbd', null, 'Esc'), 'Clear the search box'), h('li', null, h('kbd', null, '←'), h('kbd', null, '→'), 'Read chart values')))));
+        h('ul', null,
+          h('li', null, paletteKeys().map(k => h('kbd', null, k)), 'Command palette'),
+          keysOn() ? [h('li', null, h('kbd', null, '/'), 'Jump to search'), h('li', null, h('kbd', null, '?'), 'All shortcuts')] : null,
+          h('li', null, h('kbd', null, 'Esc'), 'Clear the search box'), h('li', null, h('kbd', null, '←'), h('kbd', null, '→'), 'Read chart values')),
+        h('button', { class: 'btn sm', type: 'button', 'aria-haspopup': 'dialog', style: { 'margin-top': '12px' }, onclick: openSheet }, icon('question'), 'Show all shortcuts'))));
   app.append(header, main);
   runGlide(header);
   if (window.matchMedia && matchMedia('(pointer: fine)').matches) search.input.focus({ preventScroll: true });
@@ -1967,13 +1998,15 @@ function toast(msg, iconName = 'check', ms = 3200) {
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, ms);
 }
 
-let modalEl = null, modalReturn = null;
-function openModal({ title, body, actions = [] }) {
+let modalEl = null, modalReturn = null, modalKind = null;
+// `kind` names the keyboard's dialogs, 'palette' or 'sheet' (§4.21), which its keys open and close.
+function openModal({ title, body, actions = [], kind = null }) {
   closeModal();
   modalReturn = document.activeElement;
+  modalKind = kind;
   const tid = uid('dlg');
   const dlg = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': tid }, h('h2', { id: tid }, title), body, actions.length ? h('div', { class: 'acts' }, actions) : null);
-  modalEl = h('div', { class: 'backdrop' }, dlg);
+  modalEl = h('div', { class: 'backdrop' + (kind ? ' keys ' + kind : '') }, dlg);
   modalEl.addEventListener('mousedown', e => { if (e.target === modalEl) closeModal(); });
   modalEl.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.stopPropagation(); closeModal(); return; }
@@ -1989,7 +2022,7 @@ function openModal({ title, body, actions = [] }) {
 }
 function closeModal() {
   if (!modalEl) return;
-  modalEl.remove(); modalEl = null;
+  modalEl.remove(); modalEl = null; modalKind = null;
   if (modalReturn && modalReturn.isConnected) modalReturn.focus();
 }
 
@@ -2002,7 +2035,7 @@ function recordHistory(kind, full) {
 }
 const isPinned = full => { const d = myData(); return !!d && d.pins.some(p => p.full.toLowerCase() === full.toLowerCase()); };
 function pinButton(kind, full) {
-  const b = h('button', { class: 'btn ghost small', type: 'button' });
+  const b = h('button', { class: 'btn ghost small', type: 'button', 'data-command': 'pin', 'data-full': full });
   const paint = () => { const on = isPinned(full); b.textContent = ''; b.setAttribute('aria-pressed', String(on)); append(b, [icon(on ? 'pin-fill' : 'pin'), on ? 'Pinned' : 'Pin']); };
   b.addEventListener('click', () => {
     const d = myData();
@@ -2020,7 +2053,7 @@ const lastRefresh = {};
 function refreshButton(kind, full) {
   const key = me() + '|' + kind + '|' + full.toLowerCase();
   const label = h('span', null, 'Refresh');
-  const btn = h('button', { class: 'btn ghost small', type: 'button' }, icon('refresh'), label);
+  const btn = h('button', { class: 'btn ghost small', type: 'button', 'data-command': 'refresh' }, icon('refresh'), label);
   const update = () => {
     const left = 60 - Math.floor((Date.now() - (lastRefresh[key] || 0)) / 1000);
     if (left > 0) { btn.disabled = true; label.textContent = `Refresh in ${left}s`; setTimeout(() => { if (btn.isConnected) update(); }, 1000); }
@@ -2104,13 +2137,13 @@ function repoTabs(full, active) {
 function headActions(kind, full, res, roastable) {
   return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null, shareButton(), compareButton(kind, full),
     roastable && playful() ? roastToggle() : null,
-    h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open on GitHub'));
+    h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer', 'data-command': 'github' }, icon('external'), 'Open on GitHub'));
 }
 // Share copies the dashboard's link, with the view that its tab keeps in it (FR-NAV-07). The demo
 // has no server to draw summary cards (FR-SHARE-06).
 function shareButton() {
   return h('button', {
-    class: 'btn ghost small', type: 'button', onclick: () => {
+    class: 'btn ghost small', type: 'button', 'data-command': 'copy-link', onclick: () => {
       const copied = navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject();
       copied.then(() => toast('Link copied', 'link'), () => toast("BuhTig couldn't copy the link. Select it and copy it yourself.", 'alert'));
     },
@@ -3345,16 +3378,17 @@ function dataSection() {
 
 function viewAbout(main) {
   document.title = 'About · BuhTig';
+  let list = keyList();
   main.append(h('article', { class: 'prose' },
     h('h1', null, 'About BuhTig'),
     h('p', null, 'BuhTig turns a GitHub URL into a dashboard. Paste a repository or organization link, press Enter, and see activity, languages, contributors, issues, pull requests and releases at a glance. The name is “GitHub” spelled backwards.'),
     h('p', null, 'Anyone can explore public repositories. Sign in with GitHub to pin dashboards and refresh data. Add an optional personal access token to see private repositories that token can read.'),
     h('h2', null, 'Shortcuts'),
-    h('ul', null,
-      h('li', null, h('kbd', null, '/'), ' moves to the search box from anywhere.'),
-      h('li', null, h('kbd', null, 'Enter'), ' opens a dashboard; ', h('kbd', null, 'Esc'), ' clears the box.'),
-      h('li', null, 'In a chart, ', h('kbd', null, '←'), ' and ', h('kbd', null, '→'), ' read each value. Every chart also has a table view.'),
-      h('li', null, 'Replace “github.com” with BuhTig’s address in any GitHub link to open its dashboard.')),
+    h('p', null, 'Replace “github.com” with BuhTig’s address in any GitHub link to open its dashboard. BuhTig also answers to these keys. Those of a single character work anywhere but in a text field. Every chart also has a table view.'),
+    list,
+    h('p', null, h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: keysOn(), onchange: e => { setKeysOn(e.target.checked); const next = keyList(); list.replaceWith(next); list = next; } }),
+      h('span', null, SINGLE_KEYS))),
     h('h2', null, 'Playful mode'),
     h('p', null, 'In playful mode, when “Surprise me” opens a dashboard, BuhTig tells you something about it, from what it has already read from GitHub. Each dashboard’s Overview also offers “Roast or toast”: turn it on there for up to three lines of praise from the dashboard’s own figures, or of teasing if you choose Roast. The wordmark also dresses up on a few days of the year. With playful mode off, BuhTig looks as it always does.'),
     h('p', null, h('label', { class: 'check' },
@@ -3372,7 +3406,7 @@ function viewPrivacy(main) {
     h('p', null, 'BuhTig stores as little as it can, and only to make dashboards work.'),
     h('h2', null, 'If you only visit'),
     h('p', null, 'Nothing is stored about you beyond short-lived counters that limit fresh GitHub lookups, and standard request logs.'),
-    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, whether you turned on playful mode, and whether you turned on “Roast or toast”, with Toast or Roast. None of these ever leaves your browser.'),
+    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, whether you turned on playful mode, whether you turned on “Roast or toast”, with Toast or Roast, and whether you turned off single-key shortcuts, such as /. None of these ever leaves your browser.'),
     h('h2', null, 'If you sign in'),
     h('ul', null,
       h('li', null, 'Your GitHub user ID, login, display name and avatar URL.'),
@@ -3440,12 +3474,206 @@ function mountDemoPanel() {
   document.body.append(panel, fab);
 }
 
+/* Keyboard: the command palette, the list of shortcuts, and keys for tabs (§4.21) */
+const TAB_LETTERS = { overview: 'o', activity: 'a', highlights: 'h', issues: 'i', pulls: 'p', contributors: 'c', releases: 'r', repositories: 'r', people: 'p' };
+const SINGLE_KEYS = 'Use single-key shortcuts: /, ? and g then a letter';
+const keysOn = () => !store.get('keys-off', false);
+const slashHint = () => keysOn() ? 'Type / to open a dashboard' : 'Open a dashboard';
+// One switch turns /, ? and g off and on (FR-KEY-06), and the header's hint follows it (UI-03).
+function setKeysOn(on) {
+  store.set('keys-off', !on);
+  for (const input of $$('input[data-slash]')) {
+    input.placeholder = slashHint();
+    const k = $(':scope > kbd', input.parentElement);
+    if (k) k.hidden = !on;
+  }
+}
+const isApple = () => /mac|iphone|ipad|ipod/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+const paletteKeys = () => isApple() ? ['⌘', 'K'] : ['Ctrl', 'K'];
+const isField = t => t instanceof HTMLElement && (t.isContentEditable || t.matches('input,textarea,select'));
+// A key of one character is the user's, or their screen reader's, in a field or a dialog, with Ctrl, Alt or ⌘,
+// held down, while an input method composes, or once something took it (FR-KEY-06).
+function isSingleKey(e) {
+  return !(e.ctrlKey || e.metaKey || e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented
+    && !isField(e.target) && !(e.target instanceof Element && e.target.closest('[aria-modal="true"]'));
+}
+// ⌘K on Apple's systems and Ctrl+K elsewhere, or the key where K is on a keyboard without Latin letters (FR-KEY-01).
+function isPaletteKey(e) {
+  const command = isApple() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!command || e.altKey || e.shiftKey) return false;
+  return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'k' : e.code === 'KeyK';
+}
+
+// Every key, by where it works (FR-KEY-04), but single keys while they are off. Assistive technology
+// hears how keys go together: at once, either, or in turn.
+function keyList() {
+  const on = keysOn(), JOIN = { together: ' + ', either: ' or ', then: ' then ' };
+  const row = (keys, join, does) => h('li', null,
+    h('span', { class: 'combo' }, keys.map((k, i) => [i ? h('span', { class: 'sr' }, JOIN[join]) : null, h('kbd', null, k)])),
+    h('span', { class: 'does' }, ' ' + does));
+  const group = (title, rows) => h('section', null, h('h3', null, title), h('ul', null, rows));
+  const tabs = letters => Object.entries(letters).map(([label, k]) => row(['g', k], 'then', label));
+  return h('div', { class: 'keylist' },
+    on ? null : h('p', { class: 'off' }, 'Single-key shortcuts are off, so only the keys that need Ctrl or ⌘ and those within a box work.'),
+    group('Anywhere', [row(paletteKeys(), 'together', 'Open the command palette'),
+      on ? [row(['?'], 'together', 'Show these shortcuts'), row(['/'], 'together', 'Jump to the search box')] : null]),
+    group('In the search box', [row(['Enter'], 'together', 'Open the dashboard'), row(['Esc'], 'together', 'Clear the search box')]),
+    on ? group('On a repository’s dashboard', tabs({ Overview: 'o', Activity: 'a', Highlights: 'h', Issues: 'i', 'Pull requests': 'p', Contributors: 'c', Releases: 'r' })) : null,
+    on ? group('On an organization’s dashboard', tabs({ Overview: 'o', Highlights: 'h', Repositories: 'r', People: 'p' })) : null,
+    group('In a chart', [row(['←', '→'], 'either', 'Read each value'), row(['Home', 'End'], 'either', 'Go to the first or the last')]),
+    group('In the command palette', [row(['↑', '↓'], 'either', 'Choose a command'), row(['Enter'], 'together', 'Run it'), row(['Esc'], 'together', 'Close the palette')]));
+}
+// The list of shortcuts, with the switch first, where focus goes (FR-KEY-04).
+function openSheet() {
+  let list = keyList();
+  const box = h('input', { type: 'checkbox', checked: keysOn() });
+  box.addEventListener('change', () => { setKeysOn(box.checked); const next = keyList(); list.replaceWith(next); list = next; });
+  openModal({
+    title: 'Keyboard shortcuts', kind: 'sheet',
+    body: h('div', null, h('p', null, h('label', { class: 'check' }, box, h('span', null, SINGLE_KEYS))), list),
+    actions: [h('button', { class: 'btn', type: 'button', onclick: closeModal }, 'Done')],
+  });
+}
+
+function openTab(a) {
+  if (a.getAttribute('aria-current') === 'page') return;
+  go(a.getAttribute('href'));
+  announce($('span', a).textContent);
+}
+const dashCommand = (full, kind, detail) => ({ id: 'dashboard:' + full.toLowerCase(), label: full, detail, group: 'dashboards', icon: () => icon(kind === 'repo' ? 'repo' : 'org'), run: () => go(full) });
+// What the palette offers (FR-KEY-02): a signed-in user's pins and history, or the public repositories opened here
+// lately; what the dashboard's head and tabs offer, as they are shown; BuhTig's pages; and signing in or out.
+function paletteCommands() {
+  const out = [];
+  if (me()) shortcutItems(12).forEach(x => out.push(dashCommand(x.full, x.kind, x.pinned ? 'Pinned' : 'Recently viewed')));
+  else if (S.settings.accessMode === 'public') {
+    const feed = [];
+    for (const [k, e] of cache) if (k.startsWith('shared|repo|') && e.res.data) feed.push({ full: e.res.data.basics.full, t: e.fetchedAt });
+    feed.sort((a, b) => b.t - a.t).slice(0, 8).forEach(f => out.push(dashCommand(f.full, 'repo', 'Recently viewed on this BuhTig')));
+  }
+  const head = name => $(`[data-command="${name}"]`);
+  const refresh = head('refresh'), pin = head('pin'), share = head('copy-link'), github = head('github');
+  if (refresh) out.push({ id: 'refresh', label: refresh.textContent.trim(), group: 'dashboard', icon: () => icon('refresh'), keywords: ['reload', 'update'], disabled: refresh.disabled, run: () => refresh.click() });
+  if (pin) {
+    const on = pin.getAttribute('aria-pressed') === 'true';
+    out.push({ id: 'pin', label: (on ? 'Unpin ' : 'Pin ') + pin.dataset.full, group: 'dashboard', icon: () => icon(on ? 'pin-fill' : 'pin'), run: () => pin.click() });
+  }
+  if (share) out.push({ id: 'copy-link', label: 'Copy link', group: 'dashboard', icon: () => icon('link'), keywords: ['share', 'url'], run: () => share.click() });
+  if (github) out.push({ id: 'github', label: 'Open on GitHub', group: 'dashboard', icon: () => icon('external'), run: () => github.click() });
+  for (const a of $$('.unav a')) {
+    out.push({ id: 'tab:' + a.getAttribute('href'), label: 'Go to ' + $('span', a).textContent, group: 'tabs', icon: () => $('svg', a).cloneNode(true),
+      keys: a.dataset.letter ? ['g', a.dataset.letter] : null, run: () => openTab(a) });
+  }
+  const page = (label, ic, path, keywords) => ({ id: 'page:' + path, label, group: 'pages', icon: () => icon(ic), keywords, run: () => go(path) });
+  out.push(page('Home', 'home', ''));
+  if (me()) out.push(page('Settings', 'sliders', '-/settings', ['token', 'pins', 'history']));
+  out.push(page('About', 'info', '-/about'), page('Privacy', 'lock', '-/privacy'),
+    { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'pages', icon: () => icon('question'), keys: ['?'], run: openSheet });
+  out.push(me() ? { id: 'sign-out', label: 'Sign out', group: 'account', icon: () => icon('logout'), run: doSignOut }
+    : { id: 'sign-in', label: 'Sign in', group: 'account', icon: () => icon('user'), run: () => openSignin(currentPath()) });
+  return out;
+}
+// How well a command holds the words typed: 0 if its label starts with them, 1 if a word of it starts with the
+// first, 2 if it holds them elsewhere, and -1 if not all (FR-KEY-03).
+function rankCommand(c, words) {
+  if (!words.length) return 0;
+  const label = c.label.toLowerCase();
+  const text = [label, c.detail || '', ...(c.keywords || [])].join(' ').toLowerCase();
+  if (!words.every(w => text.includes(w))) return -1;
+  if (label.startsWith(words.join(' '))) return 0;
+  return label.split(/[\s/]+/).some(w => w.startsWith(words[0])) ? 1 : 2;
+}
+// The commands that hold the query, by group; the dashboard typed first if it looks like a URL, else last.
+function findCommands(commands, query, typed) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const sections = ['dashboards', 'dashboard', 'tabs', 'pages', 'account'].map(group => ({
+    group, commands: commands.filter(c => c.group === group).map((c, order) => ({ c, order, rank: rankCommand(c, words) }))
+      .filter(x => x.rank >= 0).sort((a, b) => a.rank - b.rank || a.order - b.order).map(x => x.c),
+  })).filter(s => s.commands.length);
+  if (!typed || sections.some(s => s.commands.some(c => c.id === typed.id))) return sections;
+  const own = { group: 'typed', commands: [typed] };
+  return /[/.:]/.test(query) ? [own, ...sections] : [...sections, own];
+}
+const GROUP_NAMES = { typed: 'Open a dashboard', dashboards: 'Dashboards', dashboard: 'This dashboard', tabs: 'Tabs', pages: 'Pages', account: 'Account' };
+// The command palette: a combobox whose listbox narrows as the user types (FR-KEY-03). A command runs once
+// the palette has closed, so that focus is back where it was.
+function openPalette() {
+  const commands = paletteCommands(), listId = uid('pal-list');
+  const input = h('input', {
+    type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-controls': listId, 'aria-label': 'Command palette',
+    placeholder: 'Type a command or a GitHub URL', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+  });
+  const list = h('div', { class: 'pal-list', id: listId, role: 'listbox', 'aria-label': 'Commands' });
+  const status = h('p', { class: 'pal-status', role: 'status' });
+  let shown = [], active = null;
+  const run = c => { if (c.disabled) return; closeModal(); c.run(); };
+  function mark() {
+    for (const c of shown) c.el.setAttribute('aria-selected', String(c === active));
+    if (!active) { input.removeAttribute('aria-activedescendant'); return; }
+    input.setAttribute('aria-activedescendant', active.el.id);
+    if (active.el.scrollIntoView) active.el.scrollIntoView({ block: 'nearest' });
+  }
+  function paint() {
+    const q = input.value, p = q.trim() ? parseInput(q) : null;
+    const typed = p && p.ok ? dashCommand(p.path, p.kind, p.kind === 'repo' ? 'Repository' : 'Organization') : null;
+    const sections = findCommands(commands, q, typed);
+    shown = sections.flatMap(s => s.commands);
+    active = shown.find(c => !c.disabled) || null;
+    list.textContent = '';
+    for (const s of sections) {
+      const hid = uid('pal-h');
+      list.append(h('div', { role: 'group', 'aria-labelledby': hid }, h('div', { class: 'pal-h', id: hid, role: 'presentation' }, GROUP_NAMES[s.group]),
+        s.commands.map(c => (c.el = h('div', {
+          class: 'pal-opt', id: uid('pal-opt'), role: 'option', 'aria-disabled': c.disabled ? 'true' : null,
+          onclick: () => run(c), onmousemove: () => { if (active !== c) { active = c; mark(); } },
+        }, c.icon(), h('span', null, c.label), c.detail ? h('span', { class: 'pal-detail' }, c.detail) : null,
+          c.keys && keysOn() ? h('span', { class: 'pal-keys' }, c.keys.map(k => h('kbd', null, k))) : null)))));
+    }
+    const n = shown.length;
+    status.classList.toggle('sr', n > 0);
+    status.textContent = n ? (n === 1 ? '1 result' : n + ' results')
+      : p && !p.ok && /[/.:]/.test(q) ? p.error : 'Nothing matches. Try other words, or a GitHub URL.';
+    mark();
+  }
+  input.addEventListener('input', paint);
+  input.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!shown.length) return;
+      const n = shown.length, i = shown.indexOf(active), down = e.key === 'ArrowDown';
+      active = shown[i < 0 ? (down ? 0 : n - 1) : (i + (down ? 1 : n - 1)) % n];
+      mark();
+    } else if (e.key === 'Enter') { e.preventDefault(); if (active) run(active); }
+  });
+  list.addEventListener('mousedown', e => e.preventDefault());
+  paint();
+  openModal({ title: 'Command palette', kind: 'palette', body: h('div', null, h('div', { class: 'pal-box' }, icon('search'), input), list, status) });
+}
+
+// ⌘K or Ctrl+K anywhere; and, unless turned off, / for the search box, ? for the list of keys, and g then a
+// tab's letter, which waits 1.5 seconds for it (FR-KEY-05).
+let gTimer = null;
+const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'];
 function globalKeys(e) {
-  if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-  const t = e.target;
-  if (t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
-  const input = $('.home-search input') || $('.hdr input');
-  if (input) { e.preventDefault(); input.focus(); input.select(); }
+  if (isPaletteKey(e)) {
+    if (modalEl && !modalKind) return;
+    e.preventDefault();
+    if (modalKind === 'palette') closeModal(); else openPalette();
+    return;
+  }
+  if (MODIFIERS.includes(e.key)) return;
+  const waiting = gTimer !== null;
+  clearTimeout(gTimer); gTimer = null;
+  if (!keysOn() || !isSingleKey(e)) return;
+  const tab = waiting ? $$('.unav a[data-letter]').find(a => a.dataset.letter === e.key) : null;
+  if (tab) { e.preventDefault(); openTab(tab); return; }
+  if (e.key === '?') { e.preventDefault(); openSheet(); return; }
+  if (e.key === 'g' && $('.unav a[data-letter]')) { e.preventDefault(); gTimer = setTimeout(() => { gTimer = null; }, 1500); return; }
+  if (e.key === '/') {
+    const input = $('.home-search input') || $('.hdr input');
+    if (input) { e.preventDefault(); input.focus(); input.select(); }
+  }
 }
 
 function boot() {

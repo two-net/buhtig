@@ -11,6 +11,8 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { Icon, IconName } from '../icon/icon';
+import { CharacterKeys } from '../keys/character-keys';
+import { isSingleKey } from '../keys/keys';
 import { Motion } from '../motion/motion';
 import {
   KINDS,
@@ -21,7 +23,6 @@ import {
   resourceName,
 } from './messages';
 import { dashboardPath, isUnfinished, parse } from './parse';
-import { Shortcut } from './shortcut';
 
 /** Where a search box is: the visitor's home page, the signed-in home page, or a header. */
 export type SearchVariant = 'hero' | 'dash' | 'header';
@@ -32,14 +33,14 @@ let count = 0;
  * The search box: one input that takes a GitHub repository or organization URL, says what it
  * recognizes as the user types (FR-SRCH-09), and opens its dashboard on Enter or "Show
  * dashboard" (SRS §4.1). A name alone opens that account's dashboard, which says so if the
- * account is a user's (FR-SRCH-06). `/` focuses it, unless the user has turned that off (WCAG
- * 2.1.4), and Esc or ✕ clears it (FR-SRCH-07).
+ * account is a user's (FR-SRCH-06). `/` focuses it, unless the user has turned single-key
+ * shortcuts off (FR-KEY-06, WCAG 2.1.4), and Esc or ✕ clears it (FR-SRCH-07).
  *
  * It lifts as it is hovered or focused (FR-ANIM-02), and shakes as it says why it opens no
  * dashboard (FR-ANIM-09).
  *
  * In a header it is compact, without "Show dashboard", filled in with the dashboard's resource
- * (UI-03), and what it says goes over the page below it.
+ * (UI-03), and what it says goes over the page below it. While `/` works, it says so.
  */
 @Component({
   selector: 'app-search',
@@ -50,7 +51,7 @@ let count = 0;
 export class Search {
   private readonly router = inject(Router);
   private readonly motion = inject(Motion);
-  private readonly shortcut = inject(Shortcut);
+  private readonly singleKeys = inject(CharacterKeys).enabled;
   private readonly input = viewChild.required<ElementRef<HTMLInputElement>>('input');
   private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
 
@@ -66,9 +67,13 @@ export class Search {
   protected readonly label = LABEL;
   protected readonly button = SHOW_DASHBOARD;
   protected readonly header = computed(() => this.variant() === 'header');
+  /** Whether the header's box says that `/` focuses a search box, as it does while it works. */
+  protected readonly slashHint = computed(() => this.header() && this.singleKeys());
   protected readonly placeholder = computed(() =>
     this.header()
-      ? PLACEHOLDERS.header
+      ? this.singleKeys()
+        ? PLACEHOLDERS.header
+        : PLACEHOLDERS.headerWithoutSlash
       : typeof innerWidth === 'number' && innerWidth < 520
         ? PLACEHOLDERS.narrow
         : PLACEHOLDERS.hero,
@@ -117,18 +122,11 @@ export class Search {
   }
 
   /**
-   * `/` pressed anywhere but in a text field focuses the input, and is not typed into it, while
-   * the shortcut is on.
+   * `/` pressed anywhere but in a text field or a dialog focuses the input, and is not typed into
+   * it, while single-key shortcuts are on.
    */
   protected focusOnSlash(event: KeyboardEvent): void {
-    if (
-      event.key === '/' &&
-      this.slash() &&
-      this.shortcut.enabled() &&
-      !(event.ctrlKey || event.metaKey || event.altKey) &&
-      !event.defaultPrevented &&
-      !isField(event.target)
-    ) {
+    if (event.key === '/' && this.slash() && this.singleKeys() && isSingleKey(event)) {
       event.preventDefault();
       this.input().nativeElement.focus();
     }
@@ -219,13 +217,5 @@ export const SHAKE: Keyframe[] = [
 function isDesktop(): boolean {
   return (
     typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches
-  );
-}
-
-/** Whether `target` takes text, so that `/` typed there is meant for it. */
-function isField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || target.matches('input, textarea, select'))
   );
 }

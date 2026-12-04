@@ -45,12 +45,13 @@ describe('Privacy', () => {
   it("says what BuhTig notes in the browser's storage, and that it stays there", async () => {
     const shown = await page();
     const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');
-    // Where the / shortcut is turned off.
+    // Where single-key shortcuts are turned off.
     expect(shown.querySelector('main a[href="/-/about"]')?.textContent).toBe('About');
     expect(text).toContain("notes in your browser's session storage that it has played");
     expect(text).toContain(
-      "If you turn off the / shortcut on the About page, BuhTig notes that in your browser's " +
-        'local storage, so that it stays off. That note never leaves your browser either.',
+      'If you turn off the single-key shortcuts, such as /, on the About page or in the list of ' +
+        "shortcuts, BuhTig notes that in your browser's local storage, so that they stay off. " +
+        'That note never leaves your browser either.',
     );
   });
 

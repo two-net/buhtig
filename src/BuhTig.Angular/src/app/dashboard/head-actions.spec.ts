@@ -5,6 +5,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Clock } from '../format/clock';
 import { exactTime, relativeTime } from '../format/format';
+import { Commands } from '../keys/commands';
+import { LOAD_PAGE } from '../preload/preload';
 import { RoastOrToast } from '../roast/tone';
 import { Playful } from '../surprise/playful';
 import { HeadActions } from './head-actions';
@@ -33,12 +35,16 @@ describe('HeadActions', () => {
   let fixture: ComponentFixture<Host>;
   let http: HttpTestingController;
 
+  let loadPage: ReturnType<typeof vi.fn>;
+
   beforeEach(async () => {
+    loadPage = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: Clock, useValue: { now: signal(now) } },
+        { provide: LOAD_PAGE, useValue: loadPage },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -72,6 +78,19 @@ describe('HeadActions', () => {
       OPEN_ON_GITHUB,
       'https://github.com/Acme/Widget',
     ]);
+  });
+
+  it('offers the command palette its page on GitHub, which it opens in the tab (FR-KEY-02)', () => {
+    const commands = TestBed.inject(Commands).list();
+    expect(commands.map(({ id }) => id).sort()).toEqual(['copy-link', 'github']);
+    const github = commands.find(({ id }) => id === 'github')!;
+    expect([github.label, github.group, github.icon]).toEqual([
+      OPEN_ON_GITHUB,
+      'dashboard',
+      'external',
+    ]);
+    github.run();
+    expect(loadPage).toHaveBeenCalledWith('https://github.com/Acme/Widget');
   });
 
   it('offers to compare the resource with another, between Share and GitHub (FR-COMP-02)', () => {
@@ -149,6 +168,8 @@ describe('HeadActions', () => {
       expect(element().querySelector('.actions')!.children).toHaveLength(0);
       expect(element().textContent).not.toContain(OPEN_ON_GITHUB);
       expect(element().textContent).not.toContain(UPDATED);
+      // Nor does the command palette (FR-KEY-02).
+      expect(TestBed.inject(Commands).list()).toEqual([]);
     });
 
     it('still offers Roast or toast in playful mode', async () => {

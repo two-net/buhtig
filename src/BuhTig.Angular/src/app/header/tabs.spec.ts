@@ -1,16 +1,25 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { compactNumber, exactNumber } from '../format/format';
 import { Icon } from '../icon/icon';
+import { Commands } from '../keys/commands';
+import { Announcer } from '../live/announcer';
 import { Tab, Tabs } from './tabs';
 
 describe('Tabs', () => {
   let fixture: ComponentFixture<Tabs>;
 
   const TABS: Tab[] = [
-    { label: 'Overview', icon: 'repo', link: '/acme/widget', current: false },
-    { label: 'Issues', icon: 'issue', link: '/acme/widget/issues', current: true, count: 12_345 },
+    { label: 'Overview', icon: 'repo', link: '/acme/widget', current: false, key: 'o' },
+    {
+      label: 'Issues',
+      icon: 'issue',
+      link: '/acme/widget/issues',
+      current: true,
+      count: 12_345,
+      key: 'i',
+    },
     { label: 'Pull requests', icon: 'pr', link: '/acme/widget/pulls', current: false, count: 0 },
   ];
 
@@ -70,5 +79,35 @@ describe('Tabs', () => {
       '7',
       '7',
     ]);
+  });
+
+  describe('as commands (FR-KEY-02, FR-KEY-05)', () => {
+    const commands = () => TestBed.inject(Commands).list();
+
+    it('offers each tab to the command palette, with g and its letter, while shown', () => {
+      expect(
+        commands().map(({ label, group, keys, current }) => [label, group, keys, current]),
+      ).toEqual([
+        ['Go to Overview', 'tabs', ['g', 'o'], false],
+        ['Go to Issues', 'tabs', ['g', 'i'], true],
+        ['Go to Pull requests', 'tabs', undefined, false],
+      ]);
+      fixture.destroy();
+      expect(commands()).toEqual([]);
+    });
+
+    it('opens a tab, and says which, as focus stays where it was', () => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      const announce = vi.spyOn(TestBed.inject(Announcer), 'announce');
+      TestBed.inject(Commands).withKeys('g', 'o')!.run();
+      expect(navigate).toHaveBeenCalledWith('/acme/widget');
+      expect(announce).toHaveBeenCalledWith('Overview');
+    });
+
+    it('does nothing for the tab shown', () => {
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+      TestBed.inject(Commands).withKeys('g', 'i')!.run();
+      expect(navigate).not.toHaveBeenCalled();
+    });
   });
 });

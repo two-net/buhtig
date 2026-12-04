@@ -1,4 +1,4 @@
-/* The modal dialog (src/app/dialog/dialog.ts), of Settings and of a dashboard's Share. */
+/* The modal dialog (src/app/dialog/dialog.ts): Settings', a dashboard's Share, and the keyboard's. */
 .backdrop {
   position: fixed;
   inset: 0;

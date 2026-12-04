@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
 import { REFRESH, REFRESH_FAILED, refreshIn } from './messages';
 import { Refresh } from './refresh';
@@ -77,11 +78,40 @@ describe('Refresh', () => {
     await fixture.whenStable();
   }
 
+  /** Refresh, as the command palette offers it (FR-KEY-02). */
+  const command = () =>
+    TestBed.inject(Commands)
+      .list()
+      .find(({ id }) => id === 'refresh');
+
   it('is not offered to visitors (FR-ACC-02)', async () => {
     expect(button()).toBeNull();
     http.expectOne('/-/api/session').flush({ user: null });
     await fixture.whenStable();
     expect(button()).toBeNull();
+    expect(command()).toBeUndefined();
+  });
+
+  it('is offered to the command palette, as the button says, and does as it does (FR-KEY-02)', async () => {
+    await signedIn();
+    expect([command()?.label, command()?.group, command()?.disabled]).toEqual([
+      REFRESH,
+      'dashboard',
+      false,
+    ]);
+    command()!.run();
+    await fixture.whenStable();
+    expect(command()?.disabled).toBe(true);
+    http
+      .expectOne({ method: 'POST', url: '/-/api/repositories/acme/widget/refresh' })
+      .flush(null, { status: 204, statusText: '204' });
+    await fixture.whenStable();
+    expect(fixture.componentInstance.refreshed).toBe(1);
+    expect([command()?.label, command()?.disabled]).toEqual([refreshIn(60), true]);
+    expect(label()).toBe(refreshIn(60));
+
+    fixture.destroy();
+    expect(command()).toBeUndefined();
   });
 
   it('refreshes the dashboard, and then counts down to when it may again (FR-DATA-07)', async () => {

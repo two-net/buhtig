@@ -1,0 +1,65 @@
+<app-key-styles />
+<app-dialog class="palette" [heading]="PALETTE" (closed)="close()">
+  <div class="palette-box">
+    <app-icon name="search" />
+    <input
+      #input
+      type="text"
+      role="combobox"
+      aria-expanded="true"
+      aria-autocomplete="list"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      enterkeyhint="go"
+      [attr.aria-label]="PALETTE"
+      [attr.aria-controls]="id + '-list'"
+      [attr.aria-activedescendant]="activeOption() ?? null"
+      [placeholder]="PALETTE_PLACEHOLDER"
+      [value]="query()"
+      (input)="query.set(input.value)"
+      (keydown)="keydown($event)"
+    />
+  </div>
+  <!-- Clicks choose without taking the focus from the input. -->
+  <div
+    class="palette-list"
+    role="listbox"
+    [id]="id + '-list'"
+    [attr.aria-label]="PALETTE"
+    (mousedown)="$event.preventDefault()"
+  >
+    @for (section of sections(); track section.group) {
+      <div role="group" [attr.aria-labelledby]="id + '-' + section.group">
+        <div class="palette-group" role="presentation" [id]="id + '-' + section.group">
+          {{ GROUPS[section.group] }}
+        </div>
+        @for (command of section.commands; track command.id) {
+          <div
+            role="option"
+            class="palette-option"
+            [id]="optionId(command)"
+            [attr.aria-selected]="command.id === active()"
+            [attr.aria-disabled]="command.disabled ? 'true' : null"
+            (mousemove)="command.id === active() || active.set(command.id)"
+            (click)="run(command)"
+          >
+            <app-icon [name]="command.icon" />
+            <span class="palette-label">{{ command.label }}</span>
+            @if (command.detail) {
+              <span class="palette-detail">{{ command.detail }}</span>
+            }
+            @if (command.keys && singleKeys()) {
+              <span class="palette-keys" aria-hidden="true">
+                @for (key of command.keys; track $index) {
+                  <kbd>{{ key }}</kbd>
+                }
+              </span>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+  <p class="palette-status" role="status" [class.sr]="found()">{{ status() }}</p>
+</app-dialog>

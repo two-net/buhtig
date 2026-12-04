@@ -151,9 +151,10 @@ export class RepositoryDashboard implements RepositoryData {
       contributors: contributors?.count,
       releases: releases?.count,
     };
-    return REPOSITORY_TABS.map(({ tab, label, icon }) => ({
+    return REPOSITORY_TABS.map(({ tab, label, icon, key }) => ({
       label,
       icon,
+      key,
       link: this.links.repository(this.name(), tab),
       current: tab === this.tab(),
       count: counts[tab],

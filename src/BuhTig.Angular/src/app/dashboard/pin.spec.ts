@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
 import { PIN, PINNED_LABEL, PIN_FAILED, PIN_LIMIT, pinned, unpinned } from './messages';
 import { Pin } from './pin';
@@ -67,11 +68,37 @@ describe('Pin', () => {
     expect(document.activeElement).toBe(button());
   }
 
+  /** Pin or Unpin, as the command palette offers it (FR-KEY-02). */
+  const command = () =>
+    TestBed.inject(Commands)
+      .list()
+      .find(({ id }) => id === 'pin');
+
   it('is not offered to visitors, whose pins it does not ask for (FR-ACC-02)', async () => {
     http.expectOne('/-/api/session').flush({ user: null });
     await fixture.whenStable();
     expect(button()).toBeNull();
+    expect(command()).toBeUndefined();
     http.expectNone('/-/api/shortcuts');
+  });
+
+  it('is offered to the command palette as Pin or Unpin, and does as the button does (FR-KEY-02)', async () => {
+    await signedIn([]);
+    expect([command()?.label, command()?.icon, command()?.disabled]).toEqual([
+      'Pin acme/widget',
+      'pin',
+      false,
+    ]);
+    command()!.run();
+    await fixture.whenStable();
+    expect(command()?.disabled).toBe(true);
+    http
+      .expectOne({ method: 'PUT', url: '/-/api/repositories/acme/widget/pin' })
+      .flush({ pins: [WIDGET] });
+    await fixture.whenStable();
+    expect(state()).toEqual([PINNED_LABEL, 'true']);
+    expect(toasts()).toEqual([[pinned('acme/widget'), 'pin-fill']]);
+    expect([command()?.label, command()?.icon]).toEqual(['Unpin acme/widget', 'pin-fill']);
   });
 
   it('is not offered when the server cannot say what is pinned', async () => {
@@ -84,6 +111,7 @@ describe('Pin', () => {
     http.expectOne('/-/api/shortcuts').flush(null, { status: 503, statusText: 'Unavailable' });
     await fixture.whenStable();
     expect(button()).toBeNull();
+    expect(command()).toBeUndefined();
   });
 
   it('pins a dashboard, and unpins it, saying so (FR-PERS-02)', async () => {

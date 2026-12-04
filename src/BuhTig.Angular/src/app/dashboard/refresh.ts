@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { Icon } from '../icon/icon';
+import { Command, Commands } from '../keys/commands';
 import { Resource } from '../search/parse';
 import { Session } from '../session/session';
 import { Toasts } from '../toast/toasts';
@@ -16,6 +17,9 @@ const WAIT_MS = 60_000;
  *
  * While the server is asked, the button does nothing, but keeps focus (NFR-UX-03). Once it has
  * refreshed, the dashboard asks for its data again, and says what came of it.
+ *
+ * The command palette offers it too, as the button says it, and runs it as the button does
+ * (FR-KEY-02).
  */
 @Component({
   selector: 'app-refresh',
@@ -63,6 +67,24 @@ export class Refresh {
     // The clock of relative times ticks too seldom for seconds.
     const timer = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
+
+    inject(Commands).offer(
+      computed((): Command[] =>
+        this.user()
+          ? [
+              {
+                id: 'refresh',
+                label: this.label(),
+                group: 'dashboard',
+                icon: 'refresh',
+                keywords: ['reload', 'update'],
+                disabled: this.busy() || this.seconds() > 0,
+                run: () => this.refresh(),
+              },
+            ]
+          : [],
+      ),
+    );
   }
 
   protected refresh(): void {

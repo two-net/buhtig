@@ -1,6 +1,7 @@
 import { Component, DOCUMENT, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
+import { Command, Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE,
@@ -63,6 +64,8 @@ let count = 0;
  * Markdown or HTML, that shows it on another site, linked to the dashboard (FR-SHARE-09). It too
  * is offered only once the server has the badge, which it has not when the shared cache does not
  * hold the repository, when the instance has badges turned off, or in private mode (FR-SHARE-10).
+ *
+ * The command palette offers to copy the link straight away (FR-KEY-02).
  */
 @Component({
   selector: 'app-share',
@@ -304,11 +307,22 @@ export class Share {
     { format: 'html', label: HTML },
   ];
 
+  constructor() {
+    const copyLink: Command = {
+      id: 'copy-link',
+      label: COPY_LINK,
+      group: 'dashboard',
+      icon: 'link',
+      keywords: ['share', 'url'],
+      run: () => this.copyLink(this.currentLink()),
+    };
+    inject(Commands).offer(signal([copyLink]));
+  }
+
   /** Opens the dialog, which asks for the card and the badge anew. */
   protected show(): void {
-    const { origin, pathname } = this.document.location;
-    this.link.set(`${origin}${pathname}${this.tabView?.query() ?? ''}`);
-    this.origin.set(origin);
+    this.link.set(this.currentLink());
+    this.origin.set(this.document.location.origin);
     this.state.set('loading');
     this.badgeState.set('loading');
     this.open.set(true);
@@ -323,9 +337,18 @@ export class Share {
     (event.target as HTMLInputElement).select();
   }
 
-  protected copyLink(): void {
+  /**
+   * The page's own URL, as the address bar has it, with the query of the view that the tab shows,
+   * if it keeps one, and nothing else.
+   */
+  private currentLink(): string {
+    const { origin, pathname } = this.document.location;
+    return `${origin}${pathname}${this.tabView?.query() ?? ''}`;
+  }
+
+  protected copyLink(link = this.link()): void {
     const clipboard = navigator.clipboard;
-    const copied = clipboard ? clipboard.writeText(this.link()) : Promise.reject();
+    const copied = clipboard ? clipboard.writeText(link) : Promise.reject();
     copied.then(
       () => this.toasts.show(LINK_COPIED, 'link'),
       () => this.toasts.show(LINK_COPY_FAILED, 'alert'),

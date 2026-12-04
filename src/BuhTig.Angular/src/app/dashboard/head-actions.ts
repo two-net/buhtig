@@ -1,6 +1,8 @@
-import { Component, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
+import { Command, Commands } from '../keys/commands';
+import { LOAD_PAGE } from '../preload/preload';
 import { RoastToggle } from '../roast/toggle';
 import { Resource } from '../search/parse';
 import { Playful } from '../surprise/playful';
@@ -18,6 +20,8 @@ import { Share } from './share';
  * its page on GitHub. On the Overview in playful mode, Roast or toast too (FR-ROAST-01). On
  * sample data, Roast or toast alone, as the rest is GitHub's or the server's (FR-DEMO-05): they
  * are not there at all, as Pin asks the server for the user's pins as it comes.
+ *
+ * The command palette offers the page on GitHub too, but not on sample data (FR-KEY-02).
  */
 @Component({
   selector: 'app-head-actions',
@@ -39,9 +43,7 @@ import { Share } from './share';
         <app-roast-toggle />
       }
       @if (!sample) {
-        <a class="btn sm" [href]="'https://github.com' + path()">
-          <app-icon name="external" />{{ OPEN_ON_GITHUB }}
-        </a>
+        <a class="btn sm" [href]="github()"> <app-icon name="external" />{{ OPEN_ON_GITHUB }} </a>
       }
     </div>
   `,
@@ -62,8 +64,30 @@ export class HeadActions {
   readonly roast = input(false);
   readonly refreshed = output();
 
+  protected readonly github = computed(() => 'https://github.com' + this.path());
+
   protected readonly playful = inject(Playful).enabled;
   protected readonly sample = inject(SAMPLE_DATA);
+
+  constructor() {
+    const loadPage = inject(LOAD_PAGE);
+    inject(Commands).offer(
+      computed((): Command[] =>
+        this.sample
+          ? []
+          : [
+              {
+                id: 'github',
+                label: OPEN_ON_GITHUB,
+                group: 'dashboard',
+                icon: 'external',
+                run: () => loadPage(this.github()),
+              },
+            ],
+      ),
+    );
+  }
+
   protected readonly UPDATED = UPDATED;
   protected readonly OPEN_ON_GITHUB = OPEN_ON_GITHUB;
 }

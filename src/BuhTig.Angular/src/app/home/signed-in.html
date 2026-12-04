@@ -101,12 +101,22 @@
     <section class="aside-card" aria-labelledby="keyboard-heading">
       <h2 id="keyboard-heading">{{ KEYBOARD }}</h2>
       <ul>
-        @if (slashOn()) {
+        <li>
+          @for (key of paletteKeys; track key) {
+            <kbd>{{ key }}</kbd>
+          }
+          {{ PALETTE }}
+        </li>
+        @if (singleKeys()) {
           <li><kbd>/</kbd>Jump to search</li>
+          <li><kbd>?</kbd>{{ ALL_SHORTCUTS }}</li>
         }
         <li><kbd>Esc</kbd>Clear the search box</li>
         <li><kbd>←</kbd><kbd>→</kbd>Read chart values</li>
       </ul>
+      <button type="button" class="btn sm" aria-haspopup="dialog" (click)="showShortcuts()">
+        <app-icon name="question" />{{ SHOW_ALL_SHORTCUTS }}
+      </button>
     </section>
   </aside>
 </main>

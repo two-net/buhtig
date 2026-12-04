@@ -14,20 +14,21 @@
     </p>
     <p>BuhTig only reads from GitHub. It never changes anything there.</p>
     <h2>Shortcuts</h2>
-    <ul>
-      <li><kbd>/</kbd> anywhere but in a text field moves to the search box.</li>
-      <li><kbd>Enter</kbd> opens a dashboard, and <kbd>Esc</kbd> clears the search box.</li>
-      <li>
-        In a chart of columns, <kbd>←</kbd> and <kbd>→</kbd> read each value, and
-        <kbd>Home</kbd> and <kbd>End</kbd> go to the first and last. Every chart also has a table
-        view.
-      </li>
-      <li>Replace “github.com” with BuhTig's address in any GitHub link to open its dashboard.</li>
-    </ul>
+    <p>
+      Replace “github.com” with BuhTig's address in any GitHub link to open its dashboard. BuhTig
+      also answers to these keys. Those of a single character work anywhere but in a text field.
+      Every chart also has a table view.
+    </p>
+    <app-key-list />
     <p>
       <label class="check">
-        <input type="checkbox" [checked]="slash()" (change)="setSlash(box.checked)" #box />
-        <span>Use <kbd>/</kbd> to jump to the search box</span>
+        <input
+          type="checkbox"
+          [checked]="singleKeys()"
+          (change)="setSingleKeys(box.checked)"
+          #box
+        />
+        <span>{{ SINGLE_KEYS }}</span>
       </label>
     </p>
     <h2>Playful mode</h2>

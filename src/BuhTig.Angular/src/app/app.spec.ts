@@ -362,7 +362,7 @@ describe('App', () => {
 
   const toasts = () => TestBed.inject(Toasts).toasts();
 
-  it('skips to the content, shows the page, and toasts and announcements over it (NFR-UX-02)', async () => {
+  it('skips to the content, shows the page, and toasts, announcements and keys over it (NFR-UX-02)', async () => {
     const fixture = TestBed.createComponent(App);
     await TestBed.inject(Router).navigateByUrl('/-/about');
     await fixture.whenStable();
@@ -373,7 +373,10 @@ describe('App', () => {
       'app-about',
       'app-toasts',
       'app-announcer',
+      'app-keys',
     ]);
+    // No dialog of the keyboard's until a key opens one (§4.21).
+    expect(root.querySelector('app-keys')?.children).toHaveLength(0);
     const skip = root.querySelector('a')!;
     expect([skip.textContent, skip.getAttribute('href')]).toEqual(['Skip to content', '#main']);
     expect(skip.classList).toContain('sr');

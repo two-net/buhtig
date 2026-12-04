@@ -6,7 +6,8 @@ import { provideRouter } from '@angular/router';
 import { Clock } from '../format/clock';
 import { compactNumber, relativeTime } from '../format/format';
 import { RecentRepository } from '../recent/recent';
-import { Shortcut as SlashShortcut } from '../search/shortcut';
+import { CharacterKeys } from '../keys/character-keys';
+import { Keys } from '../keys/keys';
 import { MAX_SHORTCUTS } from '../shortcuts/pick';
 import { SignedInHome } from './signed-in';
 import {
@@ -296,18 +297,35 @@ describe('SignedInHome', () => {
     expect(privateCard.querySelector('a')!.textContent?.trim()).toBe('Add a token');
   });
 
-  it('lists the keys BuhTig answers to, without `/` while it is turned off (WCAG 2.1.4)', async () => {
+  it('lists the keys BuhTig answers to, without single keys while they are off (FR-KEY-06)', async () => {
     await session();
     await shortcuts([], []);
     const keys = () =>
       [...card('keyboard-heading').querySelectorAll('li')].map((item) =>
-        item.textContent?.replace(/\s+/g, ' ').trim(),
+        item.textContent?.replace(/\s+/g, '').trim(),
       );
-    expect(keys()).toEqual(['/Jump to search', 'EscClear the search box', '←→Read chart values']);
-    TestBed.inject(SlashShortcut).set(false);
+    expect(keys()).toEqual([
+      'CtrlKCommandpalette',
+      '/Jumptosearch',
+      '?Allshortcuts',
+      'EscClearthesearchbox',
+      '←→Readchartvalues',
+    ]);
+    TestBed.inject(CharacterKeys).set(false);
     await fixture.whenStable();
-    expect(keys()).toEqual(['EscClear the search box', '←→Read chart values']);
-    TestBed.inject(SlashShortcut).set(true);
+    expect(keys()).toEqual(['CtrlKCommandpalette', 'EscClearthesearchbox', '←→Readchartvalues']);
+    TestBed.inject(CharacterKeys).set(true);
+  });
+
+  it('shows every shortcut on "Show all shortcuts" (FR-KEY-04)', async () => {
+    await session();
+    await shortcuts([], []);
+    const button = card('keyboard-heading').querySelector('button')!;
+    expect(button.textContent?.trim()).toBe('Show all shortcuts');
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    button.click();
+    expect(TestBed.inject(Keys).shown()).toBe('cheat-sheet');
+    TestBed.inject(Keys).close();
   });
 
   it('has a search box of its own, which `/` focuses rather than the header’s', async () => {
