@@ -493,6 +493,11 @@ fn count_up(value: u64, shown: &str) -> Vec<String> {
     frames
 }
 
+/// What keeps an image still where its reader asks for reduced motion (FR-ANIM-10): every
+/// part of it starts out as the still image shows it, so with no animation it is whole.
+pub(super) const STILL: &str =
+    "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
+
 /// The entrance of an animated card, as it is written: the CSS for the groups that the
 /// source puts what moves in, by their ids, which all start with `bt-` so as to be told
 /// from any other.
@@ -536,7 +541,7 @@ impl Motion {
             );
         }
         style.push_str(&self.css);
-        style.push_str("@media (prefers-reduced-motion:reduce){*{animation:none!important}}");
+        style.push_str(STILL);
         style
     }
 
@@ -917,30 +922,8 @@ impl Svg {
     fn sparkline(&mut self, weeks: &[u64]) {
         let (margin, inner, height) = (self.sizes.margin, self.sizes.inner(), self.sizes.chart);
         let bottom = self.at.chart + height;
-        let most = weeks.iter().copied().max().unwrap_or(0).max(1) as f32;
-        let step = inner / weeks.len().saturating_sub(1).max(1) as f32;
-        let points: Vec<(f32, f32)> = match weeks {
-            [] => vec![(margin, bottom), (margin + inner, bottom)],
-            [only] => {
-                let y = bottom - *only as f32 / most * height;
-                vec![(margin, y), (margin + inner, y)]
-            }
-            weeks => weeks
-                .iter()
-                .enumerate()
-                .map(|(week, commits)| {
-                    (
-                        margin + week as f32 * step,
-                        bottom - *commits as f32 / most * height,
-                    )
-                })
-                .collect(),
-        };
-        let line: Vec<String> = points
-            .iter()
-            .map(|(x, y)| format!("{x:.1} {y:.1}"))
-            .collect();
-        let line = line.join(" L");
+        let points = line_points(weeks, margin, bottom, inner, height);
+        let line = path_of(&points);
         let series = self.palette.series;
         // Thicker on a taller chart, but no heavier than a portrait card's text.
         let stroke = (height * 0.06).clamp(2.0, 5.0);
@@ -1026,8 +1009,48 @@ impl Svg {
     }
 }
 
+/// Commits per week as the points of a line from `x` to `x + width`, the busiest week
+/// `height` above `bottom` and a week of none on it. No weeks lie flat on `bottom`, and one
+/// week lies flat at its height.
+pub(super) fn line_points(
+    weeks: &[u64],
+    x: f32,
+    bottom: f32,
+    width: f32,
+    height: f32,
+) -> Vec<(f32, f32)> {
+    let most = weeks.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let step = width / weeks.len().saturating_sub(1).max(1) as f32;
+    match weeks {
+        [] => vec![(x, bottom), (x + width, bottom)],
+        [only] => {
+            let y = bottom - *only as f32 / most * height;
+            vec![(x, y), (x + width, y)]
+        }
+        weeks => weeks
+            .iter()
+            .enumerate()
+            .map(|(week, commits)| {
+                (
+                    x + week as f32 * step,
+                    bottom - *commits as f32 / most * height,
+                )
+            })
+            .collect(),
+    }
+}
+
+/// `points` as the coordinates of a path's line, after its `M`: `x y Lx y…`.
+pub(super) fn path_of(points: &[(f32, f32)]) -> String {
+    let line: Vec<String> = points
+        .iter()
+        .map(|(x, y)| format!("{x:.1} {y:.1}"))
+        .collect();
+    line.join(" L")
+}
+
 /// The length of the line through `points`.
-fn length(points: &[(f32, f32)]) -> f32 {
+pub(super) fn length(points: &[(f32, f32)]) -> f32 {
     points
         .windows(2)
         .map(|pair| {

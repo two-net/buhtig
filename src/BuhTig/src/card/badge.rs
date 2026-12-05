@@ -1,8 +1,9 @@
 //! Badges of public repositories' figures (FR-SHARE-07 to FR-SHARE-10): small images that
 //! other sites and READMEs show, at `/-/badge/{owner}/{repo}/{metric}.svg`, of a
 //! repository's stars, its commits in the last 4 weeks, its latest release, or its open
-//! pull requests. Each shows BuhTig's mark, and the code that the Share dialog gives for it
-//! links it to its dashboard.
+//! pull requests, or its heartbeat: its commits per week of the last 12 weeks, as a line
+//! ([`heartbeat`], FR-SHARE-19). Each shows BuhTig's mark, and the code that the Share
+//! dialog gives for it links it to its dashboard.
 //!
 //! A badge shows what the shared cache holds (FR-DATA-04), so only public data, and only
 //! of a repository opened on this BuhTig: one that the shared cache holds, however old.
@@ -19,6 +20,8 @@
 //! colors of the reader's own with `?bg=`, `?fg=` and `?accent=`, as a card's may
 //! ([`super::theme`]), to match the page they are on.
 
+mod heartbeat;
+
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -30,10 +33,11 @@ use serde_json::Value;
 use tracing::error;
 
 use super::draw::{fit, mark};
+use super::highlights::card_day;
 use super::refresh::{Refresher, Resource};
 use super::render::{self, REGULAR, SEMIBOLD, TEXT};
 use super::theme::{self, Asked, Color, Palette};
-use super::{Drawer, compact, counted, drawable, image_response, max_age};
+use super::{Drawer, Drawn, compact, counted, drawable, grouped, image_response, max_age};
 use crate::accounts::is_account_name;
 use crate::github;
 use crate::preview::escape;
@@ -48,6 +52,9 @@ const CUSTOM_MEMO: usize = 64;
 /// How many of the last weeks of commit activity a badge counts.
 const WEEKS: usize = 4;
 
+/// How many of the last weeks of commit activity a heartbeat draws.
+const HEARTBEAT_WEEKS: usize = 12;
+
 // What badges say, kept apart from how they are drawn so that it can be translated
 // (NFR-UX-07).
 
@@ -59,6 +66,19 @@ const PULLS: &str = "open pull requests";
 const NO_RELEASE: &str = "none";
 /// The value of a badge whose figure BuhTig does not have yet.
 const UNKNOWN: &str = "unknown";
+/// The value of a heartbeat of a repository that had no commits in its weeks.
+const QUIET: &str = "no commits, 12 weeks";
+/// The value of a heartbeat of an archived repository.
+const ARCHIVED: &str = "archived";
+
+/// The value of a heartbeat of a repository that had `commits` in the last 4 weeks.
+fn recent_commits(commits: u64) -> String {
+    let what = match commits {
+        1 => "commit",
+        _ => "commits",
+    };
+    format!("{} {what}, 4 weeks", compact(commits))
+}
 
 /// What a badge says, in words, when it shows `said` (FR-SHARE-07).
 fn said_by_badge(said: &str) -> String {
@@ -83,12 +103,32 @@ fn badge_alt(name: &str, metric: Metric, figure: &Figure) -> String {
             format!("The latest release of {name} is {tag}")
         }
         (Metric::Release, Figure::NoRelease) => format!("{name} has made no release"),
+        (
+            Metric::Heartbeat,
+            Figure::Pulse {
+                weeks,
+                recent,
+                busiest,
+            },
+        ) => format!(
+            "{name} has had {} in the last 4 weeks, and {} in the last 12, most in the week \
+             of {busiest}",
+            counted(*recent, "commit", "commits"),
+            grouped(weeks.iter().sum()),
+        ),
+        (Metric::Heartbeat, Figure::Quiet) => {
+            format!("{name} has had no commits in the last 12 weeks")
+        }
+        (Metric::Heartbeat, Figure::Archived) => format!("{name} is archived"),
         (Metric::Stars, _) => format!("The stars of {name} are not known yet"),
         (Metric::Commits, _) => {
             format!("The commits of {name} in the last 4 weeks are not known yet")
         }
         (Metric::Pulls, _) => format!("The open pull requests of {name} are not known yet"),
         (Metric::Release, _) => format!("The latest release of {name} is not known yet"),
+        (Metric::Heartbeat, _) => {
+            format!("The commit activity of {name} is not known yet")
+        }
     };
     said_by_badge(&said)
 }
@@ -103,6 +143,8 @@ pub enum Metric {
     Release,
     /// Open pull requests.
     Pulls,
+    /// Commits per week of the last 12 weeks, as a line, and in the last 4 weeks.
+    Heartbeat,
 }
 
 impl Metric {
@@ -113,16 +155,20 @@ impl Metric {
             "commits.svg" => Some(Metric::Commits),
             "release.svg" => Some(Metric::Release),
             "pulls.svg" => Some(Metric::Pulls),
+            "heartbeat.svg" => Some(Metric::Heartbeat),
             _ => None,
         }
     }
 
-    fn label(self) -> &'static str {
+    /// What the badge's first half says it shows, beside BuhTig's mark, or `None` for a
+    /// heartbeat, whose line is there instead.
+    fn label(self) -> Option<&'static str> {
         match self {
-            Metric::Stars => STARS,
-            Metric::Commits => COMMITS,
-            Metric::Release => RELEASE,
-            Metric::Pulls => PULLS,
+            Metric::Stars => Some(STARS),
+            Metric::Commits => Some(COMMITS),
+            Metric::Release => Some(RELEASE),
+            Metric::Pulls => Some(PULLS),
+            Metric::Heartbeat => None,
         }
     }
 }
@@ -134,6 +180,17 @@ enum Figure {
     /// A release's tag, as the badge's fonts can draw it.
     Release(String),
     NoRelease,
+    /// Commits per week, oldest first, of a repository that had some in them, with those of
+    /// the last 4 weeks, and the day of the latest of its busiest weeks, as shown.
+    Pulse {
+        weeks: Vec<u64>,
+        recent: u64,
+        busiest: String,
+    },
+    /// No commits in the weeks of a heartbeat.
+    Quiet,
+    /// An archived repository, whose heartbeat lies flat whatever it had.
+    Archived,
     /// What BuhTig does not have yet, as commit activity that GitHub is still computing.
     Unknown,
 }
@@ -145,6 +202,9 @@ impl Figure {
             Figure::Count(count) => compact(*count),
             Figure::Release(tag) => tag.clone(),
             Figure::NoRelease => NO_RELEASE.to_owned(),
+            Figure::Pulse { recent, .. } => recent_commits(*recent),
+            Figure::Quiet => QUIET.to_owned(),
+            Figure::Archived => ARCHIVED.to_owned(),
             Figure::Unknown => UNKNOWN.to_owned(),
         }
     }
@@ -175,15 +235,18 @@ struct Look {
 
 pub struct Badges {
     refresher: Arc<Refresher>,
-    drawer: Drawer<(Badge, Option<Look>), Bytes>,
+    drawer: Drawer<(Badge, Option<Look>), Drawn>,
+    /// Whether a heartbeat may beat: `ui.animations`.
+    animations: bool,
 }
 
 impl Badges {
-    /// Badges of what `refresher` reads.
-    pub fn new(refresher: Arc<Refresher>) -> Badges {
+    /// Badges of what `refresher` reads, whose heartbeats beat if `animations` allows.
+    pub fn new(refresher: Arc<Refresher>, animations: bool) -> Badges {
         Badges {
             refresher,
             drawer: Drawer::new(MEMO, CUSTOM_MEMO),
+            animations,
         }
     }
 
@@ -247,6 +310,25 @@ impl Badges {
                 let fresh = read.is_some_and(|read| read.fresh);
                 (name, release, fresh)
             }
+            Metric::Heartbeat => {
+                // Read afresh, as for stars, so that a repository archived since lies flat.
+                let read = refresher
+                    .one(&dashboard, Resource::Repository, &path)
+                    .await?;
+                let name = name_of(&read.data)?;
+                match read.data.get("archived").and_then(Value::as_bool) {
+                    Some(true) => (name, Some(Figure::Archived), read.fresh),
+                    _ => {
+                        let activity = repositories::activity(&name);
+                        let activity = refresher
+                            .one(&dashboard, Resource::Activity, &activity)
+                            .await;
+                        let pulse = activity.as_ref().and_then(|activity| pulse(&activity.data));
+                        let fresh = read.fresh && activity.is_some_and(|activity| activity.fresh);
+                        (name, pulse, fresh)
+                    }
+                }
+            }
         };
         let fresh = fresh && figure.is_some();
         let figure = figure.unwrap_or(Figure::Unknown);
@@ -263,16 +345,17 @@ impl Badges {
     /// `badge` as an SVG, in `look` if it has one, drawn unless it was lately.
     async fn serve(&self, badge: Badge, fresh: bool, look: Option<Look>) -> Response {
         let custom = look.is_some_and(|look| look.custom);
+        let animate = self.animations;
         let drawn = self
             .drawer
-            .image((badge, look), custom, |(badge, look)| {
+            .image((badge, look), custom, move |(badge, look)| {
                 let palette = look.map(|look| look.palette);
-                render::svg(&source(badge, palette.as_ref()), &badge.alt(), None).map(Bytes::from)
+                draw(badge, palette.as_ref(), animate)
             })
             .await;
         let max_age = max_age(self.refresher.ttl(), fresh);
         match drawn {
-            Ok(image) => image_response("image/svg+xml", max_age, image, None),
+            Ok(drawn) => image_response("image/svg+xml", max_age, drawn.image, drawn.policy),
             Err(error) => {
                 error!("cannot draw a badge: {error}");
                 status(StatusCode::INTERNAL_SERVER_ERROR)
@@ -289,6 +372,45 @@ fn commits(activity: &Value) -> Option<u64> {
         .iter()
         .map(|week| week.get("commits")?.as_u64())
         .sum()
+}
+
+/// What the last [`HEARTBEAT_WEEKS`] weeks of a repository's commit activity show: their
+/// commits per week, if it had any in them, or else that it had none.
+fn pulse(activity: &Value) -> Option<Figure> {
+    let weeks = repositories::weeks(activity)?;
+    let weeks = &weeks[weeks.len().saturating_sub(HEARTBEAT_WEEKS)..];
+    let counts = weeks
+        .iter()
+        .map(|week| week.get("commits")?.as_u64())
+        .collect::<Option<Vec<u64>>>()?;
+    // The latest of the busiest, as `max_by_key` gives the last of equals.
+    let busiest = weeks
+        .iter()
+        .zip(&counts)
+        .filter(|(_, commits)| **commits > 0)
+        .max_by_key(|(_, commits)| **commits);
+    let Some((busiest, _)) = busiest else {
+        return Some(Figure::Quiet);
+    };
+    Some(Figure::Pulse {
+        busiest: card_day(busiest.get("week")?)?,
+        recent: counts[counts.len().saturating_sub(WEEKS)..].iter().sum(),
+        weeks: counts,
+    })
+}
+
+/// `badge` as an SVG, in `palette` if it has one, beating if it is a heartbeat that may
+/// `animate`, under the policy that lets its CSS apply, if it has any.
+fn draw(badge: &Badge, palette: Option<&Palette>, animate: bool) -> Result<Drawn, String> {
+    let (source, style) = match badge.metric.label() {
+        Some(label) => (source(badge, label, palette), None),
+        None => heartbeat::source(badge, palette, animate),
+    };
+    let style = style.as_deref();
+    Ok(Drawn {
+        image: Bytes::from(render::svg(&source, &badge.alt(), style)?),
+        policy: style.map(render::policy),
+    })
 }
 
 /// A badge's height, in pixels.
@@ -326,6 +448,8 @@ struct Colors {
     /// BuhTig's mark: its disc, and the "B" on it.
     mark: Color,
     mark_ink: Color,
+    /// A heartbeat's line, on the label's half.
+    line: Color,
     /// The line around it, if it has one.
     border: Option<Color>,
 }
@@ -343,13 +467,15 @@ impl Colors {
             value_ink: INK,
             mark: light.accent,
             mark_ink: light.bg,
+            line: INK,
             border: None,
         }
     }
 
     /// The label in `palette`'s text on its background, and the value in its background on
     /// its accent, which its contrast holds for (NFR-UX-02), with a line around both, so
-    /// that the badge has an edge on a page of its background's color.
+    /// that the badge has an edge on a page of its background's color. A heartbeat's line
+    /// is in its accent, on its background.
     fn of(palette: &Palette) -> Colors {
         Colors {
             label: palette.bg,
@@ -358,21 +484,36 @@ impl Colors {
             value_ink: palette.bg,
             mark: palette.accent,
             mark_ink: palette.bg,
+            line: palette.accent,
             border: Some(palette.border),
         }
     }
 }
 
 /// The SVG source of `badge`, in `palette` if it has one, or else in BuhTig's colors: its
-/// mark and its label on one half, then its value on the other. The label says what the
+/// mark and its `label` on one half, then its value on the other. The label says what the
 /// value is, so color carries no meaning (NFR-UX-05).
-fn source(badge: &Badge, palette: Option<&Palette>) -> String {
+fn source(badge: &Badge, label: &str, palette: Option<&Palette>) -> String {
     let colors = palette.map_or_else(Colors::buhtig, Colors::of);
-    let label = badge.metric.label();
     let value = fit(&SEMIBOLD, &badge.figure.shown(), SIZE, VALUE_WIDTH);
     let label_x = PAD + MARK + GAP;
     let left = (label_x + REGULAR.width(label, SIZE) + PAD).ceil();
-    let right = (PAD + SEMIBOLD.width(&value, SIZE) + PAD).ceil();
+    let mut out = frame(left, &value, &colors);
+    let _ = write!(
+        out,
+        "<text x=\"{label_x}\" y=\"{BASELINE}\" font-size=\"{SIZE}\" font-weight=\"400\" \
+         fill=\"{}\">{}</text>",
+        colors.label_ink,
+        escape(label),
+    );
+    end(&mut out, left, &value, &colors);
+    out
+}
+
+/// The start of a badge's SVG source, in `colors`: its first half, `left` wide, then the
+/// half of its `value`, with the line around both if it has one, and BuhTig's mark.
+fn frame(left: f32, value: &str, colors: &Colors) -> String {
+    let right = (PAD + SEMIBOLD.width(value, SIZE) + PAD).ceil();
     let width = left + right;
     let mut out = String::with_capacity(1024);
     let _ = write!(
@@ -402,19 +543,19 @@ fn source(badge: &Badge, palette: Option<&Palette>) -> String {
         colors.mark,
         colors.mark_ink,
     );
+    out
+}
+
+/// The end of a badge's SVG source: its `value`, on its half, which starts at `left`.
+fn end(out: &mut String, left: f32, value: &str, colors: &Colors) {
     let _ = write!(
         out,
-        "<text x=\"{label_x}\" y=\"{BASELINE}\" font-size=\"{SIZE}\" font-weight=\"400\" \
-         fill=\"{}\">{}</text>\
-         <text x=\"{}\" y=\"{BASELINE}\" font-size=\"{SIZE}\" font-weight=\"600\" \
+        "<text x=\"{}\" y=\"{BASELINE}\" font-size=\"{SIZE}\" font-weight=\"600\" \
          fill=\"{}\">{}</text></svg>",
-        colors.label_ink,
-        escape(label),
         left + PAD,
         colors.value_ink,
-        escape(&value),
+        escape(value),
     );
-    out
 }
 
 /// What a badge's query asks of its colors: `Some(None)` if nothing, for BuhTig's own,
@@ -466,7 +607,7 @@ pub async fn repository(
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+    use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
     use axum::http::{HeaderMap, HeaderValue};
     use sea_orm::entity::prelude::ChronoUtc;
     use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
@@ -485,7 +626,13 @@ mod tests {
 
     const HOUR: Duration = Duration::from_secs(60 * 60);
 
-    const FILES: [&str; 4] = ["stars.svg", "commits.svg", "release.svg", "pulls.svg"];
+    const FILES: [&str; 5] = [
+        "stars.svg",
+        "commits.svg",
+        "release.svg",
+        "pulls.svg",
+        "heartbeat.svg",
+    ];
 
     /// Badges over a cache on a database of its own, in front of `stub`, that keeps data
     /// fresh for `ttl`, while the badges ask GitHub for each figure at most once an hour.
@@ -516,7 +663,7 @@ mod tests {
             },
         ));
         let refresher = Arc::new(Refresher::new(cache.clone(), HOUR, true));
-        (Arc::new(Badges::new(refresher)), cache, db)
+        (Arc::new(Badges::new(refresher, true)), cache, db)
     }
 
     /// The badge at `/-/badge/{owner}/{repo}/{file}`: its status, headers and text.
@@ -556,7 +703,7 @@ mod tests {
         assert!(!svg.contains("<text"), "{svg}");
     }
 
-    const WIDGET: [(&str, &str); 4] = [
+    const WIDGET: [(&str, &str); 5] = [
         (
             "stars.svg",
             "Acme/Widget has 12,345 stars. Badge by BuhTig.",
@@ -573,7 +720,19 @@ mod tests {
             "pulls.svg",
             "Acme/Widget has 10 open pull requests. Badge by BuhTig.",
         ),
+        // Weeks of 0 to 4 commits, over and over, the last of them 1.
+        (
+            "heartbeat.svg",
+            "Acme/Widget has had 8 commits in the last 4 weeks, and 21 in the last 12, most in \
+             the week of 12 Oct 2025. Badge by BuhTig.",
+        ),
     ];
+
+    /// The CSS of `svg`, if it has any.
+    fn style_of(svg: &str) -> Option<&str> {
+        let (_, style) = svg.split_once("<style>")?;
+        style.split_once("</style>").map(|(style, _)| style)
+    }
 
     /// FR-SHARE-07.
     #[tokio::test]
@@ -632,7 +791,7 @@ mod tests {
         let (badges, cache, _db) = badges(&stub, Duration::ZERO).await;
         view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
         let seeded = stub.urls().len();
-        for (file, alt) in WIDGET {
+        for (file, alt) in &WIDGET[..4] {
             let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
             assert_eq!(status, StatusCode::OK, "{file}");
             assert_eq!(
@@ -651,10 +810,141 @@ mod tests {
                 assert_says(&svg, alt);
             }
         }
+        // A heartbeat reads what the stars and commits badges have just asked for, and asks
+        // for nothing more.
+        let (file, alt) = WIDGET[4];
+        let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[CACHE_CONTROL],
+            "public, max-age=60, stale-while-revalidate=86400"
+        );
+        assert_says(&svg, alt);
         // Once for each figure. The other figures than stars take only the repository's
         // name from what the cache holds of it.
         let urls = stub.urls();
         assert_eq!(urls.len(), seeded + 4, "{urls:#?}");
+    }
+
+    /// FR-SHARE-08, FR-SHARE-19: a heartbeat asks GitHub once per `cache.ttl` for the
+    /// repository and its commit activity, which the stars and commits badges then share.
+    #[tokio::test]
+    async fn heartbeats_share_their_fetches() {
+        let stub = Stub::new(answers);
+        let (badges, cache, _db) = badges(&stub, Duration::ZERO).await;
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        let seeded = stub.urls().len();
+        let (file, alt) = WIDGET[4];
+        for max_age in [300, 60, 60] {
+            let (status, headers, svg) = badge(Some(&badges), "acme", "widget", file).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                headers[CACHE_CONTROL],
+                format!("public, max-age={max_age}, stale-while-revalidate=86400")
+            );
+            assert_says(&svg, alt);
+        }
+        let urls = stub.urls();
+        assert_eq!(urls.len(), seeded + 2, "{urls:#?}");
+        assert!(urls[seeded].ends_with("/repos/acme/widget"), "{urls:#?}");
+        assert!(
+            urls[seeded + 1].ends_with("/stats/commit_activity"),
+            "{urls:#?}"
+        );
+        for (file, alt) in &WIDGET[..2] {
+            let (status, _, svg) = badge(Some(&badges), "acme", "widget", file).await;
+            assert_eq!(status, StatusCode::OK, "{file}");
+            assert_says(&svg, alt);
+        }
+        assert_eq!(stub.urls(), urls);
+    }
+
+    /// FR-SHARE-19: a heartbeat beats, by CSS that its own Content Security Policy lets
+    /// apply alone, and that does nothing where reduced motion is asked for. No other badge
+    /// has CSS, and none has any when `ui.animations` is off.
+    #[tokio::test]
+    async fn heartbeats_beat_where_they_may() {
+        let stub = Stub::new(answers);
+        let (badges, cache, _db) = badges(&stub, HOUR).await;
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        for query in [None, Some("theme=dark")] {
+            let (status, headers, svg) =
+                asked(Some(&badges), "acme", "widget", "heartbeat.svg", query).await;
+            assert_eq!(status, StatusCode::OK, "{query:?}");
+            let style = style_of(&svg).unwrap_or_else(|| panic!("{svg}"));
+            assert!(
+                style.contains("#bt-pulse path{animation:bt-beat"),
+                "{style}"
+            );
+            assert!(style.ends_with(super::super::draw::STILL), "{style}");
+            assert!(svg.contains("<g id=\"bt-pulse\">"), "{svg}");
+            assert_eq!(headers[CONTENT_SECURITY_POLICY], render::policy(style));
+        }
+        let (_, headers, svg) = badge(Some(&badges), "acme", "widget", "stars.svg").await;
+        assert_eq!(style_of(&svg), None, "{svg}");
+        assert!(!headers.contains_key(CONTENT_SECURITY_POLICY));
+
+        let still = Arc::new(Badges::new(badges.refresher.clone(), false));
+        let (status, headers, svg) = badge(Some(&still), "acme", "widget", "heartbeat.svg").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_says(&svg, WIDGET[4].1);
+        assert_eq!(style_of(&svg), None, "{svg}");
+        assert!(!svg.contains("bt-pulse"), "{svg}");
+        assert!(!headers.contains_key(CONTENT_SECURITY_POLICY));
+    }
+
+    /// FR-SHARE-19: a repository that had no commits in a heartbeat's weeks, or that is
+    /// archived, has a flat line, with words that say so, and no beat.
+    #[tokio::test]
+    async fn quiet_and_archived_repositories_lie_flat() {
+        let archived = Arc::new(AtomicBool::new(false));
+        let stub = Stub::new({
+            let archived = archived.clone();
+            move |request| {
+                let path = request.uri().path().to_ascii_lowercase();
+                match (path.as_str(), archived.load(Ordering::SeqCst)) {
+                    ("/repos/acme/widget/stats/commit_activity", _) => {
+                        let weeks: Vec<String> = (0..52)
+                            .map(|week| {
+                                let start = 1_730_592_000 + week * 7 * 24 * 60 * 60;
+                                format!(r#"{{"week": {start}, "total": 0, "days": []}}"#)
+                            })
+                            .collect();
+                        answer(200, &[], &format!("[{}]", weeks.join(",")))
+                    }
+                    ("/repos/acme/widget", true) => answer(
+                        200,
+                        &[],
+                        r#"{"full_name": "Acme/Widget", "archived": true,
+                            "stargazers_count": 12345}"#,
+                    ),
+                    _ => answers(request),
+                }
+            }
+        });
+        let (badges, cache, _db) = badges(&stub, Duration::ZERO).await;
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        let (status, headers, svg) = badge(Some(&badges), "acme", "widget", "heartbeat.svg").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_says(
+            &svg,
+            "Acme/Widget has had no commits in the last 12 weeks. Badge by BuhTig.",
+        );
+        assert_eq!(style_of(&svg), None, "{svg}");
+        assert!(!headers.contains_key(CONTENT_SECURITY_POLICY));
+
+        // Archived since: what the heartbeat reads anew says so.
+        let (badges, cache, _db) = self::badges(&stub, Duration::ZERO).await;
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        archived.store(true, Ordering::SeqCst);
+        let (status, headers, svg) = badge(Some(&badges), "acme", "widget", "heartbeat.svg").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
+        assert_says(&svg, "Acme/Widget is archived. Badge by BuhTig.");
+        assert_eq!(style_of(&svg), None, "{svg}");
     }
 
     /// FR-SHARE-08, FR-DATA-05.
@@ -757,7 +1047,7 @@ mod tests {
         let (badges, cache, db) = badges(&stub, Duration::ZERO).await;
         view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
         private.store(true, Ordering::SeqCst);
-        for file in ["stars.svg", "pulls.svg"] {
+        for file in ["stars.svg", "pulls.svg", "heartbeat.svg"] {
             let (status, headers, _) = badge(Some(&badges), "acme", "widget", file).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{file}");
             assert_eq!(headers[CACHE_CONTROL], "no-store");
@@ -820,6 +1110,17 @@ mod tests {
             &svg,
             "The commits of Acme/plain in the last 4 weeks are not known yet. Badge by BuhTig.",
         );
+        let (status, headers, svg) = badge(Some(&badges), "acme", "plain", "heartbeat.svg").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[CACHE_CONTROL],
+            "public, max-age=60, stale-while-revalidate=86400"
+        );
+        assert_says(
+            &svg,
+            "The commit activity of Acme/plain is not known yet. Badge by BuhTig.",
+        );
+        assert_eq!(style_of(&svg), None, "{svg}");
         // A repository that has made no release has a badge that says so.
         let (status, headers, svg) = badge(Some(&badges), "acme", "plain", "release.svg").await;
         assert_eq!(status, StatusCode::OK);
@@ -837,7 +1138,7 @@ mod tests {
             metric: Metric::Release,
             figure: Figure::Release("v1.2.3-beta.4+build".repeat(10)),
         };
-        let source = source(&badge, None);
+        let source = source(&badge, RELEASE, None);
         let width: f32 = source
             .split("width=\"")
             .nth(1)
@@ -893,8 +1194,8 @@ mod tests {
         }
     }
 
-    /// NFR-UX-02: a badge's text has a contrast of 4.5:1 at least, on either half, as has
-    /// BuhTig's mark, in BuhTig's colors and in each of its themes.
+    /// NFR-UX-02: a badge's text has a contrast of 4.5:1 at least, on either half, as have
+    /// BuhTig's mark and a heartbeat's line, in BuhTig's colors and in each of its themes.
     #[test]
     fn badges_are_legible() {
         let themed = theme::all()
@@ -905,6 +1206,7 @@ mod tests {
                 (colors.label_ink, colors.label),
                 (colors.value_ink, colors.value),
                 (colors.mark_ink, colors.mark),
+                (colors.line, colors.label),
             ] {
                 let contrast = ink.contrast(background);
                 assert!(contrast >= 4.5, "{name}: {ink} on {background}: {contrast}");

@@ -306,6 +306,8 @@ export const STARS = 'Stars';
 export const COMMITS = 'Commits';
 export const RELEASE = 'Release';
 export const PULLS = 'Pull requests';
+/** FR-SHARE-19: the badge of a repository's commits per week, as a line. */
+export const HEARTBEAT = 'Heartbeat';
 export const EMBED_CODE = 'Embed code';
 export const CODE_FORMAT = 'Format of the embed code';
 export const MARKDOWN = 'Markdown';
@@ -320,12 +322,16 @@ export const NO_BADGE =
   'without a personal access token, and some instances have them turned off.';
 
 /** FR-SHARE-09: what a badge of `metric` shows of the repository `name`, as its alt text. */
-export function badgeAlt(metric: 'stars' | 'commits' | 'release' | 'pulls', name: string): string {
+export function badgeAlt(
+  metric: 'stars' | 'commits' | 'release' | 'pulls' | 'heartbeat',
+  name: string,
+): string {
   const what = {
     stars: 'Stars',
     commits: 'Commits in the last 4 weeks',
     release: 'Latest release',
     pulls: 'Open pull requests',
+    heartbeat: 'Commits per week in the last 12 weeks',
   }[metric];
   return `${what} of ${name}, on BuhTig`;
 }

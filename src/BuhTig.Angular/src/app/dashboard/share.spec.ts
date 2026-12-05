@@ -29,6 +29,7 @@ import {
   DONE,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
+  HEARTBEAT,
   LARGE,
   LIGHT,
   HTML,
@@ -864,6 +865,17 @@ describe('Share', () => {
     expect(code()?.value).toBe(
       `<a href="${origin}/acme/widget"><img src="${origin}/-/badge/acme/widget/commits.svg" ` +
         'alt="Commits in the last 4 weeks of Acme/Widget, on BuhTig"></a>',
+    );
+
+    // Its heartbeat: its commits per week, as a line (FR-SHARE-19).
+    await theme(HEARTBEAT);
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/heartbeat.svg');
+    expect(badge()?.alt).toBe(badgeAlt('heartbeat', 'Acme/Widget'));
+    expect(code()).toBeNull();
+    await badgeLoaded('load');
+    expect(code()?.value).toBe(
+      `<a href="${origin}/acme/widget"><img src="${origin}/-/badge/acme/widget/heartbeat.svg" ` +
+        'alt="Commits per week in the last 12 weeks of Acme/Widget, on BuhTig"></a>',
     );
   });
 

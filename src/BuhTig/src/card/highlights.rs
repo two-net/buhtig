@@ -538,7 +538,7 @@ fn fresh<T>(read: Result<Option<Cached<T>>, cache::Error>) -> Option<Cached<T>> 
 }
 
 /// A day as the tab is told it, such as `2026-10-18`, as a card writes it.
-fn card_day(day: &Value) -> Option<String> {
+pub(super) fn card_day(day: &Value) -> Option<String> {
     let day: NaiveDate = day.as_str()?.parse().ok()?;
     Some(day.format(DAY).to_string())
 }

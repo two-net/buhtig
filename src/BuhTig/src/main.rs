@@ -243,7 +243,9 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         )
     });
     // Nor any badge, and the operator may turn them off.
-    let badges = refresher.filter(|_| config.sharing.embeds).map(Badges::new);
+    let badges = refresher
+        .filter(|_| config.sharing.embeds)
+        .map(|refresher| Badges::new(refresher, config.ui.animations));
     // One for sign-in credentials and PATs alike (DR-03).
     let sealer = Arc::new(Sealer::new(config.security.encryption_key.expose()));
     let sessions = Arc::new(Sessions::new(

@@ -97,6 +97,10 @@ of the theme, as the reader's system is:
 Each public repository also has badges, which READMEs and other sites can link to and which
 keep themselves up to date: `/-/badge/{owner}/{repo}/stars.svg`, and `commits.svg` (commits in
 the last 4 weeks), `release.svg` (the latest release) and `pulls.svg` (open pull requests).
+`heartbeat.svg` draws the commits of each of the last 12 weeks as a line that spikes in busy weeks
+and lies flat when the project is quiet or archived, beside the commits of the last 4 weeks. Its
+line beats a few times, for under 5 seconds, except for readers who ask for reduced motion or
+when `ui.animations` is `false`.
 Badges are in colors that read on light and dark pages alike, or take `?theme=` and colors of
 your own as cards do, to match the page they're on. Share, on a repository's dashboard, copies a
 badge's Markdown or HTML, linked to the dashboard:

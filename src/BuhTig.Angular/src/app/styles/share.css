@@ -62,6 +62,10 @@
   outline: 2px solid var(--accent-emph);
   outline-offset: -2px;
 }
+/* A badge's figures, which are too many for one line at 360 px. */
+.share-figures {
+  flex-wrap: wrap;
+}
 /* BuhTig's themes, on a line of their own, as the editor of the user's own colors is. */
 .share-themes {
   flex-wrap: wrap;

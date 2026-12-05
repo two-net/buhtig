@@ -1108,6 +1108,34 @@ async fn public_repositories_have_badges() {
     assert_eq!(image.headers["x-frame-options"], "DENY");
     assert_eq!(image.headers["x-content-type-options"], "nosniff");
     assert!(!image.headers.contains_key("set-cookie"));
+
+    // FR-SHARE-19: a heartbeat, whose own policy lets only its own CSS apply. It asks for
+    // the commit activity that no one opened, once.
+    let image = served.image("/-/badge/octo/public/heartbeat.svg").await;
+    assert_eq!(image.status, 200, "{image:?}");
+    assert_eq!(image.content_type.as_deref(), Some("image/svg+xml"));
+    assert_eq!(
+        image.cache_control.as_deref(),
+        Some("public, max-age=300, stale-while-revalidate=86400")
+    );
+    let svg = String::from_utf8_lossy(&image.bytes);
+    assert!(
+        svg.starts_with(
+            "<svg role=\"img\" aria-label=\"octo/public has had 3 commits in the last 4 \
+             weeks, and 3 in the last 12, most in the week of 3 Nov 2024. Badge by BuhTig.\""
+        ),
+        "{svg}"
+    );
+    let policy = image.headers["content-security-policy"].to_str().unwrap();
+    assert!(
+        policy.starts_with("default-src 'none'; style-src 'sha256-"),
+        "{policy}"
+    );
+    assert!(!image.headers.contains_key("set-cookie"));
+    let activity = "https://api.github.com/repos/octo/public/stats/commit_activity";
+    let read = [read, vec![activity.to_owned()]].concat();
+    assert_eq!(served.stub.urls(), read);
+
     for path in [
         "/-/badge/octo/public/stars.svg?theme=glass-dark",
         "/-/badge/octo/public/stars.svg?bg=fdf6e3&fg=073642&accent=1d4ed8&v=3",
@@ -1126,6 +1154,7 @@ async fn public_repositories_have_badges() {
         ("/-/badge/octo/public/stars.svg?fg=777777", 400),
         ("/-/badge/octo/public/forks.svg", 404),
         ("/-/badge/octo/public/stars.png", 404),
+        ("/-/badge/octo/public/heartbeat.png", 404),
         ("/-/badge/-octo/public/stars.svg", 400),
         ("/-/badge/octo/a%20b/stars.svg", 400),
         ("/-/badge/octo/secret/stars.svg", 404),

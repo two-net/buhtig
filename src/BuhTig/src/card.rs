@@ -1991,14 +1991,20 @@ mod tests {
             ..Setup::fresh_for(Duration::ZERO)
         };
         let (cards, cache, _db) = cards_with(&stub, setup).await;
-        let badges = Arc::new(Badges::new(cards.refresher.clone()));
+        let badges = Arc::new(Badges::new(cards.refresher.clone(), true));
         let cards = Arc::new(cards);
         view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
         let seeded = stub.urls().len();
         let (status, _, _) = card(&cards, "acme", "widget", "show=stars,forks").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(stub.urls().len(), seeded + 1);
-        for file in ["stars.svg", "commits.svg", "release.svg", "pulls.svg"] {
+        for file in [
+            "stars.svg",
+            "commits.svg",
+            "release.svg",
+            "pulls.svg",
+            "heartbeat.svg",
+        ] {
             let names = ("acme".to_owned(), "widget".to_owned(), file.to_owned());
             let response =
                 badge::repository(State(Some(badges.clone())), Path(names), RawQuery(None)).await;

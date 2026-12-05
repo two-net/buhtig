@@ -52,6 +52,7 @@ import {
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
   EMBED_CODE,
+  HEARTBEAT,
   HTML,
   LANDSCAPE,
   LARGE,
@@ -92,8 +93,11 @@ import { ThemeEditor } from './theme-editor';
 /** The theme the card is offered in: one of BuhTig's styles, or the user's own colors. */
 export type Theme = Style | 'custom';
 
-/** The figure that a repository's badge shows (FR-SHARE-07), as its file is named. */
-export type Metric = 'stars' | 'commits' | 'release' | 'pulls';
+/**
+ * The figure that a repository's badge shows (FR-SHARE-07), or its heartbeat: its commits per week
+ * as a line (FR-SHARE-19), as its file is named.
+ */
+export type Metric = 'stars' | 'commits' | 'release' | 'pulls' | 'heartbeat';
 
 /**
  * How a card is laid out: as a link preview, or about a README's column wide (FR-SHARE-01), or, of
@@ -362,7 +366,7 @@ let count = 0;
           @if (badge(); as badge) {
             <div class="share-head">
               <span class="share-label" [id]="id + '-badge'">{{ BADGE }}</span>
-              <div class="seg" role="radiogroup" [attr.aria-label]="BADGE_FIGURE">
+              <div class="seg share-figures" role="radiogroup" [attr.aria-label]="BADGE_FIGURE">
                 @for (option of metrics; track option.metric) {
                   <label>
                     <input
@@ -810,6 +814,7 @@ export class Share {
     { metric: 'commits', label: COMMITS },
     { metric: 'release', label: RELEASE },
     { metric: 'pulls', label: PULLS },
+    { metric: 'heartbeat', label: HEARTBEAT },
   ];
 
   protected readonly formats: { format: CodeFormat; label: string }[] = [
