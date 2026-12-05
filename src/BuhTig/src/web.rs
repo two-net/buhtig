@@ -103,7 +103,11 @@ pub fn router(
         )
         .route(
             "/-/card/{owner}/{repo}",
-            get(card::repository).with_state(cards),
+            get(card::repository).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/-/compare/{*sides}",
+            get(card::comparison).with_state(cards),
         )
         .route(
             "/-/badge/{owner}/{repo}/{file}",

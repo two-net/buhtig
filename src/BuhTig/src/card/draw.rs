@@ -14,7 +14,11 @@
 //! the source names, and none of it plays where reduced motion is asked for (FR-ANIM-10):
 //! every part starts out as the still card shows it, and moves only by its keyframes.
 //!
+//! A comparison's card is drawn by [`compare`], with the same parts.
+//!
 //! Text from GitHub is escaped (NFR-SEC-03), and cut to the room it has.
+
+mod compare;
 
 use std::fmt::Write;
 
@@ -57,6 +61,7 @@ mod icons {
         "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 7h6",
     ];
     pub const CODE: &[&str] = &["M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5.5l-3 13"];
+    pub const PULSE: &[&str] = &["M3 12h4l2.5-6 5 12 2.5-6h4"];
 }
 
 /// The sizes of a layout's parts, in pixels.
@@ -229,6 +234,9 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
     let content = match &card.subject {
         Subject::Repository(repository) => repository_content(repository),
         Subject::Organization(organization) => organization_content(organization),
+        // Large and still alone, as its query asks.
+        Subject::Repositories(sides) => return compare::repositories(card, sides, palette),
+        Subject::Organizations(sides) => return compare::organizations(card, sides, palette),
     };
     let (sizes, at) = match layout {
         Layout::Large => (&LARGE, LARGE_AT),

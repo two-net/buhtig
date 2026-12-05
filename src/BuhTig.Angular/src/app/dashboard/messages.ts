@@ -279,6 +279,10 @@ export const DOWNLOAD_SVG = 'Download SVG';
 export const NO_CARD =
   'No summary card of this dashboard right now. Cards show only public data that BuhTig ' +
   'fetched without a personal access token, and private instances have none.';
+/** FR-SHARE-15: a comparison that has no card, as when one side was fetched with a PAT. */
+export const NO_COMPARISON_CARD =
+  'No summary card of this comparison right now. Cards show only public data that BuhTig ' +
+  'fetched without a personal access token, and private instances have none.';
 
 /** FR-SHARE-09: a repository's badges, and the code that shows one on another site. */
 export const BADGE = 'Badge';
@@ -320,4 +324,21 @@ export function cardAlt(kind: 'repository' | 'organization', name: string): stri
         'requests, latest release, and commit activity.'
     : `Summary card of the GitHub organization ${name}: its public repositories, their stars ` +
         'and top language, and the most starred of them.';
+}
+
+/**
+ * FR-SHARE-05, FR-SHARE-15: what the card of a comparison of the resources of `kind`, `first` and
+ * `second`, shows, as the server says it in a link preview, without calling either better
+ * (FR-COMP-06).
+ */
+export function comparisonCardAlt(
+  kind: 'repository' | 'organization',
+  first: string,
+  second: string,
+): string {
+  return kind === 'repository'
+    ? `Summary card of the GitHub repositories ${first} and ${second}, side by side: their ` +
+        'stars, forks, open issues and pull requests, latest releases, and commit activity.'
+    : `Summary card of the GitHub organizations ${first} and ${second}, side by side: their ` +
+        'public repositories, total stars and forks, and top languages.';
 }

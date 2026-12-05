@@ -55,10 +55,10 @@ describe('Privacy', () => {
     );
     // FR-SHARE-14: the user's own colors for cards and badges.
     expect(text).toContain(
-      "If you choose colors of your own for a summary card in a dashboard's Share dialog, BuhTig " +
-        "notes them in your browser's local storage, so that it offers them again. The note " +
-        'stays in your browser. BuhTig sees the colors only in the addresses of the cards and ' +
-        'badges drawn in them',
+      "If you choose colors of your own for a summary card in a dashboard's or a comparison's " +
+        "Share dialog, BuhTig notes them in your browser's local storage, so that it offers them " +
+        'again. The note stays in your browser. BuhTig sees the colors only in the addresses of ' +
+        'the cards and badges drawn in them',
     );
   });
 

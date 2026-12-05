@@ -3,9 +3,10 @@ import type { IconName } from '../icon/icon';
 
 /**
  * Where the command palette lists a command (FR-KEY-02): the dashboards it can open, what the
- * dashboard shown offers, its tabs, BuhTig's own pages, and signing in or out.
+ * dashboard shown offers, or the comparison shown, the dashboard's tabs, BuhTig's own pages, and
+ * signing in or out.
  */
-export type CommandGroup = 'dashboards' | 'dashboard' | 'tabs' | 'pages' | 'account';
+export type CommandGroup = 'dashboards' | 'dashboard' | 'comparison' | 'tabs' | 'pages' | 'account';
 
 /** Something the user can do from the command palette, and maybe with keys of its own. */
 export interface Command {

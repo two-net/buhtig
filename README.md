@@ -5,8 +5,8 @@ one application plus one PostgreSQL database, configured by one file. What it mu
 in [SRS.md](SRS.md).
 
 - `src/BuhTig`: the server (Rust). It serves the UI, talks to GitHub and PostgreSQL, and
-  draws dashboards' summary cards and repositories' badges, in fonts it embeds: the
-  wordmark's, and Noto Sans, under the SIL Open Font License (`fonts/`).
+  draws summary cards of dashboards and comparisons, and repositories' badges, in fonts it
+  embeds: the wordmark's, and Noto Sans, under the SIL Open Font License (`fonts/`).
 - `src/BuhTig.Angular`: the UI (Angular). It is built into the server, not deployed on
   its own. It looks like GitHub, after its open-source Primer design system, and sets its
   wordmark in Bricolage Grotesque, under the SIL Open Font License (`public/fonts/OFL.txt`).
@@ -52,6 +52,14 @@ sites, and which READMEs can show too: `/-/card/{owner}/{repo}` or `/-/card/{org
   and `top`;
 - `?animate=1` for an SVG whose numbers count up and whose chart draws in as it is shown,
   except for readers who ask for reduced motion, or when `ui.animations` is `false`.
+
+A comparison of two public repositories, or of two organizations, has a card too:
+`/-/card/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/card/-/compare/{org}...{org}`. It
+puts both sides' figures in pairs, with the difference between them, and for repositories both
+commit activities on one scale, the first side's line solid and the second's dashed. It never
+says which is better. It takes `?theme=`, colors of your own and `?format=png`, but comes in
+one layout, with all its figures and no entrance. Share, on the comparison, offers it once
+both sides are public.
 
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
 either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
@@ -101,7 +109,8 @@ organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{or
 their figures in pairs, with the difference between them, both commit activities on one chart
 and their languages, or, for organizations, their repositories, stars, forks, top languages and
 last pushes. It shows how they differ, never which is better. Each side shows only what the
-viewer may see of it, as its dashboard would.
+viewer may see of it, as its dashboard would. Share, beside its heading, copies its link and,
+once both sides are public, offers its summary card.
 
 To try BuhTig at once, open the demo at `/-/demo`, which the home pages offer while the instance
 has nothing else to try: the dashboards and all their tabs, on sample data of a made-up
@@ -326,9 +335,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 - **Link previews:** in public mode, a link to a dashboard or one of its tabs unfurls in
   chat tools with the repository's or organization's name and its description on GitHub, if
   someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both
-  names, without an image, if both of its dashboards would. Previews show only public data
-  from the shared cache, and BuhTig never asks GitHub for one. In private mode, links have no
-  preview.
+  names, and the comparison's card as its image, if both of its dashboards would. Previews
+  show only public data from the shared cache, and BuhTig never asks GitHub for one. In
+  private mode, links have no preview.
 - **Motion:** the UI animates, but keeps still for anyone whose browser asks for reduced
   motion, and for everyone when `ui.animations` is `false`. Animations never hold up typing,
   clicking or navigating. Widgets shimmer while their data is on its way. The first time

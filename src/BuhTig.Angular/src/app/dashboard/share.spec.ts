@@ -8,6 +8,7 @@ import {
   BOTH_THEMES,
   CARD_COPIED,
   CARD_COPY_FAILED,
+  CARD_LAYOUT,
   CODE_COPIED,
   CODE_COPY_FAILED,
   COMMITS,
@@ -25,11 +26,13 @@ import {
   LINK_COPY_FAILED,
   NO_BADGE,
   NO_CARD,
+  NO_COMPARISON_CARD,
   RELEASE,
   SHARE,
   THEMES,
   badgeAlt,
   cardAlt,
+  comparisonCardAlt,
   shareHeading,
 } from './messages';
 import { Share } from './share';
@@ -41,7 +44,7 @@ import { TabView } from './tab-view';
 })
 class Host {
   readonly kind = signal<'repository' | 'organization'>('repository');
-  readonly name = signal('Acme/Widget');
+  readonly name = signal<string | readonly [string, string]>('Acme/Widget');
   readonly card = signal<string | undefined>('/acme/widget');
 }
 
@@ -258,6 +261,59 @@ describe('Share', () => {
     expect(image()?.alt).toBe(cardAlt('organization', 'Acme'));
     await loaded('load');
     expect(button(DOWNLOAD_SVG)?.getAttribute('download')).toBe('Acme-light.svg');
+  });
+
+  it('shares a comparison, and its card, large alone and without a badge (FR-SHARE-15)', async () => {
+    const [origin, path] = [location.origin, '/-/compare/acme/widget...other/gadget'];
+    fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+    fixture.componentInstance.card.set(path);
+    await open();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe(
+      shareHeading('Acme/Widget vs Other/Gadget'),
+    );
+    const alt = comparisonCardAlt('repository', 'Acme/Widget', 'Other/Gadget');
+    expect(image()?.getAttribute('src')).toBe(`/-/card${path}?theme=light`);
+    expect(image()?.alt).toBe(alt);
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    expect(options(CARD_LAYOUT)).toEqual([]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`/-/card${path}?theme=light&format=png`, 'Acme-Widget-vs-Other-Gadget-light.png'],
+      [`/-/card${path}?theme=light`, 'Acme-Widget-vs-Other-Gadget-light.svg'],
+    ]);
+    // Linked to the comparison, where it keeps up to date.
+    expect(cardCode()?.value).toBe(`[![${alt}](${origin}/-/card${path})](${origin}${path})`);
+    expect(badge()).toBeNull();
+    expect(options(BADGE_FIGURE)).toEqual([]);
+    // The palette offers its link as the comparison's (FR-KEY-02).
+    const copy = TestBed.inject(Commands)
+      .list()
+      .find(({ id }) => id === 'copy-link')!;
+    expect(copy.group).toBe('comparison');
+
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set(['Acme', 'Other']);
+    fixture.componentInstance.card.set('/-/compare/acme...other');
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe('/-/card/-/compare/acme...other?theme=light');
+    expect(image()?.alt).toBe(comparisonCardAlt('organization', 'Acme', 'Other'));
+  });
+
+  it('says when the server has no card of the comparison (FR-SHARE-15)', async () => {
+    fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+    fixture.componentInstance.card.set('/-/compare/acme/widget...other/gadget');
+    await open();
+    await loaded('error');
+    expect(dialog()?.textContent).toContain(NO_COMPARISON_CARD);
+    expect(dialog()?.textContent).not.toContain(NO_CARD);
   });
 
   it('offers no card when there is none to offer, as of a private repository', async () => {

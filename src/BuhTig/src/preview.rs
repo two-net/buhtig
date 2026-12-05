@@ -12,8 +12,8 @@
 //! the same cache holds, so every dashboard's preview has one.
 //!
 //! A comparison of two resources at `/-/compare/…` (FR-COMP-09) is previewed only when both
-//! of them would be, by their names and what it shows of them, without an image: no card
-//! shows two resources.
+//! of them would be, by their names and what it shows of them, and its image is its own
+//! card, which shows both (FR-SHARE-15).
 
 use std::sync::Arc;
 
@@ -66,15 +66,15 @@ pub struct Preview {
     /// The URL of the dashboard's tab, or of the comparison, with the names as GitHub spells
     /// them (FR-NAV-04).
     url: Url,
-    /// The dashboard's card, or `None` for a comparison, which has none.
+    /// The dashboard's card, or the comparison's.
     image: Option<Image>,
 }
 
-/// The image of a preview: a dashboard's summary card.
+/// The image of a preview: a dashboard's summary card, or a comparison's.
 #[derive(Debug, PartialEq)]
 struct Image {
-    /// The URL of the card, as a PNG (FR-SHARE-01), with the names as the dashboard's path
-    /// has them: those that the cache holds the resource under.
+    /// The URL of the card, as a PNG (FR-SHARE-01), with the names as the dashboard's path,
+    /// or the comparison's, has them: those that the cache holds the resources under.
     url: Url,
     /// What the card shows, in words (FR-SHARE-05).
     alt: String,
@@ -124,11 +124,12 @@ impl Previews {
     }
 
     /// The preview of `comparison`, if both of its resources would have one (FR-COMP-09),
-    /// without an image. `None` if both are the same, as a repository renamed into the other.
+    /// with its card as its image (FR-SHARE-15). `None` if both are the same, as a
+    /// repository renamed into the other.
     async fn comparison(&self, comparison: &Comparison<'_>) -> Option<Preview> {
-        let [first, second] = comparison.sides();
-        let first = self.describe(first).await?.name;
-        let second = self.describe(second).await?.name;
+        let [first_side, second_side] = comparison.sides();
+        let first = self.describe(first_side).await?.name;
+        let second = self.describe(second_side).await?.name;
         if first.eq_ignore_ascii_case(&second) {
             return None;
         }
@@ -137,11 +138,17 @@ impl Previews {
             Comparison::Organizations(_) => ORGANIZATIONS,
         };
         let path = navigation::comparison_path(&first, &second);
+        // The card's names are the path's, which the cache holds the sides under.
+        let asked = navigation::comparison_path(&first_side.path(), &second_side.path());
+        let image = Image {
+            url: card::image_url(&self.public_url, &asked)?,
+            alt: card::comparison_preview_alt(comparison, &first, &second),
+        };
         Some(Preview {
             description: summary(&format!("{kinds} {first} and {second}, {shows}")),
             title: format!("{first} vs {second}"),
             url: self.public_url.join(&path).ok()?,
-            image: None,
+            image: Some(image),
         })
     }
 
@@ -611,8 +618,10 @@ mod tests {
         assert_eq!(previews.of("/Acme/Widget").await, None);
     }
 
+    /// FR-COMP-09, FR-SHARE-15: with their card as their image, at the names the cache holds
+    /// both sides under.
     #[tokio::test]
-    async fn comparisons_are_previewed_by_their_names_without_an_image() {
+    async fn comparisons_are_previewed_by_their_names_with_their_card() {
         let stub = github();
         let (previews, cache) = previews(&stub, Duration::from_secs(15 * 60)).await;
         view(&cache, "/Acme/Widget", &["repos", "Acme", "Widget"]).await;
@@ -620,6 +629,9 @@ mod tests {
         let description = "The GitHub repositories Acme/Widget and Acme/plain, side by side: \
                            their stars, forks, issues, pull requests, latest releases, commit \
                            activity and languages.";
+        let alt = "Summary card of the GitHub repositories Acme/Widget and Acme/plain, side by \
+                   side: their stars, forks, open issues and pull requests, latest releases, and \
+                   commit activity.";
         assert_eq!(
             previews
                 .of("/-/compare/Acme/Widget...acme/plain")
@@ -634,7 +646,14 @@ mod tests {
                  content=\"https://buhtig.example.com/-/compare/Acme/Widget...Acme/plain\">\n\
                  <meta property=\"og:title\" content=\"Acme/Widget vs Acme/plain\">\n\
                  <meta property=\"og:description\" content=\"{description}\">\n\
-                 <meta name=\"twitter:card\" content=\"summary\">\n"
+                 <meta property=\"og:image\" content=\"https://buhtig.example.com/-/card/-/\
+                 compare/Acme/Widget...acme/plain?format=png\">\n\
+                 <meta property=\"og:image:type\" content=\"image/png\">\n\
+                 <meta property=\"og:image:width\" content=\"1200\">\n\
+                 <meta property=\"og:image:height\" content=\"630\">\n\
+                 <meta property=\"og:image:alt\" content=\"{alt}\">\n\
+                 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
+                 <meta name=\"twitter:image:alt\" content=\"{alt}\">\n"
             )
         );
 
@@ -649,7 +668,15 @@ mod tests {
                               repositories, stars, forks, top languages and last pushes."
                     .to_owned(),
                 url: Url::parse("https://buhtig.example.com/-/compare/Acme...Plain").unwrap(),
-                image: None,
+                image: Some(Image {
+                    url: Url::parse(
+                        "https://buhtig.example.com/-/card/-/compare/acme...plain?format=png"
+                    )
+                    .unwrap(),
+                    alt: "Summary card of the GitHub organizations Acme and Plain, side by side: \
+                          their public repositories, total stars and forks, and top languages."
+                        .to_owned(),
+                }),
             })
         );
         assert_eq!(stub.urls(), read);

@@ -1,4 +1,5 @@
 import { Component, DOCUMENT, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { comparisonHeading } from '../compare/messages';
 import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
@@ -39,6 +40,7 @@ import {
   MARKDOWN,
   NO_BADGE,
   NO_CARD,
+  NO_COMPARISON_CARD,
   PULLS,
   RELEASE,
   SHARE,
@@ -46,6 +48,7 @@ import {
   THEMES,
   badgeAlt,
   cardAlt,
+  comparisonCardAlt,
   shareHeading,
 } from './messages';
 import { TabView } from './tab-view';
@@ -94,6 +97,9 @@ let count = 0;
  * is offered only once the server has the badge, which it has not when the shared cache does not
  * hold the repository, when the instance has badges turned off, or in private mode (FR-SHARE-10).
  *
+ * On a comparison, it shares the comparison alike, and its card, once both sides have one
+ * (FR-SHARE-15), large alone, and without a badge.
+ *
  * The command palette offers to copy the link straight away (FR-KEY-02).
  */
 @Component({
@@ -123,19 +129,21 @@ let count = 0;
             <div class="share-head">
               <span class="share-label" [id]="id + '-card'">{{ CARD }}</span>
               <div class="share-segs">
-                <div class="seg" role="radiogroup" [attr.aria-label]="CARD_LAYOUT">
-                  @for (option of layouts; track option.layout) {
-                    <label>
-                      <input
-                        type="radio"
-                        [name]="id + '-layout'"
-                        [value]="option.layout"
-                        [checked]="layout() === option.layout"
-                        (change)="layout.set(option.layout)"
-                      />{{ option.label }}
-                    </label>
-                  }
-                </div>
+                @if (!compared()) {
+                  <div class="seg" role="radiogroup" [attr.aria-label]="CARD_LAYOUT">
+                    @for (option of layouts; track option.layout) {
+                      <label>
+                        <input
+                          type="radio"
+                          [name]="id + '-layout'"
+                          [value]="option.layout"
+                          [checked]="layout() === option.layout"
+                          (change)="layout.set(option.layout)"
+                        />{{ option.label }}
+                      </label>
+                    }
+                  </div>
+                }
                 @if (theme() !== 'custom') {
                   <div class="seg" role="radiogroup" [attr.aria-label]="CARD_MODE">
                     @for (option of modes; track option.mode) {
@@ -170,7 +178,7 @@ let count = 0;
               <app-theme-editor [colors]="ownColors()" (chosen)="cardColors.set($event)" />
             }
             @if (state() === 'missing') {
-              <p class="share-none">{{ NO_CARD }}</p>
+              <p class="share-none">{{ compared() ? NO_COMPARISON_CARD : NO_CARD }}</p>
             } @else {
               <div
                 class="share-card"
@@ -315,15 +323,22 @@ export class Share {
   private readonly toasts = inject(Toasts);
   private readonly tabView = inject(TabView, { optional: true });
 
-  /** What the dashboard is of, and its name as GitHub spells it, such as `owner/repo`. */
-  readonly kind = input.required<'repository' | 'organization'>();
-  readonly name = input.required<string>();
   /**
-   * The path of the dashboard whose card to offer, such as `/owner/repo`, with the names as the
-   * dashboard asked the server for them, which is where the card is; `undefined` if there is no
-   * card to offer, as of a private repository.
+   * What the dashboard is of, or what both sides of the comparison are, and its name as GitHub
+   * spells it, such as `owner/repo`, or the comparison's two, the first first.
+   */
+  readonly kind = input.required<'repository' | 'organization'>();
+  readonly name = input.required<string | readonly [string, string]>();
+  /**
+   * The path of the dashboard whose card to offer, such as `/owner/repo`, or of the comparison,
+   * such as `/-/compare/owner/repo...other/repo`, with the names as the page asked the server for
+   * them, which is where the card is; `undefined` if there is no card to offer, as of a private
+   * repository.
    */
   readonly card = input<string | undefined>(undefined);
+
+  /** Whether it shares a comparison, rather than a dashboard. */
+  protected readonly compared = computed(() => typeof this.name() !== 'string');
 
   protected readonly id = `share-${count++}`;
   protected readonly open = signal(false);
@@ -371,8 +386,16 @@ export class Share {
   /** The kind of code offered for the card. */
   protected readonly cardFormat = signal<CardFormat>('markdown');
 
-  protected readonly heading = computed(() => shareHeading(this.name()));
-  protected readonly alt = computed(() => cardAlt(this.kind(), this.name()));
+  protected readonly heading = computed(() => {
+    const name = this.name();
+    return shareHeading(typeof name === 'string' ? name : comparisonHeading(name[0], name[1]));
+  });
+  protected readonly alt = computed(() => {
+    const name = this.name();
+    return typeof name === 'string'
+      ? cardAlt(this.kind(), name)
+      : comparisonCardAlt(this.kind(), name[0], name[1]);
+  });
 
   /**
    * The page's own URL, as the address bar had it when the dialog opened, with the query of the
@@ -410,12 +433,12 @@ export class Share {
    * and the code that shows it on another site, linked to the dashboard.
    */
   protected readonly badge = computed(() => {
-    const card = this.card();
-    if (this.kind() !== 'repository' || card === undefined) {
+    const [card, name] = [this.card(), this.name()];
+    if (this.kind() !== 'repository' || card === undefined || typeof name !== 'string') {
       return undefined;
     }
     const path = `/-/badge${card}/${this.metric()}.svg${this.badgeQuery()}`;
-    const alt = badgeAlt(this.metric(), this.name());
+    const alt = badgeAlt(this.metric(), name);
     const [src, href] = [`${this.origin()}${path}`, `${this.origin()}${card}`];
     const code =
       this.format() === 'markdown'
@@ -526,15 +549,18 @@ export class Share {
   ];
 
   constructor() {
-    const copyLink: Command = {
-      id: 'copy-link',
-      label: COPY_LINK,
-      group: 'dashboard',
-      icon: 'link',
-      keywords: ['share', 'url'],
-      run: () => this.copyLink(this.currentLink()),
-    };
-    inject(Commands).offer(signal([copyLink]));
+    inject(Commands).offer(
+      computed((): Command[] => [
+        {
+          id: 'copy-link',
+          label: COPY_LINK,
+          group: this.compared() ? 'comparison' : 'dashboard',
+          icon: 'link',
+          keywords: ['share', 'url'],
+          run: () => this.copyLink(this.currentLink()),
+        },
+      ]),
+    );
   }
 
   /** Opens the dialog, which asks for the card and the badge anew. */
@@ -548,14 +574,16 @@ export class Share {
 
   /**
    * The name a downloaded card is saved under, after its theme, such as `owner-repo-dark.png`,
-   * `owner-repo-compact-contrast-dark.png` if compact, or `owner-repo-custom.png` in the user's
-   * own colors.
+   * `owner-repo-compact-contrast-dark.png` if compact, `owner-repo-custom.png` in the user's own
+   * colors, or `owner-repo-vs-other-repo-light.png` of a comparison.
    */
   protected file(extension: 'png' | 'svg'): string {
     const layout = this.layout() === 'compact' ? '-compact' : '';
     const theme = this.theme();
     const named = theme === 'custom' ? theme : themeName(theme, this.mode());
-    return `${this.name().replace('/', '-')}${layout}-${named}.${extension}`;
+    const name = this.name();
+    const saved = typeof name === 'string' ? name : `${name[0]}-vs-${name[1]}`;
+    return `${saved.replaceAll('/', '-')}${layout}-${named}.${extension}`;
   }
 
   /** What a card's URL adds to choose the layout: nothing for the large card. */
@@ -632,6 +660,7 @@ export class Share {
   protected readonly DOWNLOAD_PNG = DOWNLOAD_PNG;
   protected readonly DOWNLOAD_SVG = DOWNLOAD_SVG;
   protected readonly NO_CARD = NO_CARD;
+  protected readonly NO_COMPARISON_CARD = NO_COMPARISON_CARD;
   protected readonly BADGE = BADGE;
   protected readonly BADGE_FIGURE = BADGE_FIGURE;
   protected readonly BADGE_IN_THEME = BADGE_IN_THEME;

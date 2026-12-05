@@ -12,6 +12,7 @@ export const GROUPS: Record<CommandGroup | 'typed', string> = {
   typed: 'Open a dashboard',
   dashboards: 'Dashboards',
   dashboard: 'This dashboard',
+  comparison: 'This comparison',
   tabs: 'Tabs',
   pages: 'Pages',
   account: 'Account',

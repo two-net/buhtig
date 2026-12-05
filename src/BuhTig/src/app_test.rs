@@ -652,10 +652,88 @@ async fn public_dashboards_have_cards() {
     assert_eq!(served.stub.urls(), read);
 }
 
-/// FR-COMP-08 and FR-COMP-09 (AC-16): a comparison reads each side as its dashboard does,
-/// so a visitor's counts as one load of each side's dashboard (FR-DATA-10), however many of
-/// a side's parts it reads. Once both sides are fresh in the shared cache, the comparison's
-/// page has a link preview of the two, without an image, and serving it asks GitHub nothing.
+/// FR-SHARE-15: in public mode, a comparison of two public repositories that were opened has
+/// a card, as an SVG or a PNG, in any of BuhTig's themes or in colors of one's own, large
+/// alone, which reads what its sides' own cards would. A comparison with a private side, or
+/// one that no one opened, has none, and asking for it asks GitHub nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn public_comparisons_have_cards() {
+    let served = serve("public").await;
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/kin/open",
+        "/-/api/repositories/octo/leaky",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let card = "/-/card/-/compare/octo/public...kin/open";
+    // What the sides' dashboards did not read, which their cards show too.
+    let image = served.image(card).await;
+    assert_eq!(image.status, 200, "{image:?}");
+    let read = served.stub.urls();
+
+    for (query, content_type) in [
+        ("", "image/svg+xml"),
+        ("?theme=dark", "image/svg+xml"),
+        ("?format=png", "image/png"),
+        ("?theme=glass-dark&format=png", "image/png"),
+        ("?bg=0d1117&fg=e6edf3&accent=2f81f7", "image/svg+xml"),
+        ("?layout=large&v=2", "image/svg+xml"),
+    ] {
+        let path = format!("{card}{query}");
+        let image = served.image(&path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        assert_eq!(image.content_type.as_deref(), Some(content_type), "{path}");
+        // GitHub has neither pull requests nor commit activity of `kin/open` to give, so
+        // the card lacks figures that it would show, and is kept only briefly.
+        assert_eq!(
+            image.cache_control.as_deref(),
+            Some("public, max-age=60, stale-while-revalidate=86400"),
+            "{path}"
+        );
+        assert!(!image.headers.contains_key("set-cookie"), "{path}");
+        match content_type {
+            "image/png" => assert_eq!(&image.bytes[..8], b"\x89PNG\r\n\x1a\n", "{path}"),
+            _ => assert!(image.bytes.starts_with(b"<svg role=\"img\""), "{path}"),
+        }
+    }
+    for (path, status) in [
+        (format!("{card}?layout=compact"), 400),
+        (format!("{card}?animate=1"), 400),
+        (format!("{card}?show=stars"), 400),
+        (format!("{card}?theme=sepia"), 400),
+        ("/-/card/-/compare/octo/public".to_owned(), 400),
+        ("/-/card/-/compare/octo/public...octo".to_owned(), 400),
+        (
+            "/-/card/-/compare/octo/public...octo/public".to_owned(),
+            400,
+        ),
+        (
+            "/-/card/-/compare/octo/public...octo/secret".to_owned(),
+            404,
+        ),
+        ("/-/card/-/compare/octo/leaky...octo/public".to_owned(), 404),
+        (
+            "/-/card/-/compare/octo/public...kin/unopened".to_owned(),
+            404,
+        ),
+        ("/-/card/-/compare/octo...hubot".to_owned(), 404),
+    ] {
+        let image = served.image(&path).await;
+        assert_eq!(image.status, status, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    // A dashboard's card is where it was.
+    let image = served.image("/-/card/octo/public").await;
+    assert_eq!(image.status, 200, "{image:?}");
+    assert_eq!(served.stub.urls(), read);
+}
+
+/// FR-COMP-08 and FR-COMP-09 (AC-16, AC-25): a comparison reads each side as its dashboard
+/// does, so a visitor's counts as one load of each side's dashboard (FR-DATA-10), however many
+/// of a side's parts it reads. Once both sides are fresh in the shared cache, the comparison's
+/// page has a link preview of the two, with the comparison's card as its image
+/// (FR-SHARE-15), and serving it asks GitHub nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_visitors_comparison_is_one_load_of_each_side() {
     let served = serve_with("public", "[limits]\nvisitor_fetches_per_hour = 2").await;
@@ -686,11 +764,12 @@ async fn a_visitors_comparison_is_one_load_of_each_side() {
         "<meta property=\"og:title\" content=\"octo/public vs kin/open\">",
         "<meta property=\"og:url\" \
          content=\"https://buhtig.example.com/-/compare/octo/public...kin/open\">",
-        "<meta name=\"twitter:card\" content=\"summary\">",
+        "<meta property=\"og:image\" content=\"https://buhtig.example.com/-/card/-/compare/\
+         octo/public...kin/open?format=png\">",
+        "<meta name=\"twitter:card\" content=\"summary_large_image\">",
     ] {
         assert!(page.body.contains(tag), "{tag}: {page:?}");
     }
-    assert!(!page.body.contains("og:image"), "{page:?}");
     assert_eq!(served.stub.urls(), read);
 }
 
@@ -847,16 +926,23 @@ async fn operators_may_turn_badges_off() {
 #[tokio::test(flavor = "multi_thread")]
 async fn private_mode_has_no_cards_nor_badges() {
     let served = serve("private").await;
-    for path in ["/-/card/octo/public", "/-/badge/octo/public/stars.svg"] {
+    for path in [
+        "/-/card/octo/public",
+        "/-/card/-/compare/octo/public...kin/open",
+        "/-/badge/octo/public/stars.svg",
+    ] {
         let answer = served.get(&VISITOR, path).await;
         assert_eq!(answer.status, 303, "{path}: {answer:?}");
     }
     let mona = served.mona().await;
     let public = served.get(&mona, "/-/api/repositories/octo/public").await;
     assert_eq!(public.status, 200, "{public:?}");
+    let open = served.get(&mona, "/-/api/repositories/kin/open").await;
+    assert_eq!(open.status, 200, "{open:?}");
     for path in [
         "/-/card/octo/public",
         "/-/card/octo?format=png",
+        "/-/card/-/compare/octo/public...kin/open",
         "/-/badge/octo/public/stars.svg",
     ] {
         assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
