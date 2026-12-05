@@ -15,29 +15,35 @@
 //! carries no private data, and sets no cookie (NFR-PRIV-01).
 //!
 //! Badges are drawn as cards are, in BuhTig's fonts as outlines, in colors that read on
-//! light and dark pages alike.
+//! light and dark pages alike, unless their query asks for a theme with `?theme=`, or for
+//! colors of the reader's own with `?bg=`, `?fg=` and `?accent=`, as a card's may
+//! ([`super::theme`]), to match the page they are on.
 
 use std::fmt::Write;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::Value;
 use tracing::error;
 
-use super::draw::{LIGHT, fit, mark};
+use super::draw::{fit, mark};
 use super::refresh::{Refresher, Resource};
 use super::render::{self, REGULAR, SEMIBOLD, TEXT};
+use super::theme::{self, Asked, Color, Palette};
 use super::{Drawer, compact, counted, drawable, image_response, max_age};
 use crate::accounts::is_account_name;
 use crate::github;
 use crate::preview::escape;
 use crate::repositories::{self, is_repository_name, names, status};
 
-/// How many of the badges last drawn are kept.
+/// How many of the badges last drawn in BuhTig's colors are kept.
 const MEMO: usize = 256;
+
+/// How many of the badges last drawn in colors of a reader's own are kept, apart from those.
+const CUSTOM_MEMO: usize = 64;
 
 /// How many of the last weeks of commit activity a badge counts.
 const WEEKS: usize = 4;
@@ -159,9 +165,17 @@ impl Badge {
     }
 }
 
+/// The colors a badge is drawn in, when its query asks for some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Look {
+    palette: Palette,
+    /// Whether they are, some of them, the reader's own.
+    custom: bool,
+}
+
 pub struct Badges {
     refresher: Arc<Refresher>,
-    drawer: Drawer<Badge, Bytes>,
+    drawer: Drawer<(Badge, Option<Look>), Bytes>,
 }
 
 impl Badges {
@@ -169,7 +183,7 @@ impl Badges {
     pub fn new(refresher: Arc<Refresher>) -> Badges {
         Badges {
             refresher,
-            drawer: Drawer::new(MEMO),
+            drawer: Drawer::new(MEMO, CUSTOM_MEMO),
         }
     }
 
@@ -246,12 +260,14 @@ impl Badges {
         ))
     }
 
-    /// `badge` as an SVG, drawn unless it was lately.
-    async fn serve(&self, badge: Badge, fresh: bool) -> Response {
+    /// `badge` as an SVG, in `look` if it has one, drawn unless it was lately.
+    async fn serve(&self, badge: Badge, fresh: bool, look: Option<Look>) -> Response {
+        let custom = look.is_some_and(|look| look.custom);
         let drawn = self
             .drawer
-            .image(badge, |badge| {
-                render::svg(&source(badge), &badge.alt(), None).map(Bytes::from)
+            .image((badge, look), custom, |(badge, look)| {
+                let palette = look.map(|look| look.palette);
+                render::svg(&source(badge, palette.as_ref()), &badge.alt(), None).map(Bytes::from)
             })
             .await;
         let max_age = max_age(self.refresher.ttl(), fresh);
@@ -296,14 +312,62 @@ const GAP: f32 = 4.0;
 /// The most room a value has, as a long release tag would take.
 const VALUE_WIDTH: f32 = 120.0;
 
-/// The color of a badge's text, on both its halves.
-const INK: &str = "#ffffff";
+/// The color of a badge's text, on both its halves, in BuhTig's colors.
+const INK: Color = Color::WHITE;
 
-/// The SVG source of `badge`: BuhTig's mark and the label on the UI's muted color, then
-/// the value on its accent color, both in white, which reads on either (NFR-UX-02), and
-/// on light and dark pages alike. The label says what the value is, so color carries no
-/// meaning (NFR-UX-05).
-fn source(badge: &Badge) -> String {
+/// The colors of a badge's parts.
+struct Colors {
+    /// The label's half, and its text.
+    label: Color,
+    label_ink: Color,
+    /// The value's half, and its text.
+    value: Color,
+    value_ink: Color,
+    /// BuhTig's mark: its disc, and the "B" on it.
+    mark: Color,
+    mark_ink: Color,
+    /// The line around it, if it has one.
+    border: Option<Color>,
+}
+
+impl Colors {
+    /// BuhTig's mark and the label on the UI's muted color, then the value on its accent
+    /// color, both in white, which reads on either (NFR-UX-02), and on light and dark pages
+    /// alike.
+    fn buhtig() -> Colors {
+        let light = theme::light();
+        Colors {
+            label: light.muted,
+            label_ink: INK,
+            value: light.accent,
+            value_ink: INK,
+            mark: light.accent,
+            mark_ink: light.bg,
+            border: None,
+        }
+    }
+
+    /// The label in `palette`'s text on its background, and the value in its background on
+    /// its accent, which its contrast holds for (NFR-UX-02), with a line around both, so
+    /// that the badge has an edge on a page of its background's color.
+    fn of(palette: &Palette) -> Colors {
+        Colors {
+            label: palette.bg,
+            label_ink: palette.fg,
+            value: palette.accent,
+            value_ink: palette.bg,
+            mark: palette.accent,
+            mark_ink: palette.bg,
+            border: Some(palette.border),
+        }
+    }
+}
+
+/// The SVG source of `badge`, in `palette` if it has one, or else in BuhTig's colors: its
+/// mark and its label on one half, then its value on the other. The label says what the
+/// value is, so color carries no meaning (NFR-UX-05).
+fn source(badge: &Badge, palette: Option<&Palette>) -> String {
+    let colors = palette.map_or_else(Colors::buhtig, Colors::of);
     let label = badge.metric.label();
     let value = fit(&SEMIBOLD, &badge.figure.shown(), SIZE, VALUE_WIDTH);
     let label_x = PAD + MARK + GAP;
@@ -317,40 +381,68 @@ fn source(badge: &Badge) -> String {
          viewBox=\"0 0 {width} {HEIGHT}\" font-family=\"'{TEXT}'\">\
          <clipPath id=\"badge\"><rect width=\"{width}\" height=\"{HEIGHT}\" rx=\"3\"/></clipPath>\
          <g clip-path=\"url(#badge)\">\
-         <rect width=\"{left}\" height=\"{HEIGHT}\" fill=\"{muted}\"/>\
-         <rect x=\"{left}\" width=\"{right}\" height=\"{HEIGHT}\" fill=\"{accent}\"/></g>",
-        muted = LIGHT.muted,
-        accent = LIGHT.accent,
+         <rect width=\"{left}\" height=\"{HEIGHT}\" fill=\"{}\"/>\
+         <rect x=\"{left}\" width=\"{right}\" height=\"{HEIGHT}\" fill=\"{}\"/></g>",
+        colors.label, colors.value,
     );
+    if let Some(border) = colors.border {
+        let _ = write!(
+            out,
+            "<rect x=\"0.5\" y=\"0.5\" width=\"{}\" height=\"{}\" rx=\"2.5\" fill=\"none\" \
+             stroke=\"{border}\"/>",
+            width - 1.0,
+            HEIGHT - 1.0,
+        );
+    }
     mark(
         &mut out,
         PAD,
         (HEIGHT - MARK) / 2.0,
         MARK,
-        LIGHT.accent,
-        LIGHT.bg,
+        colors.mark,
+        colors.mark_ink,
     );
     let _ = write!(
         out,
         "<text x=\"{label_x}\" y=\"{BASELINE}\" font-size=\"{SIZE}\" font-weight=\"400\" \
-         fill=\"{INK}\">{}</text>\
+         fill=\"{}\">{}</text>\
          <text x=\"{}\" y=\"{BASELINE}\" font-size=\"{SIZE}\" font-weight=\"600\" \
-         fill=\"{INK}\">{}</text></svg>",
+         fill=\"{}\">{}</text></svg>",
+        colors.label_ink,
         escape(label),
         left + PAD,
+        colors.value_ink,
         escape(&value),
     );
     out
 }
 
+/// What a badge's query asks of its colors: `Some(None)` if nothing, for BuhTig's own,
+/// which read on light and dark pages alike, or `None` if it asks for what there is not, as
+/// a card's query may (FR-SHARE-07). Other parameters are let be, as README authors add one
+/// to have an image fetched anew.
+fn look(query: Option<&str>) -> Option<Option<Look>> {
+    let mut asked = Asked::default();
+    for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        asked.read(&key, &value)?;
+    }
+    if !asked.any() {
+        return Some(None);
+    }
+    Some(Some(Look {
+        palette: asked.palette()?,
+        custom: asked.custom(),
+    }))
+}
+
 /// `/-/badge/{owner}/{repo}/{metric}.svg`: a badge of a public repository's figure, as an
 /// SVG, or 404 if there is none: when the shared cache does not hold the repository, when
 /// the metric is not one there is, when badges are off, and in private mode. A name that
-/// cannot be a repository's is 400. Its query is let be, as README authors add one to have
-/// an image fetched anew.
+/// cannot be a repository's, or a query that asks for colors there are not, is 400.
 pub async fn repository(
     State(badges): State<Option<Arc<Badges>>>,
     Path((owner, repo, file)): Path<(String, String, String)>,
+    RawQuery(query): RawQuery,
 ) -> Response {
     let Some(badges) = badges else {
         return status(StatusCode::NOT_FOUND);
@@ -358,11 +450,14 @@ pub async fn repository(
     let Some(metric) = Metric::of(&file) else {
         return status(StatusCode::NOT_FOUND);
     };
+    let Some(look) = look(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
     if !is_account_name(&owner) || !is_repository_name(&repo) {
         return status(StatusCode::BAD_REQUEST);
     }
     match badges.badge(&owner, &repo, metric).await {
-        Some((badge, fresh)) => badges.serve(badge, fresh).await,
+        Some((badge, fresh)) => badges.serve(badge, fresh, look).await,
         None => status(StatusCode::NOT_FOUND),
     }
 }
@@ -431,8 +526,21 @@ mod tests {
         repo: &str,
         file: &str,
     ) -> (StatusCode, HeaderMap, String) {
+        asked(badges, owner, repo, file, None).await
+    }
+
+    /// The badge at `/-/badge/{owner}/{repo}/{file}`, with `query` if any, as [`badge`] has
+    /// it.
+    async fn asked(
+        badges: Option<&Arc<Badges>>,
+        owner: &str,
+        repo: &str,
+        file: &str,
+        query: Option<&str>,
+    ) -> (StatusCode, HeaderMap, String) {
         let names = (owner.to_owned(), repo.to_owned(), file.to_owned());
-        let response = repository(State(badges.cloned()), Path(names)).await;
+        let query = RawQuery(query.map(str::to_owned));
+        let response = repository(State(badges.cloned()), Path(names), query).await;
         let (status, headers, bytes) = body(response).await;
         (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
     }
@@ -729,7 +837,7 @@ mod tests {
             metric: Metric::Release,
             figure: Figure::Release("v1.2.3-beta.4+build".repeat(10)),
         };
-        let source = source(&badge);
+        let source = source(&badge, None);
         let width: f32 = source
             .split("width=\"")
             .nth(1)
@@ -744,25 +852,63 @@ mod tests {
         render::svg(&source, &badge.alt(), None).unwrap();
     }
 
-    /// The relative luminance of the color `#rrggbb`, as WCAG defines it.
-    fn luminance(color: &str) -> f64 {
-        let channel = |at: usize| {
-            let value = f64::from(u8::from_str_radix(&color[at..at + 2], 16).unwrap()) / 255.0;
-            match value <= 0.040_45 {
-                true => value / 12.92,
-                false => ((value + 0.055) / 1.055).powf(2.4),
-            }
-        };
-        0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+    /// FR-SHARE-07: a badge is in BuhTig's colors, which read on light and dark pages alike,
+    /// unless its query asks for a theme, or for colors of the reader's own, which it is
+    /// then in, with an edge. Other parameters are let be.
+    #[tokio::test]
+    async fn badges_are_in_the_colors_asked_for() {
+        let stub = Stub::new(answers);
+        let (badges, cache, _db) = badges(&stub, HOUR).await;
+        view_repository_as(&cache, &signed_in(), "acme", "widget", true).await;
+        let svg = |query| asked(Some(&badges), "acme", "widget", "stars.svg", query);
+        let (status, _, buhtig) = svg(Some("v=2&format=png&layout=compact")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            buhtig.contains("#59636e") && buhtig.contains("#0969da"),
+            "{buhtig}"
+        );
+        assert_eq!(svg(None).await.2, buhtig);
+        // The only line is the one that BuhTig's mark is drawn with: the badge has no edge.
+        assert_eq!(buhtig.matches("stroke=\"#").count(), 1, "{buhtig}");
+        let (status, _, muted) = svg(Some("theme=muted-dark")).await;
+        assert_eq!(status, StatusCode::OK);
+        for color in ["#22211f", "#dedad2", "#9aa8c7", "#45423c"] {
+            assert!(muted.contains(color), "{color}: {muted}");
+        }
+        assert_eq!(muted.matches("stroke=\"#").count(), 2, "an edge: {muted}");
+        assert_says(&muted, WIDGET[0].1);
+        let (status, _, own) = svg(Some("theme=dark&accent=ff9e64")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(own.contains("#0d1117") && own.contains("#ff9e64"), "{own}");
+        assert_eq!(badges.drawer.themed.len(), 2);
+        assert_eq!(badges.drawer.custom.len(), 1);
+        for query in [
+            "theme=sepia",
+            "bg=FFFFFF",
+            "fg=777777",
+            "accent=ffd60a",
+            "bg=#000000",
+        ] {
+            assert_eq!(svg(Some(query)).await.0, StatusCode::BAD_REQUEST, "{query}");
+        }
     }
 
-    /// NFR-UX-02: a badge's text has a contrast of 4.5:1 at least, on either half.
+    /// NFR-UX-02: a badge's text has a contrast of 4.5:1 at least, on either half, as has
+    /// BuhTig's mark, in BuhTig's colors and in each of its themes.
     #[test]
     fn badges_are_legible() {
-        for background in [LIGHT.muted, LIGHT.accent] {
-            let (light, dark) = (luminance(INK), luminance(background));
-            let contrast = (light + 0.05) / (dark + 0.05);
-            assert!(contrast >= 4.5, "{background}: {contrast}");
+        let themed = theme::all()
+            .iter()
+            .map(|(name, palette)| (*name, Colors::of(palette)));
+        for (name, colors) in std::iter::once(("BuhTig's", Colors::buhtig())).chain(themed) {
+            for (ink, background) in [
+                (colors.label_ink, colors.label),
+                (colors.value_ink, colors.value),
+                (colors.mark_ink, colors.mark),
+            ] {
+                let contrast = ink.contrast(background);
+                assert!(contrast >= 4.5, "{name}: {ink} on {background}: {contrast}");
+            }
         }
     }
 }

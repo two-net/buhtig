@@ -529,9 +529,10 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
     assert_eq!(served.stub.urls(), Vec::<String>::new());
 }
 
-/// FR-SHARE-01, FR-SHARE-02, FR-SHARE-03 and FR-SHARE-11: in public mode, a public dashboard
-/// that was opened has a card, as an SVG or a PNG, in either theme and layout, of the
-/// figures chosen, which its link preview shows (FR-NAV-06). What is fresh in the shared
+/// FR-SHARE-01, FR-SHARE-02, FR-SHARE-03, FR-SHARE-11, FR-SHARE-12 and FR-SHARE-13: in public
+/// mode, a public dashboard that was opened has a card, as an SVG or a PNG, in any of
+/// BuhTig's themes or in legible colors of one's own, in either layout, of the figures
+/// chosen, which its link preview shows (FR-NAV-06). What is fresh in the shared
 /// cache costs GitHub nothing. A dashboard that no one opened, or a private repository, has
 /// none. An animated card brings its own policy, which lets its CSS apply.
 #[tokio::test(flavor = "multi_thread")]
@@ -552,6 +553,16 @@ async fn public_dashboards_have_cards() {
         ("/-/card/octo/public", "image/svg+xml"),
         ("/-/card/octo/public?theme=dark", "image/svg+xml"),
         ("/-/card/octo/public?theme=dark&format=png", "image/png"),
+        ("/-/card/octo/public?theme=contrast-dark", "image/svg+xml"),
+        ("/-/card/octo/public?theme=glass&format=png", "image/png"),
+        (
+            "/-/card/octo/public?bg=0d1117&fg=e6edf3&accent=2f81f7&layout=compact",
+            "image/svg+xml",
+        ),
+        (
+            "/-/card/octo?theme=muted-dark&accent=ff9e64",
+            "image/svg+xml",
+        ),
         (
             "/-/card/octo/public?layout=compact&show=stars,activity",
             "image/svg+xml",
@@ -590,6 +601,8 @@ async fn public_dashboards_have_cards() {
     }
     for (path, status) in [
         ("/-/card/octo/public?theme=sepia", 400),
+        ("/-/card/octo/public?bg=0D1117", 400),
+        ("/-/card/octo/public?bg=ffffff&fg=777777", 400),
         ("/-/card/octo/public?format=gif", 400),
         ("/-/card/octo/public?layout=tiny", 400),
         ("/-/card/octo/public?show=stars,watchers", 400),
@@ -708,7 +721,8 @@ async fn comparisons_with_a_private_side_have_no_preview() {
 }
 
 /// FR-SHARE-07, FR-SHARE-08 and FR-SHARE-10: in public mode, a public repository that was
-/// opened on BuhTig has badges, which other sites may show, served as cards are. They set
+/// opened on BuhTig has badges, which other sites may show, served as cards are, in BuhTig's
+/// colors or in the theme or the colors asked for (FR-SHARE-12, FR-SHARE-13). They set
 /// no cookie, and they are images, not pages, so nothing may frame them still (NFR-SEC-07).
 /// A repository that no one opened, or a private one, has none, and asking for one costs
 /// GitHub nothing.
@@ -740,8 +754,22 @@ async fn public_repositories_have_badges() {
     assert_eq!(image.headers["x-frame-options"], "DENY");
     assert_eq!(image.headers["x-content-type-options"], "nosniff");
     assert!(!image.headers.contains_key("set-cookie"));
+    for path in [
+        "/-/badge/octo/public/stars.svg?theme=glass-dark",
+        "/-/badge/octo/public/stars.svg?bg=fdf6e3&fg=073642&accent=1d4ed8&v=3",
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        assert_eq!(
+            image.content_type.as_deref(),
+            Some("image/svg+xml"),
+            "{path}"
+        );
+    }
 
     for (path, status) in [
+        ("/-/badge/octo/public/stars.svg?theme=sepia", 400),
+        ("/-/badge/octo/public/stars.svg?fg=777777", 400),
         ("/-/badge/octo/public/forks.svg", 404),
         ("/-/badge/octo/public/stars.png", 404),
         ("/-/badge/-octo/public/stars.svg", 400),

@@ -1,0 +1,8 @@
+# Glass, dark: a deep blue pane that darkens towards the bottom, with an edge of its own.
+# It is opaque, so that its text keeps its contrast whatever the page behind it.
+bg = "#1c2537"
+bg_end = "#0e1420"
+fg = "#eaf1fb"
+muted = "#9fb0c8"
+border = "#3a4a66"
+accent = "#7fb0ff"

@@ -40,7 +40,12 @@ sites, and which READMEs can show too: `/-/card/{owner}/{repo}` or `/-/card/{org
 
 - `?layout=compact` for a card about a README's column wide, 800 pixels, and as tall as what
   it shows, rather than 1200 × 630;
-- `?theme=dark` for the dark theme;
+- `?theme=` for another of BuhTig's themes: `dark`, `contrast` (high contrast), `muted` or
+  `glass`, each also in a dark version, as `contrast-dark`;
+- `?bg=0d1117&fg=e6edf3&accent=2f81f7` for colors of your own, in place of the theme's: six
+  lowercase hexadecimal digits each, for the background, the text and the accent. Colors whose
+  text or accent would have a contrast of less than 4.5:1 with the background are refused, with
+  400;
 - `?format=png` for a PNG rather than an SVG;
 - `?show=` to choose its figures, in any order: of a repository, `stars`, `forks`, `issues`,
   `pulls`, `release` and `activity`; of an organization, `repositories`, `stars`, `language`
@@ -49,8 +54,10 @@ sites, and which READMEs can show too: `/-/card/{owner}/{repo}` or `/-/card/{org
   except for readers who ask for reduced motion, or when `ui.animations` is `false`.
 
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
-either layout, and copies the card's Markdown or HTML, linked to the dashboard. Its HTML for
-both themes shows the card that matches the reader's:
+either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
+Its Custom theme picks colors of your own, which your browser remembers, and says why it
+refuses any that would be hard to read. Its HTML for both themes shows the light or dark version
+of the theme, as the reader's system is:
 
 ```html
 <a href="https://buhtig.example.com/tokio-rs/axum"><picture><source media="(prefers-color-scheme: dark)" srcset="https://buhtig.example.com/-/card/tokio-rs/axum?theme=dark&amp;layout=compact"><img src="https://buhtig.example.com/-/card/tokio-rs/axum?layout=compact" alt="Summary card of the GitHub repository tokio-rs/axum: its stars, forks, open issues and pull requests, latest release, and commit activity."></picture></a>
@@ -59,7 +66,9 @@ both themes shows the card that matches the reader's:
 Each public repository also has badges, which READMEs and other sites can link to and which
 keep themselves up to date: `/-/badge/{owner}/{repo}/stars.svg`, and `commits.svg` (commits in
 the last 4 weeks), `release.svg` (the latest release) and `pulls.svg` (open pull requests).
-Share, on a repository's dashboard, copies a badge's Markdown or HTML, linked to the dashboard:
+Badges are in colors that read on light and dark pages alike, or take `?theme=` and colors of
+your own as cards do, to match the page they're on. Share, on a repository's dashboard, copies a
+badge's Markdown or HTML, linked to the dashboard:
 
 ```markdown
 [![Stars of tokio-rs/axum, on BuhTig](https://buhtig.example.com/-/badge/tokio-rs/axum/stars.svg)](https://buhtig.example.com/tokio-rs/axum)
@@ -69,7 +78,8 @@ Cards and badges show only repositories and organizations that someone opened on
 instance, however long ago. They keep themselves up to date: they ask GitHub for each figure
 at most once per `cache.ttl` between them, however many people see them, and only for the
 figures they show. While GitHub is unreachable, they show the last figures they had, and a
-card's "As of" date is the day of its oldest. To turn badges off, and keep cards to what
+card's "As of" date is the day of its oldest. BuhTig's themes are files in
+[`src/BuhTig/themes`](src/BuhTig/themes), where you can propose one. To turn badges off, and keep cards to what
 BuhTig fetched in the last `cache.ttl` without ever asking GitHub for them, set
 `[sharing] embeds = false`. Private instances have neither.
 

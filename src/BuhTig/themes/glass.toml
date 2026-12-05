@@ -1,0 +1,8 @@
+# Glass: a pale, cool pane that brightens towards the top, with an edge of its own. It is
+# opaque, so that its text keeps its contrast whatever the page behind it.
+bg = "#f5f8fc"
+bg_end = "#e1e9f5"
+fg = "#16233a"
+muted = "#4a5a72"
+border = "#c3d0e4"
+accent = "#2b5fb4"

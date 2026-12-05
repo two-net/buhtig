@@ -4,6 +4,7 @@ import { Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE_FIGURE,
+  BADGE_IN_THEME,
   BOTH_THEMES,
   CARD_COPIED,
   CARD_COPY_FAILED,
@@ -26,6 +27,7 @@ import {
   NO_CARD,
   RELEASE,
   SHARE,
+  THEMES,
   badgeAlt,
   cardAlt,
   shareHeading,
@@ -73,6 +75,7 @@ describe('Share', () => {
     clipboard(undefined);
     vi.unstubAllGlobals();
     document.head.querySelector('meta[name="buhtig-embeds"]')?.remove();
+    localStorage.clear();
   });
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -105,6 +108,34 @@ describe('Share', () => {
     badge()!.dispatchEvent(new Event(event));
     await fixture.whenStable();
   }
+
+  /** The labels of the options of the dialog's radio group `name`. */
+  const options = (name: string) =>
+    [...element().querySelectorAll(`[role="radiogroup"][aria-label="${name}"] label`)].map(
+      (option) => option.textContent?.trim(),
+    );
+
+  /** The field of the editor of the user's own colors that is labeled `label`. */
+  const colorField = (label: string) => {
+    const name = [...element().querySelectorAll<HTMLLabelElement>('.theme-editor label')].find(
+      (name) => name.textContent?.trim() === label,
+    )!;
+    return element().querySelector<HTMLInputElement>(`#${name.htmlFor}`)!;
+  };
+
+  /** Types `text` into the editor's field `label`, as the user would. */
+  async function typeColor(label: string, text: string): Promise<void> {
+    const field = colorField(label);
+    field.value = text;
+    field.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  }
+
+  /** The check box labeled `label`. */
+  const checkbox = (label: string) =>
+    [...element().querySelectorAll<HTMLLabelElement>('label.check')]
+      .find((box) => box.textContent?.trim() === label)!
+      .querySelector('input')!;
 
   /** Chooses the option `label` of one of the dialog's radio groups. */
   async function theme(label: string): Promise<void> {
@@ -324,6 +355,129 @@ describe('Share', () => {
         `srcset="${origin}/-/card/acme/widget?theme=dark">` +
         `<img src="${origin}/-/card/acme/widget" alt="${alt}"></picture></a>`,
     );
+  });
+
+  it("offers the card in each of BuhTig's themes, light or dark (FR-SHARE-12)", async () => {
+    const [origin, alt] = [location.origin, cardAlt('repository', 'Acme/Widget')];
+    await open();
+    expect(options('Theme of the summary card')).toEqual([
+      'Default',
+      'High contrast',
+      'Muted',
+      'Glass',
+      'Custom',
+    ]);
+    expect(options('Light or dark summary card')).toEqual([LIGHT, DARK]);
+    await theme(THEMES.contrast);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=contrast');
+    await theme(DARK);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=contrast-dark');
+    await theme(THEMES.glass);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=glass-dark');
+    await loaded('load');
+    expect(button(DOWNLOAD_PNG)?.getAttribute('download')).toBe('Acme-Widget-glass-dark.png');
+    expect(cardCode()?.value).toBe(
+      `[![${alt}](${origin}/-/card/acme/widget?theme=glass-dark)](${origin}/acme/widget)`,
+    );
+    // The theme's light and dark versions, as the reader's system is.
+    await theme(BOTH_THEMES);
+    expect(cardCode()?.value).toBe(
+      `<a href="${origin}/acme/widget"><picture>` +
+        '<source media="(prefers-color-scheme: dark)" ' +
+        `srcset="${origin}/-/card/acme/widget?theme=glass-dark">` +
+        `<img src="${origin}/-/card/acme/widget?theme=glass" alt="${alt}"></picture></a>`,
+    );
+    await theme(THEMES.default);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it("offers the card in colors of the user's own, which the browser keeps (FR-SHARE-14)", async () => {
+    const [origin, alt] = [location.origin, cardAlt('repository', 'Acme/Widget')];
+    await open();
+    await loaded('load');
+    await theme(BOTH_THEMES);
+    await theme(THEMES.custom);
+    // In the light theme's colors, to start from, and neither light nor dark.
+    expect(image()?.getAttribute('src')).toBe(
+      '/-/card/acme/widget?bg=ffffff&fg=1f2328&accent=0969da',
+    );
+    expect(options('Light or dark summary card')).toEqual([]);
+    expect(colorField('Background').value).toBe('ffffff');
+    await loaded('load');
+    expect(button(DOWNLOAD_PNG)?.getAttribute('download')).toBe('Acme-Widget-custom.png');
+    // One set of colors has no light and dark versions to follow the reader's system with.
+    expect(options("Format of the summary card's embed code")).toEqual(['Markdown', 'HTML']);
+    expect(cardCode()?.value).toBe(
+      `<a href="${origin}/acme/widget"><img src="${origin}/-/card/acme/widget` +
+        `?bg=ffffff&amp;fg=1f2328&amp;accent=0969da" alt="${alt}"></a>`,
+    );
+
+    await typeColor('Background', '0d1117');
+    await typeColor('Text', 'e6edf3');
+    await typeColor('Accent', '#2F81F7');
+    await vi.waitFor(() =>
+      expect(image()?.getAttribute('src')).toBe(
+        '/-/card/acme/widget?bg=0d1117&fg=e6edf3&accent=2f81f7',
+      ),
+    );
+    const own = { bg: '0d1117', fg: 'e6edf3', accent: '2f81f7' };
+    expect(JSON.parse(localStorage.getItem('buhtig.card-colors')!)).toEqual(own);
+    expect(colorField('Accent').value).toBe('#2F81F7');
+
+    // Offered again, on any dashboard, once the page is loaded anew.
+    TestBed.resetTestingModule();
+    await create();
+    await open();
+    await theme(THEMES.custom);
+    expect(image()?.getAttribute('src')).toBe(
+      '/-/card/acme/widget?bg=0d1117&fg=e6edf3&accent=2f81f7',
+    );
+    expect(colorField('Accent').value).toBe('2f81f7');
+    // And BuhTig's own themes are as they were.
+    await theme(THEMES.muted);
+    await loaded('load');
+    expect(options("Format of the summary card's embed code")).toContain(BOTH_THEMES);
+  });
+
+  it("offers the badge in the card's theme, or in colors that read on any page (FR-SHARE-07)", async () => {
+    const origin = location.origin;
+    await open();
+    expect(checkbox(BADGE_IN_THEME).checked).toBe(false);
+    await theme(THEMES.muted);
+    await theme(DARK);
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/stars.svg');
+    checkbox(BADGE_IN_THEME).click();
+    await fixture.whenStable();
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/stars.svg?theme=muted-dark');
+    expect(badge()?.parentElement?.classList).toContain('skel');
+    await badgeLoaded('load');
+    expect(code()?.value).toBe(
+      `[![Stars of Acme/Widget, on BuhTig](${origin}/-/badge/acme/widget/stars.svg` +
+        `?theme=muted-dark)](${origin}/acme/widget)`,
+    );
+    // The light theme is asked for, as a badge is otherwise in colors for any page.
+    await theme(THEMES.default);
+    await theme(LIGHT);
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/stars.svg?theme=light');
+    await theme(THEMES.custom);
+    expect(badge()?.getAttribute('src')).toBe(
+      '/-/badge/acme/widget/stars.svg?bg=ffffff&fg=1f2328&accent=0969da',
+    );
+    await badgeLoaded('load');
+    const html = [...element().querySelectorAll<HTMLLabelElement>('.seg label')]
+      .filter((option) => option.textContent?.trim() === HTML)
+      .at(-1)!
+      .querySelector('input')!;
+    html.click();
+    await fixture.whenStable();
+    expect(code()?.value).toBe(
+      `<a href="${origin}/acme/widget"><img src="${origin}/-/badge/acme/widget/stars.svg` +
+        '?bg=ffffff&amp;fg=1f2328&amp;accent=0969da" ' +
+        'alt="Stars of Acme/Widget, on BuhTig"></a>',
+    );
+    checkbox(BADGE_IN_THEME).click();
+    await fixture.whenStable();
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/stars.svg');
   });
 
   it("escapes what the card's code says, and copies it", async () => {

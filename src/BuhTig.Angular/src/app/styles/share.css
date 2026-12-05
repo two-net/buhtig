@@ -1,5 +1,5 @@
-/* Share: the dashboard's link, its summary card (FR-SHARE-06), and a repository's badges
-   (FR-SHARE-09). */
+/* Share: the dashboard's link, its summary card (FR-SHARE-06) in a theme (FR-SHARE-12) or in
+   colors of the user's own (FR-SHARE-14), and a repository's badges (FR-SHARE-09). */
 .share-label {
   display: block;
   margin-bottom: 6px;
@@ -57,6 +57,74 @@
 .seg label:has(input:focus-visible) {
   outline: 2px solid var(--accent-emph);
   outline-offset: -2px;
+}
+/* BuhTig's themes, on a line of their own, as the editor of the user's own colors is. */
+.share-themes {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.theme-editor {
+  margin-bottom: 10px;
+}
+.theme-color {
+  display: grid;
+  grid-template-columns: 88px 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.theme-name {
+  font-size: 13px;
+}
+.theme-swatch {
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.theme-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.theme-swatch::-webkit-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+.theme-swatch::-moz-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+.theme-swatch:focus-visible {
+  outline: 2px solid var(--accent-emph);
+  outline-offset: 1px;
+}
+.theme-hex {
+  width: 100%;
+  font-family: var(--mono);
+}
+.theme-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.theme-msg.err {
+  color: var(--fg-danger);
+}
+.theme-msg app-icon {
+  flex: none;
+  margin-top: 1px;
+}
+.share .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
 }
 .share-card {
   aspect-ratio: 1200 / 630;

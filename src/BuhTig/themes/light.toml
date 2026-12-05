@@ -1,0 +1,8 @@
+# Light: BuhTig's own light theme, in the UI's colors (src/BuhTig.Angular/src/styles.css),
+# which scripts/themes.test.mjs keeps these in step with. Cards are in it by default.
+bg = "#ffffff"
+fg = "#1f2328"
+muted = "#59636e"
+border = "#d1d9e0"
+accent = "#0969da"
+series = "#2a78d6"

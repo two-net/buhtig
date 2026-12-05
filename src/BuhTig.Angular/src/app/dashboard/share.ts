@@ -3,15 +3,19 @@ import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
 import { Toasts } from '../toast/toasts';
+import { CardColors } from './card-colors';
+import { Colors, Mode, SEEDS, STYLES, Style, colorQuery, themeName } from './card-theme';
 import {
   BADGE,
   BADGE_FIGURE,
+  BADGE_IN_THEME,
   BOTH_THEMES,
   CARD,
   CARD_CODE_FORMAT,
   CARD_COPIED,
   CARD_COPY_FAILED,
   CARD_LAYOUT,
+  CARD_MODE,
   CARD_THEME,
   CODE_COPIED,
   CODE_COPY_FAILED,
@@ -39,13 +43,16 @@ import {
   RELEASE,
   SHARE,
   STARS,
+  THEMES,
   badgeAlt,
   cardAlt,
   shareHeading,
 } from './messages';
 import { TabView } from './tab-view';
+import { ThemeEditor } from './theme-editor';
 
-export type Theme = 'light' | 'dark';
+/** The theme the card is offered in: one of BuhTig's styles, or the user's own colors. */
+export type Theme = Style | 'custom';
 
 /** The figure that a repository's badge shows (FR-SHARE-07), as its file is named. */
 export type Metric = 'stars' | 'commits' | 'release' | 'pulls';
@@ -58,7 +65,7 @@ export type CodeFormat = 'markdown' | 'html';
 
 /**
  * The kind of code that shows a card on another site (FR-SHARE-09): as a badge's, or HTML that
- * shows the card in the theme of the reader's system, light or dark.
+ * shows the card in the light or the dark version of its theme, as the reader's system is.
  */
 export type CardFormat = CodeFormat | 'picture';
 
@@ -73,15 +80,17 @@ let count = 0;
 /**
  * The button that shares a dashboard (FR-SHARE-06), and the dialog it opens: the link to the page,
  * to copy, which opens the view that the tab shows (FR-NAV-07), and the dashboard's summary card,
- * large or compact, in the light or the dark theme, to copy or download (FR-SHARE-01). The card is
+ * large or compact, light or dark, in one of BuhTig's themes (FR-SHARE-12) or in colors of the
+ * user's own, which the browser keeps (FR-SHARE-14), to copy or download (FR-SHARE-01). The card is
  * offered for a public resource alone, and only once the server has one to show: it has none when
  * the shared cache does not hold the dashboard, as when a token user's PAT fetched it, nor in
  * private mode (FR-SHARE-03). With it comes the code, in Markdown, in HTML, or in HTML that follows
  * the reader's theme, that shows it on another site, such as a README, linked to the dashboard,
  * where it keeps up to date; but not when the instance has embeds turned off (FR-SHARE-10).
  *
- * For a public repository, the dialog also offers a badge of one of its figures, and the code, in
- * Markdown or HTML, that shows it on another site, linked to the dashboard (FR-SHARE-09). It too
+ * For a public repository, the dialog also offers a badge of one of its figures, in colors that
+ * read on any page or in the card's theme, and the code, in Markdown or HTML, that shows it on
+ * another site, linked to the dashboard (FR-SHARE-09). It too
  * is offered only once the server has the badge, which it has not when the shared cache does not
  * hold the repository, when the instance has badges turned off, or in private mode (FR-SHARE-10).
  *
@@ -89,7 +98,7 @@ let count = 0;
  */
 @Component({
   selector: 'app-share',
-  imports: [Dialog, Icon],
+  imports: [Dialog, Icon, ThemeEditor],
   template: `
     <button type="button" class="btn ghost sm" aria-haspopup="dialog" (click)="show()">
       <app-icon name="share" />{{ SHARE }}
@@ -127,21 +136,39 @@ let count = 0;
                     </label>
                   }
                 </div>
-                <div class="seg" role="radiogroup" [attr.aria-label]="CARD_THEME">
-                  @for (option of themes; track option.theme) {
-                    <label>
-                      <input
-                        type="radio"
-                        [name]="id + '-theme'"
-                        [value]="option.theme"
-                        [checked]="theme() === option.theme"
-                        (change)="theme.set(option.theme)"
-                      />{{ option.label }}
-                    </label>
-                  }
-                </div>
+                @if (theme() !== 'custom') {
+                  <div class="seg" role="radiogroup" [attr.aria-label]="CARD_MODE">
+                    @for (option of modes; track option.mode) {
+                      <label>
+                        <input
+                          type="radio"
+                          [name]="id + '-mode'"
+                          [value]="option.mode"
+                          [checked]="mode() === option.mode"
+                          (change)="mode.set(option.mode)"
+                        />{{ option.label }}
+                      </label>
+                    }
+                  </div>
+                }
               </div>
             </div>
+            <div class="seg share-themes" role="radiogroup" [attr.aria-label]="CARD_THEME">
+              @for (option of themes; track option.theme) {
+                <label>
+                  <input
+                    type="radio"
+                    [name]="id + '-theme'"
+                    [value]="option.theme"
+                    [checked]="theme() === option.theme"
+                    (change)="theme.set(option.theme)"
+                  />{{ option.label }}
+                </label>
+              }
+            </div>
+            @if (theme() === 'custom') {
+              <app-theme-editor [colors]="ownColors()" (chosen)="cardColors.set($event)" />
+            }
             @if (state() === 'missing') {
               <p class="share-none">{{ NO_CARD }}</p>
             } @else {
@@ -177,13 +204,13 @@ let count = 0;
                   <div class="share-head">
                     <label class="share-label" [for]="id + '-card-embed'">{{ EMBED_CODE }}</label>
                     <div class="seg" role="radiogroup" [attr.aria-label]="CARD_CODE_FORMAT">
-                      @for (option of cardFormats; track option.format) {
+                      @for (option of cardFormats(); track option.format) {
                         <label>
                           <input
                             type="radio"
                             [name]="id + '-card-format'"
                             [value]="option.format"
-                            [checked]="cardFormat() === option.format"
+                            [checked]="offeredFormat() === option.format"
                             (change)="cardFormat.set(option.format)"
                           />{{ option.label }}
                         </label>
@@ -223,6 +250,15 @@ let count = 0;
                 }
               </div>
             </div>
+            <label class="check share-check">
+              <input
+                #themed
+                type="checkbox"
+                [checked]="badgeThemed()"
+                (change)="badgeThemed.set(themed.checked)"
+              />
+              <span>{{ BADGE_IN_THEME }}</span>
+            </label>
             @if (badgeState() === 'missing') {
               <p class="share-none">{{ NO_BADGE }}</p>
             } @else {
@@ -292,8 +328,30 @@ export class Share {
   protected readonly id = `share-${count++}`;
   protected readonly open = signal(false);
 
-  /** The theme the card is shown and offered in: the operating system's, at first. */
-  protected readonly theme = signal<Theme>(this.preferred());
+  /** The theme the card is shown and offered in: BuhTig's default, at first. */
+  protected readonly theme = signal<Theme>('default');
+
+  /** Whether the card is light or dark, but in the user's own colors: the system's, at first. */
+  protected readonly mode = signal<Mode>(this.preferred());
+
+  /** The colors of the user's own that the browser keeps (FR-SHARE-14). */
+  protected readonly cardColors = inject(CardColors);
+
+  /** The user's own colors: those the browser keeps, or else the light or dark theme's. */
+  protected readonly ownColors = computed<Colors>(
+    () => this.cardColors.colors() ?? SEEDS[this.mode()],
+  );
+
+  /**
+   * What asks for the card's theme in its URL, such as `theme=contrast-dark`, or for the user's
+   * own colors, such as `bg=0d1117&fg=e6edf3&accent=2f81f7`.
+   */
+  private readonly themeQuery = computed(() => {
+    const theme = this.theme();
+    return theme === 'custom'
+      ? colorQuery(this.ownColors())
+      : `theme=${themeName(theme, this.mode())}`;
+  });
 
   /** How the card is laid out. */
   protected readonly layout = signal<Layout>('large');
@@ -303,7 +361,7 @@ export class Share {
    * theme and layout.
    */
   protected readonly state = linkedSignal<string, Loading>({
-    source: computed(() => `${this.theme()} ${this.layout()}`),
+    source: computed(() => `${this.themeQuery()} ${this.layout()}`),
     computation: (_, previous) => (previous?.value === 'missing' ? 'missing' : 'loading'),
   });
 
@@ -329,9 +387,21 @@ export class Share {
   protected readonly metric = signal<Metric>('stars');
   protected readonly format = signal<CodeFormat>('markdown');
 
-  /** Whether the badge of the figure has loaded, or is missing, which it is of every figure. */
-  protected readonly badgeState = linkedSignal<Metric, Loading>({
-    source: this.metric,
+  /**
+   * Whether the badge is in the card's theme, rather than in BuhTig's colors, which read on light
+   * and dark pages alike (FR-SHARE-07).
+   */
+  protected readonly badgeThemed = signal(false);
+
+  /** What the badge's URL asks for of its colors: nothing, or the card's theme. */
+  private readonly badgeQuery = computed(() => (this.badgeThemed() ? `?${this.themeQuery()}` : ''));
+
+  /**
+   * Whether the badge of the figure, in its colors, has loaded, or is missing, which it is of every
+   * figure.
+   */
+  protected readonly badgeState = linkedSignal<string, Loading>({
+    source: computed(() => `${this.metric()}.svg${this.badgeQuery()}`),
     computation: (_, previous) => (previous?.value === 'missing' ? 'missing' : 'loading'),
   });
 
@@ -344,7 +414,7 @@ export class Share {
     if (this.kind() !== 'repository' || card === undefined) {
       return undefined;
     }
-    const path = `/-/badge${card}/${this.metric()}.svg`;
+    const path = `/-/badge${card}/${this.metric()}.svg${this.badgeQuery()}`;
     const alt = badgeAlt(this.metric(), this.name());
     const [src, href] = [`${this.origin()}${path}`, `${this.origin()}${card}`];
     const code =
@@ -360,31 +430,55 @@ export class Share {
     if (card === undefined) {
       return undefined;
     }
-    const svg = `/-/card${card}?theme=${this.theme()}${this.compact()}`;
+    const svg = `/-/card${card}?${this.themeQuery()}${this.compact()}`;
     return { svg, png: `${svg}&format=png` };
   });
 
   /**
+   * The kinds of code offered for the card: HTML that follows the reader's system only in a theme
+   * of BuhTig's, which has a light and a dark version.
+   */
+  protected readonly cardFormats = computed(() =>
+    this.theme() === 'custom'
+      ? this.allCardFormats.filter((option) => option.format !== 'picture')
+      : this.allCardFormats,
+  );
+
+  /** The kind of code offered for the card: the one chosen, or HTML if that is not offered. */
+  protected readonly offeredFormat = computed<CardFormat>(() => {
+    const format = this.cardFormat();
+    return this.cardFormats().some((option) => option.format === format) ? format : 'html';
+  });
+
+  /**
    * The code that shows the card on another site, linked to the dashboard, in the layout and, but
-   * for the code that follows the reader's theme, in the theme; or `undefined` if there is no card
-   * to show there.
+   * for the code that follows the reader's system, in the theme and the mode; or `undefined` if
+   * there is no card to show there.
    */
   protected readonly cardCode = computed(() => {
     const card = this.card();
     if (card === undefined || !this.embeds) {
       return undefined;
     }
-    const src = (theme: Theme) =>
+    const theme = this.theme();
+    // The light theme is the card's own, which its URL need not ask for.
+    const colors = (mode: Mode) =>
+      theme === 'custom'
+        ? colorQuery(this.ownColors())
+        : themeName(theme, mode) === 'light'
+          ? ''
+          : `theme=${themeName(theme, mode)}`;
+    const src = (mode: Mode) =>
       `${this.origin()}/-/card${card}${query([
-        theme === 'dark' ? 'theme=dark' : '',
+        colors(mode),
         this.layout() === 'compact' ? 'layout=compact' : '',
       ])}`;
     const [alt, href] = [this.alt(), `${this.origin()}${card}`];
-    switch (this.cardFormat()) {
+    switch (this.offeredFormat()) {
       case 'markdown':
-        return `[![${markdown(alt)}](${src(this.theme())})](${href})`;
+        return `[![${markdown(alt)}](${src(this.mode())})](${href})`;
       case 'html':
-        return `<a href="${html(href)}"><img src="${html(src(this.theme()))}" alt="${html(alt)}"></a>`;
+        return `<a href="${html(href)}"><img src="${html(src(this.mode()))}" alt="${html(alt)}"></a>`;
       case 'picture':
         return (
           `<a href="${html(href)}"><picture>` +
@@ -399,8 +493,13 @@ export class Share {
     typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function';
 
   protected readonly themes: { theme: Theme; label: string }[] = [
-    { theme: 'light', label: LIGHT },
-    { theme: 'dark', label: DARK },
+    ...STYLES.map((style) => ({ theme: style, label: THEMES[style] })),
+    { theme: 'custom', label: THEMES.custom },
+  ];
+
+  protected readonly modes: { mode: Mode; label: string }[] = [
+    { mode: 'light', label: LIGHT },
+    { mode: 'dark', label: DARK },
   ];
 
   protected readonly layouts: { layout: Layout; label: string }[] = [
@@ -408,7 +507,7 @@ export class Share {
     { layout: 'compact', label: COMPACT },
   ];
 
-  protected readonly cardFormats: { format: CardFormat; label: string }[] = [
+  private readonly allCardFormats: { format: CardFormat; label: string }[] = [
     { format: 'markdown', label: MARKDOWN },
     { format: 'html', label: HTML },
     { format: 'picture', label: BOTH_THEMES },
@@ -448,12 +547,15 @@ export class Share {
   }
 
   /**
-   * The name a downloaded card is saved under, such as `owner-repo-dark.png`, or
-   * `owner-repo-compact-dark.png` if compact.
+   * The name a downloaded card is saved under, after its theme, such as `owner-repo-dark.png`,
+   * `owner-repo-compact-contrast-dark.png` if compact, or `owner-repo-custom.png` in the user's
+   * own colors.
    */
   protected file(extension: 'png' | 'svg'): string {
     const layout = this.layout() === 'compact' ? '-compact' : '';
-    return `${this.name().replace('/', '-')}${layout}-${this.theme()}.${extension}`;
+    const theme = this.theme();
+    const named = theme === 'custom' ? theme : themeName(theme, this.mode());
+    return `${this.name().replace('/', '-')}${layout}-${named}.${extension}`;
   }
 
   /** What a card's URL adds to choose the layout: nothing for the large card. */
@@ -509,7 +611,7 @@ export class Share {
     );
   }
 
-  private preferred(): Theme {
+  private preferred(): Mode {
     const view = this.document.defaultView;
     // Not every environment has `matchMedia`; the tests' jsdom has none.
     return typeof view?.matchMedia === 'function' &&
@@ -523,6 +625,7 @@ export class Share {
   protected readonly COPY_LINK = COPY_LINK;
   protected readonly CARD = CARD;
   protected readonly CARD_THEME = CARD_THEME;
+  protected readonly CARD_MODE = CARD_MODE;
   protected readonly CARD_LAYOUT = CARD_LAYOUT;
   protected readonly CARD_CODE_FORMAT = CARD_CODE_FORMAT;
   protected readonly COPY_IMAGE = COPY_IMAGE;
@@ -531,6 +634,7 @@ export class Share {
   protected readonly NO_CARD = NO_CARD;
   protected readonly BADGE = BADGE;
   protected readonly BADGE_FIGURE = BADGE_FIGURE;
+  protected readonly BADGE_IN_THEME = BADGE_IN_THEME;
   protected readonly NO_BADGE = NO_BADGE;
   protected readonly EMBED_CODE = EMBED_CODE;
   protected readonly CODE_FORMAT = CODE_FORMAT;

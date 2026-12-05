@@ -227,9 +227,42 @@ export const DONE = 'Done';
 
 /** FR-SHARE-01: the dashboard's summary card, large or compact, in the light or the dark theme. */
 export const CARD = 'Summary card';
-export const CARD_THEME = 'Theme of the summary card';
+export const CARD_MODE = 'Light or dark summary card';
 export const LIGHT = 'Light';
 export const DARK = 'Dark';
+
+/** FR-SHARE-12: BuhTig's themes for cards and badges, and the user's own colors. */
+export const CARD_THEME = 'Theme of the summary card';
+export const THEMES = {
+  default: 'Default',
+  contrast: 'High contrast',
+  muted: 'Muted',
+  glass: 'Glass',
+  custom: 'Custom',
+} as const;
+
+/** FR-SHARE-14: the editor of the user's own colors, and why it refuses some. */
+export const OWN_COLORS = 'Colors of your own';
+export const COLOR_NAMES = { bg: 'Background', fg: 'Text', accent: 'Accent' } as const;
+export function pickColor(name: string): string {
+  return `Pick the ${name.toLowerCase()} color`;
+}
+export const COLORS_HINT =
+  'Text and accent keep a contrast of 4.5:1 at least with the background, so that everyone ' +
+  'can read the card.';
+export function notAColor(name: string): string {
+  return `Enter the ${name.toLowerCase()} as six hexadecimal digits, such as 0d1117.`;
+}
+/** That the text or the accent reads too little on the background, at `contrast`. */
+export function tooLittleContrast(part: 'fg' | 'accent', contrast: number): string {
+  // Rounded down, so that what is refused never shows as 4.5:1.
+  const shown = (Math.floor(contrast * 10) / 10).toFixed(1);
+  return part === 'fg'
+    ? `The text has a contrast of only ${shown}:1 with the background. It needs 4.5:1 at ` +
+        'least, so that everyone can read it.'
+    : `The accent has a contrast of only ${shown}:1 with the background. It needs 4.5:1 at ` +
+        "least, since BuhTig's mark and a badge's figure are drawn with it.";
+}
 export const CARD_LAYOUT = 'Layout of the summary card';
 export const LARGE = 'Large';
 export const COMPACT = 'Compact';
@@ -250,6 +283,8 @@ export const NO_CARD =
 /** FR-SHARE-09: a repository's badges, and the code that shows one on another site. */
 export const BADGE = 'Badge';
 export const BADGE_FIGURE = 'Figure that the badge shows';
+/** FR-SHARE-07: the badge in the card's theme, rather than in colors that read on any page. */
+export const BADGE_IN_THEME = "In the summary card's theme";
 export const STARS = 'Stars';
 export const COMMITS = 'Commits';
 export const RELEASE = 'Release';

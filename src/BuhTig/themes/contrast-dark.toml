@@ -1,0 +1,7 @@
+# High contrast, dark: white on black, with a yellow accent, for readers who need the most
+# contrast on a dark page.
+bg = "#000000"
+fg = "#ffffff"
+muted = "#d0d0d0"
+border = "#ffffff"
+accent = "#ffd60a"

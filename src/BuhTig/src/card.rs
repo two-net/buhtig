@@ -4,7 +4,10 @@
 //! link-preview image (FR-NAV-06). A card is 1200 by 630 pixels, in the light theme, as an
 //! SVG, with all its figures, unless its query asks otherwise:
 //!
-//! - `?theme=dark` for the dark theme;
+//! - `?theme=dark` for the dark theme, or another of BuhTig's themes ([`theme`]), such as
+//!   `contrast`, `muted` or `glass`, each also dark, as `contrast-dark`;
+//! - `?bg=0d1117&fg=e6edf3&accent=2f81f7` for colors of the reader's own, in place of the
+//!   theme's, if they are legible together;
 //! - `?format=png` for a PNG, for the sites that take no SVG;
 //! - `?layout=compact` for a card 800 pixels wide, a README's column's width, and as tall as
 //!   what it shows;
@@ -24,7 +27,8 @@
 //! Cards are drawn in process (CON-06), in [`render`], which costs some CPU, so no more
 //! than [`RENDERS`] are drawn at once, and the last [`MEMO`] that were drawn are kept, to
 //! be served again while what they show has not changed (NFR-CAP-01), whatever their
-//! layout and figures.
+//! layout and figures. Those in colors of a reader's own, of which there may be many more,
+//! are kept apart, the last [`CUSTOM_MEMO`] of them, so that they never push out the others.
 //!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
@@ -32,6 +36,7 @@ pub mod badge;
 mod draw;
 pub mod refresh;
 mod render;
+mod theme;
 
 pub(crate) use render::{HEIGHT, WIDTH};
 
@@ -56,6 +61,7 @@ use crate::repositories::{self, is_repository_name, names, status, text};
 use crate::{github, organizations};
 use refresh::{Read, Refresher, Resource};
 use render::drawable;
+use theme::{Asked, Palette};
 
 /// Where cards are, before their dashboard's path.
 const PREFIX: &str = "/-/card";
@@ -63,8 +69,11 @@ const PREFIX: &str = "/-/card";
 /// The most cards drawn at once.
 const RENDERS: usize = 2;
 
-/// How many of the cards last drawn are kept.
+/// How many of the cards last drawn in BuhTig's themes are kept.
 const MEMO: usize = 64;
+
+/// How many of the cards last drawn in colors of a reader's own are kept, apart from those.
+const CUSTOM_MEMO: usize = 16;
 
 /// The longest that those who fetch a card or a badge may keep it, if `cache.ttl` is
 /// longer.
@@ -251,13 +260,6 @@ fn compact(number: u64) -> String {
     unreachable!("the last unit takes any number")
 }
 
-/// The theme a card is drawn in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Theme {
-    Light,
-    Dark,
-}
-
 /// The kind of image a card is served as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -310,7 +312,9 @@ impl Show {
 /// What a card's query asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Options {
-    theme: Theme,
+    palette: Palette,
+    /// Whether its colors are, some of them, the reader's own.
+    custom: bool,
     format: Format,
     layout: Layout,
     show: Show,
@@ -320,7 +324,9 @@ struct Options {
 /// How a card is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Look {
-    theme: Theme,
+    palette: Palette,
+    /// Whether its colors are, some of them, the reader's own.
+    custom: bool,
     format: Format,
     layout: Layout,
     /// Whether it enters with motion, as an SVG.
@@ -428,43 +434,70 @@ async fn wanted<T>(wanted: bool, read: impl Future<Output = Option<T>>) -> Optio
 }
 
 /// Images drawn in process, such as cards and badges, each `K` once while it is among the
-/// last `memo` drawn, and no more than [`RENDERS`] at once (NFR-CAP-01).
+/// last drawn, and no more than [`RENDERS`] at once (NFR-CAP-01). Those in colors of a
+/// reader's own are kept apart from those in BuhTig's themes, so that however many there
+/// are, they never push out those that READMEs show (FR-SHARE-13).
 struct Drawer<K, V> {
-    memo: usize,
     renders: Semaphore,
-    /// The images last drawn, the last last.
-    drawn: Mutex<VecDeque<(K, V)>>,
+    /// The images last drawn in BuhTig's themes.
+    themed: Memo<K, V>,
+    /// The images last drawn in colors of a reader's own.
+    custom: Memo<K, V>,
 }
 
 impl<K: Clone + PartialEq + Send + 'static, V: Clone + Send + 'static> Drawer<K, V> {
-    fn new(memo: usize) -> Drawer<K, V> {
+    /// A drawer that keeps the last `themed` images drawn in BuhTig's themes, and the last
+    /// `custom` drawn in colors of a reader's own.
+    fn new(themed: usize, custom: usize) -> Drawer<K, V> {
         Drawer {
-            memo,
             renders: Semaphore::new(RENDERS),
-            drawn: Mutex::new(VecDeque::with_capacity(memo)),
+            themed: Memo::new(themed),
+            custom: Memo::new(custom),
         }
     }
 
-    /// The image of `key`, drawn by `draw` unless it was lately, or why it cannot be.
+    /// The image of `key`, in colors of a reader's own if it is `custom`, drawn by `draw`
+    /// unless it was lately, or why it cannot be.
     async fn image(
         &self,
         key: K,
+        custom: bool,
         draw: impl FnOnce(&K) -> Result<V, String> + Send + 'static,
     ) -> Result<V, String> {
-        if let Some(image) = self.drawn(&key) {
+        let memo = match custom {
+            true => &self.custom,
+            false => &self.themed,
+        };
+        if let Some(image) = memo.drawn(&key) {
             return Ok(image);
         }
         let _permit = self.renders.acquire().await.expect("never closed");
         // Another request may have drawn it while this one waited.
-        if let Some(image) = self.drawn(&key) {
+        if let Some(image) = memo.drawn(&key) {
             return Ok(image);
         }
         let drawing = key.clone();
         let image = tokio::task::spawn_blocking(move || draw(&drawing))
             .await
             .map_err(|error| error.to_string())??;
-        self.keep(key, image.clone());
+        memo.keep(key, image.clone());
         Ok(image)
+    }
+}
+
+/// The images last drawn, `size` of them at most.
+struct Memo<K, V> {
+    size: usize,
+    /// The last last.
+    drawn: Mutex<VecDeque<(K, V)>>,
+}
+
+impl<K: PartialEq, V: Clone> Memo<K, V> {
+    fn new(size: usize) -> Memo<K, V> {
+        Memo {
+            size,
+            drawn: Mutex::new(VecDeque::with_capacity(size)),
+        }
     }
 
     /// The image of `key`, if it was drawn lately, which is then the last drawn.
@@ -477,13 +510,22 @@ impl<K: Clone + PartialEq + Send + 'static, V: Clone + Send + 'static> Drawer<K,
         Some(image)
     }
 
-    /// Keeps the image of `key`, in place of the one drawn longest ago if there are `memo`.
+    /// Keeps the image of `key`, in place of the one drawn longest ago if there are `size`.
     fn keep(&self, key: K, image: V) {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-        if drawn.len() == self.memo {
+        if drawn.len() == self.size {
             drawn.pop_front();
         }
         drawn.push_back((key, image));
+    }
+
+    /// How many images it keeps.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.drawn
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
     }
 }
 
@@ -511,7 +553,7 @@ impl Cards {
             refresher,
             public_url,
             animations,
-            drawer: Drawer::new(MEMO),
+            drawer: Drawer::new(MEMO, CUSTOM_MEMO),
         }
     }
 
@@ -724,14 +766,15 @@ impl Cards {
             return status(StatusCode::NOT_FOUND);
         };
         let look = Look {
-            theme: options.theme,
+            palette: options.palette,
+            custom: options.custom,
             format: options.format,
             layout: options.layout,
             animated: options.animate && self.animations,
         };
         let drawn = self
             .drawer
-            .image((card, look), |(card, look)| draw(card, *look))
+            .image((card, look), look.custom, |(card, look)| draw(card, *look))
             .await;
         match drawn {
             Ok(Drawn { image, policy }) => {
@@ -748,7 +791,7 @@ impl Cards {
 
 /// `card` drawn as `look` says.
 fn draw(card: &Card, look: Look) -> Result<Drawn, String> {
-    let drawing = draw::source(card, look.theme, look.layout, look.animated);
+    let drawing = draw::source(card, look.palette, look.layout, look.animated);
     match look.format {
         Format::Svg => {
             let style = drawing.style.as_deref();
@@ -839,20 +882,24 @@ pub(crate) fn image_url(public_url: &Url, path: &str) -> Option<Url> {
 
 /// What a card's query asks for, of a resource whose card has `figures`: light, SVG, large,
 /// with all of them and still, unless it says otherwise. `None` if it asks for what there is
-/// not, such as a theme or a figure, or for a PNG that moves. Other parameters are let be,
-/// such as those that README authors add to have an image fetched anew.
+/// not, such as a theme or a figure, for colors that are not legible together, or for a PNG
+/// that moves. Other parameters are let be, such as those that README authors add to have
+/// an image fetched anew.
 fn options(query: Option<&str>, figures: &[&str]) -> Option<Options> {
+    let mut asked = Asked::default();
     let mut options = Options {
-        theme: Theme::Light,
+        palette: theme::light(),
+        custom: false,
         format: Format::Svg,
         layout: Layout::Large,
         show: Show::ALL,
         animate: false,
     };
     for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+        if asked.read(&key, &value)? {
+            continue;
+        }
         match (key.as_ref(), value.as_ref()) {
-            ("theme", "light") => options.theme = Theme::Light,
-            ("theme", "dark") => options.theme = Theme::Dark,
             ("format", "svg") => options.format = Format::Svg,
             ("format", "png") => options.format = Format::Png,
             ("layout", "large") => options.layout = Layout::Large,
@@ -860,10 +907,12 @@ fn options(query: Option<&str>, figures: &[&str]) -> Option<Options> {
             ("animate", "0") => options.animate = false,
             ("animate", "1") => options.animate = true,
             ("show", list) => options.show = Show::of(list, figures)?,
-            ("theme" | "format" | "layout" | "animate", _) => return None,
+            ("format" | "layout" | "animate", _) => return None,
             _ => {}
         }
     }
+    options.palette = asked.palette()?;
+    options.custom = asked.custom();
     // A PNG cannot move.
     (!(options.animate && options.format == Format::Png)).then_some(options)
 }
@@ -1390,7 +1439,8 @@ mod tests {
         assert_eq!(stub.urls().len(), seeded + 1);
         for file in ["stars.svg", "commits.svg", "release.svg", "pulls.svg"] {
             let names = ("acme".to_owned(), "widget".to_owned(), file.to_owned());
-            let response = badge::repository(State(Some(badges.clone())), Path(names)).await;
+            let response =
+                badge::repository(State(Some(badges.clone())), Path(names), RawQuery(None)).await;
             assert_eq!(response.status(), StatusCode::OK, "{file}");
         }
         let (status, _, _) = card(&cards, "acme", "widget", "").await;
@@ -1628,7 +1678,57 @@ mod tests {
                 "{query}"
             );
         }
-        assert_eq!(cards.drawer.drawn.lock().unwrap().len(), 3);
+        assert_eq!(cards.drawer.themed.len(), 3);
+    }
+
+    /// FR-SHARE-12 and FR-SHARE-13: a card is drawn in any of BuhTig's themes, or in colors
+    /// of the reader's own, which are kept apart from the others.
+    #[tokio::test]
+    async fn cards_are_drawn_in_each_theme_and_in_colors_of_one_s_own() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        view_repository(&cache, "acme", "widget", true).await;
+        let card = cards.repository("acme", "widget", Show::ALL).await;
+        // The color at the top left, and at the bottom left, within the border.
+        let corners = async |query: &str| {
+            let (status, _, png) = body(cards.serve(card.clone(), asked(query)).await).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            let png = Pixmap::decode_png(&png).unwrap();
+            [8, png.height() - 8].map(|y| {
+                let pixel = png.pixel(8, y).unwrap();
+                format!(
+                    "#{:02x}{:02x}{:02x}",
+                    pixel.red(),
+                    pixel.green(),
+                    pixel.blue()
+                )
+            })
+        };
+        for (name, palette) in theme::all() {
+            let [top, bottom] = corners(&format!("format=png&theme={name}")).await;
+            assert_eq!(top, palette.bg.to_string(), "{name}");
+            match palette.bg_end {
+                // It shades from top to bottom, nearly all the way.
+                Some(end) => assert_ne!(bottom, top, "{name}: {end}"),
+                None => assert_eq!(bottom, top, "{name}"),
+            }
+        }
+        assert_eq!(cards.drawer.themed.len(), theme::all().len());
+        assert_eq!(cards.drawer.custom.len(), 0);
+        let own = "format=png&theme=glass&bg=0d1117&fg=e6edf3&accent=2f81f7";
+        assert_eq!(corners(own).await, ["#0d1117", "#0d1117"]);
+        // The theme's accent stays, which must read on the reader's background too.
+        assert_eq!(
+            options(Some("bg=0d1117&fg=e6edf3"), &REPOSITORY_FIGURES),
+            None
+        );
+        let query = asked("theme=dark&bg=161b22&fg=e6edf3");
+        let (_, _, svg) = body(cards.serve(card.clone(), query).await).await;
+        let svg = String::from_utf8(svg.to_vec()).unwrap();
+        assert!(svg.contains("#161b22") && svg.contains("#e6edf3"), "{svg}");
+        assert!(svg.contains("#4493f8"), "{svg}");
+        assert_eq!(cards.drawer.themed.len(), theme::all().len());
+        assert_eq!(cards.drawer.custom.len(), 2);
     }
 
     /// FR-SHARE-01: a compact card is a README's column's width, and as tall as what it
@@ -1739,6 +1839,8 @@ mod tests {
         view_repository(&cache, "acme", "widget", true).await;
         for query in [
             "theme=sepia",
+            "bg=0D1117",
+            "fg=777777",
             "layout=tiny",
             "show=stars,watchers",
             "show=top",
@@ -1773,7 +1875,7 @@ mod tests {
         );
         let (_, _, again) = body(cards.serve(card.clone(), png).await).await;
         assert_eq!(first, again);
-        assert_eq!(cards.drawer.drawn.lock().unwrap().len(), 1);
+        assert_eq!(cards.drawer.themed.len(), 1);
         let (status, headers, _) = body(cards.serve(None, png).await).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
@@ -1797,7 +1899,8 @@ mod tests {
             day: day.to_string(),
         };
         let look = Look {
-            theme: Theme::Light,
+            palette: theme::light(),
+            custom: false,
             format: Format::Svg,
             layout: Layout::Large,
             animated: false,
@@ -1806,15 +1909,39 @@ mod tests {
             image: Bytes::new(),
             policy: None,
         };
+        let themed = &cards.drawer.themed;
         for day in 0..=MEMO {
-            cards.drawer.keep((card(day), look), drawn.clone());
+            themed.keep((card(day), look), drawn.clone());
         }
-        assert!(cards.drawer.drawn(&(card(0), look)).is_none());
-        assert!(cards.drawer.drawn(&(card(1), look)).is_some());
+        assert!(themed.drawn(&(card(0), look)).is_none());
+        assert!(themed.drawn(&(card(1), look)).is_some());
         // That one is now the last drawn, so it stays when another is kept.
-        cards.drawer.keep((card(MEMO + 1), look), drawn);
-        assert!(cards.drawer.drawn(&(card(1), look)).is_some());
-        assert!(cards.drawer.drawn(&(card(2), look)).is_none());
+        themed.keep((card(MEMO + 1), look), drawn.clone());
+        assert!(themed.drawn(&(card(1), look)).is_some());
+        assert!(themed.drawn(&(card(2), look)).is_none());
+        // However many cards in colors of readers' own are drawn, fewer are kept, and none
+        // of those in BuhTig's themes is pushed out.
+        let own = |blue: usize| Look {
+            palette: theme::light()
+                .with(
+                    Some(theme::Color::parse(&format!("ffff{blue:02x}")).unwrap()),
+                    None,
+                    None,
+                )
+                .unwrap(),
+            custom: true,
+            ..look
+        };
+        for blue in 0..=CUSTOM_MEMO {
+            cards
+                .drawer
+                .custom
+                .keep((card(0), own(blue)), drawn.clone());
+        }
+        assert_eq!(cards.drawer.custom.len(), CUSTOM_MEMO);
+        assert!(cards.drawer.custom.drawn(&(card(0), own(0))).is_none());
+        assert_eq!(themed.len(), MEMO);
+        assert!(themed.drawn(&(card(1), look)).is_some());
     }
 
     #[test]
@@ -1822,16 +1949,30 @@ mod tests {
         assert_eq!(
             options(None, &REPOSITORY_FIGURES),
             Some(Options {
-                theme: Theme::Light,
+                palette: theme::light(),
+                custom: false,
                 format: Format::Svg,
                 layout: Layout::Large,
                 show: Show::ALL,
                 animate: false,
             })
         );
-        assert_eq!(asked("theme=dark").theme, Theme::Dark);
+        assert_eq!(asked("theme=dark").palette, theme::named("dark").unwrap());
         let png = asked("format=png&theme=light&v=2");
-        assert_eq!((png.theme, png.format), (Theme::Light, Format::Png));
+        assert_eq!((png.palette, png.format), (theme::light(), Format::Png));
+        // Any of BuhTig's themes, and colors of the reader's own on top of one.
+        assert_eq!(
+            asked("theme=glass-dark").palette,
+            theme::named("glass-dark").unwrap()
+        );
+        assert!(!asked("theme=contrast").custom);
+        let own = asked("bg=0d1117&fg=e6edf3&accent=2f81f7&layout=compact");
+        assert!(own.custom);
+        assert_eq!(own.palette.bg.to_string(), "#0d1117");
+        assert_eq!(own.layout, Layout::Compact);
+        let accent = asked("accent=ff9e64&theme=dark");
+        assert_eq!(accent.palette.bg, theme::named("dark").unwrap().bg);
+        assert_eq!(accent.palette.accent.to_string(), "#ff9e64");
         assert_eq!(asked("layout=compact").layout, Layout::Compact);
         assert!(asked("animate=1").animate);
         assert!(!asked("animate=1&animate=0").animate);
@@ -1851,6 +1992,13 @@ mod tests {
             "theme=sepia",
             "format=gif",
             "theme=Dark",
+            "theme=glass-light",
+            "bg=0D1117",
+            "bg=#0d1117",
+            "fg=fff",
+            "fg=777777",
+            "accent=ffd60a",
+            "theme=dark&bg=ffffff",
             "layout=Compact",
             "show=Stars",
             "show=stars,,forks",

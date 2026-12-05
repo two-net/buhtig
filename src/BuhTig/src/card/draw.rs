@@ -1,7 +1,7 @@
 //! The SVG source of a summary card (FR-SHARE-02): BuhTig's mark and wordmark (CON-10), the
 //! resource's name and description, its figures, and its commit activity or most-starred
-//! repositories, above where its dashboard is. Its colors are the UI's, light or dark
-//! (`src/styles.css`), whose contrast `scripts/palette.test.mjs` checks (NFR-UX-02), and
+//! repositories, above where its dashboard is. Its colors are a theme's, BuhTig's own or with
+//! a reader's own colors ([`super::theme`]), each of which keeps its contrast (NFR-UX-02), and
 //! every figure is said in words beside its icon, not by color alone (NFR-UX-05).
 //!
 //! A large card is 1200 by 630 pixels, a link preview's size, with each part in its place
@@ -19,48 +19,15 @@
 use std::fmt::Write;
 
 use super::render::{DISPLAY, Face, HEIGHT, REGULAR, SEMIBOLD, TEXT, WIDTH, WORDMARK};
+use super::theme::{Color, Palette};
 use super::{
     ACTIVITY_NONE, AS_OF, Card, FORKS, ISSUES, LANGUAGE, Layout, MOST_STARRED, ORGANIZATION,
     Organization, PULLS, RELEASE, REPOSITORIES, REPOSITORY, Release, Repository, STARS, Subject,
-    Theme, activity, compact, released,
+    activity, compact, released,
 };
 
 /// The most-starred repositories that an organization's card shows.
 const TOP: usize = 5;
-
-/// A theme's colors, from the UI's (`src/styles.css`).
-pub(super) struct Palette {
-    /// `--bg`.
-    pub(super) bg: &'static str,
-    /// `--fg`.
-    pub(super) fg: &'static str,
-    /// `--fg-muted`.
-    pub(super) muted: &'static str,
-    /// `--border`.
-    pub(super) border: &'static str,
-    /// `--fg-accent`, which BuhTig's mark is on, as in the favicon.
-    pub(super) accent: &'static str,
-    /// `--s1`, the first of the charts' series.
-    pub(super) series: &'static str,
-}
-
-pub(super) const LIGHT: Palette = Palette {
-    bg: "#ffffff",
-    fg: "#1f2328",
-    muted: "#59636e",
-    border: "#d1d9e0",
-    accent: "#0969da",
-    series: "#2a78d6",
-};
-
-const DARK: Palette = Palette {
-    bg: "#0d1117",
-    fg: "#f0f6fc",
-    muted: "#9198a1",
-    border: "#3d444d",
-    accent: "#4493f8",
-    series: "#3987e5",
-};
 
 /// BuhTig's icons, as the UI draws them (`src/app/icon/icon.ts`), on a grid of 24.
 mod icons {
@@ -257,15 +224,11 @@ enum Below<'a> {
     Pills(&'static str, &'a [(String, u64)]),
 }
 
-/// The SVG source of `card` in `theme` and `layout`, with an entrance if it is `animated`.
-pub(super) fn source(card: &Card, theme: Theme, layout: Layout, animated: bool) -> Drawing {
+/// The SVG source of `card` in `palette` and `layout`, with an entrance if it is `animated`.
+pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bool) -> Drawing {
     let content = match &card.subject {
         Subject::Repository(repository) => repository_content(repository),
         Subject::Organization(organization) => organization_content(organization),
-    };
-    let palette = match theme {
-        Theme::Light => &LIGHT,
-        Theme::Dark => &DARK,
     };
     let (sizes, at) = match layout {
         Layout::Large => (&LARGE, LARGE_AT),
@@ -550,7 +513,7 @@ impl Motion {
 /// A card's SVG source, as it is written.
 struct Svg {
     out: String,
-    palette: &'static Palette,
+    palette: Palette,
     sizes: &'static Sizes,
     at: At,
     layout: Layout,
@@ -559,21 +522,42 @@ struct Svg {
 
 impl Svg {
     /// The source, with the card's size, which is known once all is written, and the CSS
-    /// of its entrance, if it has one.
+    /// of its entrance, if it has one. Its background shades from top to bottom if its
+    /// palette does.
     fn finish(self) -> Drawing {
         let (width, height) = (self.sizes.width, self.at.height);
         let mut source = String::with_capacity(self.out.len() + 512);
         let _ = write!(
             source,
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" \
-             viewBox=\"0 0 {width} {height}\" font-family=\"'{TEXT}'\">\
-             <rect width=\"{width}\" height=\"{height}\" fill=\"{}\"/>\
-             <rect x=\"1\" y=\"1\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"{}\" \
+             viewBox=\"0 0 {width} {height}\" font-family=\"'{TEXT}'\">",
+        );
+        let Palette {
+            bg, bg_end, border, ..
+        } = self.palette;
+        match bg_end {
+            Some(end) => {
+                let _ = write!(
+                    source,
+                    "<linearGradient id=\"bt-bg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\
+                     <stop offset=\"0\" stop-color=\"{bg}\"/><stop offset=\"1\" \
+                     stop-color=\"{end}\"/></linearGradient>\
+                     <rect width=\"{width}\" height=\"{height}\" fill=\"url(#bt-bg)\"/>"
+                );
+            }
+            None => {
+                let _ = write!(
+                    source,
+                    "<rect width=\"{width}\" height=\"{height}\" fill=\"{bg}\"/>"
+                );
+            }
+        }
+        let _ = write!(
+            source,
+            "<rect x=\"1\" y=\"1\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"{border}\" \
              stroke-width=\"2\"/>",
-            self.palette.bg,
             width - 2.0,
             height - 2.0,
-            self.palette.border,
         );
         source.push_str(&self.out);
         source.push_str("</svg>");
@@ -594,7 +578,7 @@ impl Svg {
         y: f32,
         size: f32,
         weight: u16,
-        fill: &str,
+        fill: Color,
         anchor: &str,
         text: &str,
     ) {
@@ -607,7 +591,7 @@ impl Svg {
     }
 
     /// `icon`, `size` pixels square, with its top left at `x`, `y`.
-    fn icon(&mut self, icon: &[&str], x: f32, y: f32, size: f32, stroke: &str) {
+    fn icon(&mut self, icon: &[&str], x: f32, y: f32, size: f32, stroke: Color) {
         let scale = size / 24.0;
         let _ = write!(
             self.out,
@@ -974,7 +958,7 @@ fn length(points: &[(f32, f32)]) -> f32 {
 
 /// BuhTig's mark, as its favicon draws it, `size` pixels square with its top left at `x`,
 /// `y`: a "B" in `bg` on a disc of `accent`.
-pub(super) fn mark(out: &mut String, x: f32, y: f32, size: f32, accent: &str, bg: &str) {
+pub(super) fn mark(out: &mut String, x: f32, y: f32, size: f32, accent: Color, bg: Color) {
     let _ = write!(
         out,
         "<g transform=\"translate({x} {y}) scale({})\">\

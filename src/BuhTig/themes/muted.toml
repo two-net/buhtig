@@ -1,0 +1,6 @@
+# Muted: soft ink on warm paper, with a slate accent, for pages that are quiet.
+bg = "#f2efe9"
+fg = "#3b3a37"
+muted = "#66625a"
+border = "#d6d0c4"
+accent = "#54627f"

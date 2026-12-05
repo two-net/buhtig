@@ -1,0 +1,6 @@
+# Muted, dark: warm grey on charcoal, with a pale slate accent, for quiet dark pages.
+bg = "#22211f"
+fg = "#dedad2"
+muted = "#a29d93"
+border = "#45423c"
+accent = "#9aa8c7"
