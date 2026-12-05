@@ -11,6 +11,7 @@ mod entity;
 mod github;
 mod health;
 mod housekeeping;
+mod milestones;
 mod navigation;
 mod organizations;
 mod preview;

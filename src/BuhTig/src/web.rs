@@ -116,6 +116,16 @@ pub fn router(
             "/-/card/orgs/{org}/insights",
             get(card::organization_highlights).with_state(cards.clone()),
         )
+        // Milestone cards (FR-SHARE-17), under `-`, which is no account's name, so that an
+        // organization's cannot be taken for a repository's.
+        .route(
+            "/-/card/-/milestone/{org}",
+            get(card::organization_milestone).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/-/milestone/{owner}/{repo}",
+            get(card::repository_milestone).with_state(cards.clone()),
+        )
         .route(
             "/-/card/-/compare/{*sides}",
             get(card::comparison).with_state(cards),

@@ -9,6 +9,8 @@ use std::time::Duration;
 use axum::http::Request;
 use axum::http::header::AUTHORIZATION;
 use reqwest::Method;
+use sea_orm::entity::prelude::ChronoUtc;
+use sea_orm::sea_query::prelude::chrono::{Months, TimeDelta};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -35,7 +37,8 @@ const APP: &str = "Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=";
 /// among Octo's repositories. `octo/leaky` is private too, yet GitHub gives it to any
 /// credential, as it might to one with more access than BuhTig asks for. `kin/open` is
 /// another account's public repository, to compare with Octo's. `octo/public` has open pull
-/// requests, commit activity and a punch card, and no release. Anything else is not found.
+/// requests, commit activity and a punch card, and no release. `kin/party` and the
+/// organization Fest both turned 4 two days ago. Anything else is not found.
 fn github() -> Arc<Stub> {
     Stub::new(|request: &Request<_>| {
         let pat = request
@@ -79,6 +82,18 @@ fn github() -> Arc<Stub> {
                 open["owner"] = json!({"login": "kin"});
                 answer(200, &[], &open.to_string())
             }
+            "/repos/kin/party" => {
+                let mut party = repository("party");
+                party["full_name"] = json!("kin/party");
+                party["owner"] = json!({"login": "kin"});
+                party["created_at"] = json!(four_years_ago());
+                answer(200, &[], &party.to_string())
+            }
+            "/orgs/fest" => {
+                let fest = json!({"login": "fest", "created_at": four_years_ago()});
+                answer(200, &[], &fest.to_string())
+            }
+            "/orgs/fest/repos" => answer(200, &[], "[]"),
             path => match path.strip_prefix("/repos/octo/") {
                 Some(name) if visible.contains(&name) || name == "leaky" => {
                     answer(200, &[], &repository(name).to_string())
@@ -87,6 +102,14 @@ fn github() -> Arc<Stub> {
             },
         }
     })
+}
+
+/// Four years and two days ago, in the format of GitHub's timestamps.
+fn four_years_ago() -> String {
+    (ChronoUtc::now() - TimeDelta::days(2))
+        .checked_sub_months(Months::new(48))
+        .unwrap()
+        .to_rfc3339()
 }
 
 /// Octo's repository `name`, as GitHub gives it: `secret` and `leaky` are private, and
@@ -821,6 +844,89 @@ async fn public_highlights_have_cards() {
     assert_eq!(served.stub.urls(), read);
 }
 
+/// FR-SHARE-17: in public mode, a dashboard with a recent milestone has a milestone card, as an
+/// SVG or a PNG, in any of BuhTig's themes or in colors of one's own, large alone, drawn from
+/// the shared cache, which asks GitHub nothing. One that has no recent milestone, a private
+/// one, and one that no one opened have none. The stat cards say what round numbers their
+/// figures passed: none on a first fetch.
+#[tokio::test(flavor = "multi_thread")]
+async fn public_milestones_have_cards() {
+    let served = serve("public").await;
+    for path in ["/-/card/-/milestone/kin/party", "/-/card/-/milestone/fest"] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 404, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    assert!(served.stub.urls().is_empty());
+    for path in [
+        "/-/api/repositories/kin/party",
+        "/-/api/organizations/fest",
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/octo/leaky",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let stats = served
+        .get(&VISITOR, "/-/api/organizations/fest/stats")
+        .await;
+    assert_eq!(stats.json()["passed"], json!({}), "{stats:?}");
+    let read = served.stub.urls();
+    for (path, content_type) in [
+        ("/-/card/-/milestone/kin/party", "image/svg+xml"),
+        (
+            "/-/card/-/milestone/fest?theme=dark&format=png",
+            "image/png",
+        ),
+        (
+            "/-/card/-/milestone/kin/party?bg=0d1117&fg=e6edf3&accent=2f81f7&v=2",
+            "image/svg+xml",
+        ),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        assert_eq!(image.content_type.as_deref(), Some(content_type), "{path}");
+        assert_eq!(
+            image.cache_control.as_deref(),
+            Some("public, max-age=300, stale-while-revalidate=86400"),
+            "{path}"
+        );
+        assert!(!image.headers.contains_key("set-cookie"), "{path}");
+        match content_type {
+            "image/png" => {
+                let png = resvg::tiny_skia::Pixmap::decode_png(&image.bytes).unwrap();
+                assert_eq!((png.width(), png.height()), (1200, 630), "{path}");
+            }
+            _ => {
+                let svg = String::from_utf8(image.bytes).unwrap();
+                let title = "<title>Milestone card of the GitHub repository kin/party: 4 years \
+                             on GitHub, on ";
+                assert!(svg.starts_with("<svg role=\"img\""), "{path}");
+                assert!(svg.contains(title), "{path}: {svg}");
+            }
+        }
+    }
+    for (path, status) in [
+        ("/-/card/-/milestone/kin/party?layout=compact", 400),
+        ("/-/card/-/milestone/kin/party?layout=portrait", 400),
+        ("/-/card/-/milestone/kin/party?animate=1", 400),
+        ("/-/card/-/milestone/fest?show=stars", 400),
+        ("/-/card/-/milestone/fest?theme=sepia", 400),
+        ("/-/card/-/milestone/-kin/party", 400),
+        ("/-/card/-/milestone/-fest", 400),
+        // No milestone of it is recent.
+        ("/-/card/-/milestone/octo/public", 404),
+        ("/-/card/-/milestone/octo/leaky", 404),
+        ("/-/card/-/milestone/octo/secret", 404),
+        ("/-/card/-/milestone/kin/unopened", 404),
+        ("/-/card/-/milestone/hubot", 404),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, status, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    assert_eq!(served.stub.urls(), read);
+}
+
 /// FR-SHARE-15: in public mode, a comparison of two public repositories that were opened has
 /// a card, as an SVG or a PNG, in any of BuhTig's themes or in colors of one's own, large
 /// alone, which reads what its sides' own cards would. A comparison with a private side, or
@@ -1100,6 +1206,8 @@ async fn private_mode_has_no_cards_nor_badges() {
         "/-/card/octo/public/pulse",
         "/-/card/orgs/octo/insights",
         "/-/card/-/compare/octo/public...kin/open",
+        "/-/card/-/milestone/kin/party",
+        "/-/card/-/milestone/fest",
         "/-/badge/octo/public/stars.svg",
     ] {
         let answer = served.get(&VISITOR, path).await;
@@ -1110,6 +1218,10 @@ async fn private_mode_has_no_cards_nor_badges() {
     assert_eq!(public.status, 200, "{public:?}");
     let open = served.get(&mona, "/-/api/repositories/kin/open").await;
     assert_eq!(open.status, 200, "{open:?}");
+    for path in ["/-/api/repositories/kin/party", "/-/api/organizations/fest"] {
+        let answer = served.get(&mona, path).await;
+        assert_eq!(answer.status, 200, "{path}: {answer:?}");
+    }
     let highlights = served
         .get(&mona, "/-/api/repositories/octo/public/highlights")
         .await;
@@ -1121,6 +1233,8 @@ async fn private_mode_has_no_cards_nor_badges() {
         "/-/card/octo/public/pulse?layout=portrait&format=png",
         "/-/card/orgs/octo/insights",
         "/-/card/-/compare/octo/public...kin/open",
+        "/-/card/-/milestone/kin/party",
+        "/-/card/-/milestone/fest",
         "/-/badge/octo/public/stars.svg",
     ] {
         assert_eq!(served.get(&mona, path).await.status, 404, "{path}");

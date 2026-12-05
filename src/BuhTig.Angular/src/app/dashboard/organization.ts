@@ -101,7 +101,7 @@ export class OrganizationDashboard implements OrganizationData {
   protected readonly summary = this.followed.summary;
   protected readonly refreshing = this.followed.refreshing;
 
-  protected readonly organization = computed(() => this.summary()?.organization);
+  readonly organization = computed(() => this.summary()?.organization);
   readonly login = computed(() => this.organization()?.login ?? this.org());
   readonly displayName = computed(() => this.organization()?.displayName ?? this.login());
 

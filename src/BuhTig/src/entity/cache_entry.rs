@@ -37,6 +37,11 @@ pub struct Model {
     pub expires_at: DateTimeUtc,
     /// GitHub's validator, for conditional requests (FR-DATA-09).
     pub etag: Option<String>,
+    /// The round numbers that the figures of `data` passed, and when a fetch first saw
+    /// them past, as [`crate::milestones::Passed`] keeps them (FR-STRK-08): none of an entry
+    /// with no such figures, or none passed.
+    #[sea_orm(column_type = "JsonBinary")]
+    pub passed: Option<Json>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

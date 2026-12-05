@@ -1,12 +1,17 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { OPEN_ON_GITHUB, SHARE } from '../dashboard/messages';
 import { Repository } from '../dashboard/resources';
+import { Clock } from '../format/clock';
 import { Resource } from '../search/parse';
+import { Playful } from '../surprise/playful';
 import { RepositoryHead } from './head';
+
+/** Midday UTC on 6 December 2026. */
+const NOW = Date.UTC(2026, 11, 6, 12);
 
 @Component({
   imports: [RepositoryHead],
@@ -50,7 +55,12 @@ describe('RepositoryHead', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Clock, useValue: { now: signal(NOW) } },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Host);
@@ -61,6 +71,7 @@ describe('RepositoryHead', () => {
     http.match('/-/api/session');
     http.match('/-/api/shortcuts');
     http.verify();
+    localStorage.clear();
   });
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -163,5 +174,36 @@ describe('RepositoryHead', () => {
     fixture.componentInstance.highlights.set(true);
     await show({ visibility: 'private' });
     expect(await card()).toBeUndefined();
+  });
+
+  describe('on its anniversary (FR-PLAY-04)', () => {
+    /** The party hat over the avatar, once it has loaded, if it wears one. */
+    async function hat(): Promise<Element | null> {
+      for (const block of await fixture.getDeferBlocks()) {
+        await block.render(DeferBlockState.Complete);
+      }
+      return element().querySelector('.party-at app-season');
+    }
+
+    it('wears a party hat over the avatar in playful mode, for the eye alone', async () => {
+      TestBed.inject(Playful).set(true);
+      await show({ createdAt: new Date('2016-12-06T21:00:00Z') });
+      const decoration = await hat();
+      expect(decoration?.querySelector('svg.hat')).not.toBeNull();
+      expect(decoration?.getAttribute('aria-hidden')).toBe('true');
+      // Its name reads as it always does.
+      expect(element().querySelector('h1')?.textContent?.trim()).toBe('Widget');
+    });
+
+    it('wears none out of playful mode, nor on other days', async () => {
+      await show({ createdAt: new Date('2016-12-06T21:00:00Z') });
+      expect(await hat()).toBeNull();
+      TestBed.inject(Playful).set(true);
+      await show({ createdAt: new Date('2016-12-05T21:00:00Z') });
+      expect(await hat()).toBeNull();
+      // Nor on the day it was created.
+      await show({ createdAt: new Date('2026-12-06T01:00:00Z') });
+      expect(await hat()).toBeNull();
+    });
   });
 });

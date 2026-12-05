@@ -140,7 +140,8 @@ pub async fn summary(
 ///
 /// ```json
 /// {"repositories": …, "private": …, "internal": …, "stars": …, "forks": …,
-///  "open_issues_and_pull_requests": …, "top_language": "Rust" | null, "truncated": false}
+///  "open_issues_and_pull_requests": …, "top_language": "Rust" | null, "truncated": false,
+///  "passed": {"stars": {"round": 10000, "at": "2026-12-02T10:00:00.000Z"}}}
 /// ```
 ///
 /// The figures are over the organization's repositories that the viewer may see, of which
@@ -148,7 +149,9 @@ pub async fn summary(
 /// figure, as GitHub counts them. `top_language` is the primary language of the most
 /// repositories, `null` if none has one. An organization with more than
 /// `limits.org_repositories` repositories is figured over that many, those pushed to most
-/// recently, and `truncated` then says so (FR-ORG-08).
+/// recently, and `truncated` then says so (FR-ORG-08). `passed` is, of its repositories and
+/// their stars, the highest round number that BuhTig saw each pass, and when, as the cache
+/// keeps them with the list (FR-STRK-08), or `{}`: none while the list is truncated.
 ///
 /// Its statuses are those of [`summary`], since it reads the organization first. A failure
 /// to read its repositories is 502.
@@ -157,8 +160,12 @@ pub async fn stats(
     viewer: Viewer,
     Path(org): Path<String>,
 ) -> Response {
-    match listed(&cache, viewer, &org).await {
-        Ok(list) => respond(figures(&list)),
+    match read_listed(&cache, viewer, &org).await {
+        Ok(list) => {
+            let mut figures = figures(&list.data);
+            figures["passed"] = list.passed.answer();
+            respond(figures)
+        }
         Err(code) => status(code),
     }
 }
@@ -701,6 +708,11 @@ fn members_path(viewer: &Viewer, login: &str) -> github::Path {
 /// those of [`summary`], since it reads the organization first, or 502 if the repositories
 /// cannot be read.
 async fn listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<List, StatusCode> {
+    read_listed(cache, viewer, org).await.map(|list| list.data)
+}
+
+/// The organization's repositories, as [`listed`] has them, as the cache has them.
+async fn read_listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<Cached<List>, StatusCode> {
     let organization = organization(cache, &viewer, org).await?.data;
     let login = login(&organization).ok_or(StatusCode::BAD_GATEWAY)?;
     // By the name GitHub gave, so that the list is cached once whatever case the dashboard
@@ -716,7 +728,7 @@ async fn listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<List, Status
             &REPOSITORY_FIELDS,
         )
         .await;
-    data(list).map(|list| list.data)
+    data(list)
 }
 
 /// The path of the list of the repositories of the organization `login`, as GitHub spells
@@ -1479,6 +1491,7 @@ mod tests {
             "open_issues_and_pull_requests": 19,
             "top_language": "Rust",
             "truncated": false,
+            "passed": {},
         });
         assert_eq!(
             ask(&cache, Api::Stats, "acme").await,
@@ -1518,6 +1531,7 @@ mod tests {
                     "open_issues_and_pull_requests": 0,
                     "top_language": null,
                     "truncated": false,
+                    "passed": {},
                 })
             )
         );
@@ -1541,6 +1555,7 @@ mod tests {
                     // Of one repository each, the first by name.
                     "top_language": "C",
                     "truncated": true,
+                    "passed": {},
                 })
             )
         );

@@ -1,11 +1,17 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Avatar } from '../avatar/avatar';
+import { RepositoryData } from '../dashboard/data';
 import { HeadActions } from '../dashboard/head-actions';
 import { dashboardLinks } from '../dashboard/links';
 import { Repository } from '../dashboard/resources';
+import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
+import { isAnniversary, latest } from '../milestones/milestones';
+import { repositoryMilestonesOf } from '../milestones/of-dashboard';
 import { Resource, dashboardPath } from '../search/parse';
+import { Playful } from '../surprise/playful';
+import { SeasonArt } from '../surprise/season';
 
 /** What a repository's visibility is called. */
 export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Internal' } as const;
@@ -14,16 +20,27 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
  * A repository's head (FR-REPO-01): the owner's avatar and the repository's name, badges for
  * its visibility, and for Archived and Template, and for Fork, with a link from Fork to the
  * parent's dashboard. Then when its data was fetched, Refresh and Pin, Share, with its summary card
- * if it is public (FR-SHARE-06), and its page on GitHub.
+ * if it is public (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), and
+ * its page on GitHub.
+ *
+ * On the day it turns a year older, in playful mode, the avatar wears a party hat, as the wordmark
+ * does on BuhTig's own (FR-PLAY-04), for the eye alone: the Overview's callout says it in words.
  */
 @Component({
   selector: 'app-repository-head',
-  imports: [Avatar, HeadActions, Icon, RouterLink],
+  imports: [Avatar, HeadActions, Icon, RouterLink, SeasonArt],
   template: `
     @let shown = repository();
     <div class="repohead">
       <div class="title">
-        <app-avatar [name]="owner()" [src]="shown.ownerAvatarUrl" [size]="24" [round]="true" />
+        <span class="party-at">
+          <app-avatar [name]="owner()" [src]="shown.ownerAvatarUrl" [size]="24" [round]="true" />
+          @if (party()) {
+            @defer (on immediate) {
+              <app-season class="party" season="anniversary" />
+            }
+          }
+        </span>
         <h1>
           <a [routerLink]="links.repository(shown.name)">{{ repo() }}</a>
         </h1>
@@ -42,6 +59,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
         [fetchedAt]="fetchedAt()"
         [roast]="roast()"
         [highlights]="highlights()"
+        [milestone]="milestone()"
         (refreshed)="refreshed.emit()"
       />
       @if (shown.parent; as parent) {
@@ -54,8 +72,23 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
       }
     </div>
   `,
+  styles: `
+    .party-at {
+      position: relative;
+      display: inline-flex;
+      flex: none;
+    }
+    .party {
+      font-size: 40px;
+    }
+  `,
 })
 export class RepositoryHead {
+  private readonly clock = inject(Clock);
+  private readonly playful = inject(Playful).enabled;
+  private readonly data = inject(RepositoryData, { optional: true });
+  private readonly milestones = this.data ? repositoryMilestonesOf(this.data) : undefined;
+
   protected readonly links = dashboardLinks();
   readonly repository = input.required<Repository>();
   /** The repository as the dashboard asked for it, with the names as its URL had them. */
@@ -83,6 +116,16 @@ export class RepositoryHead {
     this.repository().visibility === 'public'
       ? dashboardPath(this.asked() ?? this.resource())
       : undefined,
+  );
+
+  /** The latest of its recent milestones, whose card Share offers, if it is public. */
+  protected readonly milestone = computed(() =>
+    this.card() === undefined ? undefined : latest(this.milestones?.() ?? []),
+  );
+
+  /** Whether the avatar wears a party hat: in playful mode, on the repository's anniversary. */
+  protected readonly party = computed(
+    () => this.playful() && isAnniversary(this.repository().createdAt, this.clock.now()),
   );
 
   protected readonly VISIBILITY = VISIBILITY;

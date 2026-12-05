@@ -10,6 +10,8 @@ import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber } from '../format/format';
 import { Icon } from '../icon/icon';
+import { MilestoneCallouts } from '../milestones/callouts';
+import { organizationMilestonesOf } from '../milestones/of-dashboard';
 import { Enter } from '../motion/entrance';
 import { OrganizationRoast } from '../roast/organization';
 import { RoastOrToast } from '../roast/tone';
@@ -52,11 +54,12 @@ import { RepositoryCard, RepositoryRow } from './repository-row';
  * An organization's stat cards (FR-ORG-02), over the repositories the viewer may see: how many
  * there are, and how many of them are private or internal (FR-ORG-09), their stars, forks, open
  * issues and pull requests, their most used primary language, and the members the viewer may
- * see. The figures count up as the box comes into view (FR-ANIM-05).
+ * see. Below them, its recent milestones (FR-STRK-07, FR-STRK-08). The figures count up as the box
+ * comes into view (FR-ANIM-05).
  */
 @Component({
   selector: 'app-organization-pulse',
-  imports: [CompactNumber, Enter, Icon],
+  imports: [CompactNumber, Enter, Icon, MilestoneCallouts],
   template: `
     @let shown = stats();
     <section
@@ -131,6 +134,7 @@ import { RepositoryCard, RepositoryRow } from './repository-row';
       } @else {
         <div class="pad" aria-hidden="true"><span class="skel block pulse-skel"></span></div>
       }
+      <app-milestone-callouts [milestones]="milestones()" />
     </section>
   `,
   styles: '.pulse-skel { --sh: 70px; }',
@@ -140,6 +144,7 @@ export class OrganizationPulse {
   protected readonly statsLoader = this.data.stats();
   private readonly languages = this.data.languages();
   private readonly membersLoader = this.data.members();
+  protected readonly milestones = organizationMilestonesOf(this.data);
 
   protected readonly stats = computed(() => ready(this.statsLoader.state()));
   protected readonly failed = computed(() => this.statsLoader.state().status === 'error');

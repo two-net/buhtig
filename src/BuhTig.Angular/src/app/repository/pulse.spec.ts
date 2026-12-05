@@ -2,9 +2,16 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RepositoryData } from '../dashboard/data';
-import { IssuesAndPullRequests, Stats } from '../dashboard/resources';
+import {
+  Contributors,
+  IssuesAndPullRequests,
+  Releases,
+  Repository,
+  Stats,
+} from '../dashboard/resources';
 import { Clock } from '../format/clock';
-import { compactNumber, exactNumber, relativeTime } from '../format/format';
+import { compactNumber, exactNumber, monthDay, relativeTime } from '../format/format';
+import { MILESTONES } from '../milestones/messages';
 import { Load } from '../widget/load';
 import { FAILED } from '../widget/messages';
 import { issuesDescription, pullRequestsDescription } from './messages';
@@ -34,12 +41,18 @@ describe('RepositoryPulse', () => {
   const now = new Date('2026-10-22T12:00:00Z').getTime();
   const stats = signal<Load<Stats>>({ status: 'loading' });
   const issues = signal<Load<IssuesAndPullRequests>>({ status: 'loading' });
+  const contributors = signal<Load<Contributors>>({ status: 'loading' });
+  const releases = signal<Load<Releases>>({ status: 'loading' });
+  const repository = signal<Repository | undefined>(undefined);
   const retry = vi.fn();
   let fixture: ComponentFixture<RepositoryPulse>;
 
   beforeEach(async () => {
     stats.set({ status: 'loading' });
     issues.set({ status: 'loading' });
+    contributors.set({ status: 'loading' });
+    releases.set({ status: 'loading' });
+    repository.set(undefined);
     retry.mockClear();
     TestBed.configureTestingModule({
       providers: [
@@ -50,6 +63,9 @@ describe('RepositoryPulse', () => {
           useValue: {
             stats: () => ({ state: stats, retry }),
             issues: () => ({ state: issues, retry: () => {} }),
+            contributors: () => ({ state: contributors, retry: () => {} }),
+            releases: () => ({ state: releases, retry: () => {} }),
+            repository,
           },
         },
       ],
@@ -166,6 +182,67 @@ describe('RepositoryPulse', () => {
       recent: [],
     });
     expect(element().querySelector('.pulse-bars')).toBeNull();
+  });
+
+  it('calls out recent milestones, the latest first, once all that tells them is there (FR-STRK-07 to FR-STRK-09)', async () => {
+    const callouts = () =>
+      [...element().querySelectorAll('.callouts li')].map((callout) => shown(callout));
+    // Turned 10 two days ago.
+    repository.set({ createdAt: new Date('2016-10-20T08:00:00Z') } as Repository);
+    await answer({
+      ...STATS,
+      passed: {
+        stars: { round: 10_000, at: new Date('2026-10-22T03:00:00Z') },
+        // Too long ago.
+        forks: { round: 500, at: new Date('2026-09-01T03:00:00Z') },
+      },
+    });
+    releases.set({
+      status: 'ready',
+      data: {
+        count: 101,
+        releases: [
+          { tag: 'v2.0.1', number: 101, publishedAt: new Date('2026-10-21T09:00:00Z') },
+          { tag: 'v2.0.0', number: 100, publishedAt: new Date('2026-10-15T09:00:00Z') },
+          // Too long ago.
+          { tag: 'v1.9.0', number: 50, publishedAt: new Date('2026-08-15T09:00:00Z') },
+        ] as Releases['releases'],
+      },
+    });
+    await fixture.whenStable();
+    // Not until the contributors are there, so that they show at once.
+    expect(element().querySelector('.callouts')).toBeNull();
+
+    contributors.set({
+      status: 'ready',
+      data: {
+        contributors: [],
+        tooLarge: false,
+        count: 52,
+        passed: { contributors: { round: 50, at: new Date('2026-10-21T10:00:00Z') } },
+      },
+    });
+    await fixture.whenStable();
+    expect(element().querySelector('.callouts')?.getAttribute('aria-label')).toBe(MILESTONES);
+    expect(callouts()).toEqual([
+      'Passed 10,000 stars today',
+      `Passed 50 contributors on ${monthDay(new Date('2026-10-21T00:00:00Z'))}`,
+      '10 years old this week',
+      `100th release, v2.0.0, published on ${monthDay(new Date('2026-10-15T00:00:00Z'))}`,
+    ]);
+    // Each in words, beside an icon that says nothing more (FR-STRK-06).
+    for (const icon of element().querySelectorAll('.callouts app-icon')) {
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('calls out nothing when no milestone is recent, nor when the figures failed', async () => {
+    repository.set({ createdAt: new Date('2016-06-20T08:00:00Z') } as Repository);
+    stats.set({ status: 'error', failure: 'github' });
+    releases.set({ status: 'ready', data: { count: 0, releases: [] } });
+    contributors.set({ status: 'error', failure: 'github' });
+    await fixture.whenStable();
+    expect(element().querySelector('.callouts')).toBeNull();
   });
 
   it('says when the figures failed to load, and tries again (FR-REPO-09)', async () => {

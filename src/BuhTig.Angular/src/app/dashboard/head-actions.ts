@@ -2,6 +2,7 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
+import { Milestone } from '../milestones/milestones';
 import { LOAD_PAGE } from '../preload/preload';
 import { RoastToggle } from '../roast/toggle';
 import { Resource } from '../search/parse';
@@ -16,7 +17,8 @@ import { Share } from './share';
 /**
  * What a dashboard's head offers beside its resource: when its data was fetched (FR-DATA-06),
  * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), Share, with its summary card for
- * a public resource (FR-SHARE-06), or its Highlights' on them (FR-SHARE-16), Compare, with another
+ * a public resource (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), or
+ * its Highlights' on them (FR-SHARE-16), Compare, with another
  * resource of its kind (FR-COMP-02), and
  * its page on GitHub. On the Overview in playful mode, Roast or toast too (FR-ROAST-01). On
  * sample data, Roast or toast alone, as the rest is GitHub's or the server's (FR-DEMO-05): they
@@ -42,6 +44,7 @@ import { Share } from './share';
           [name]="path().slice(1)"
           [card]="card()"
           [highlights]="highlights()"
+          [milestone]="milestone()"
         />
         <app-compare-button [resource]="resource()" />
       }
@@ -70,6 +73,8 @@ export class HeadActions {
   readonly roast = input(false);
   /** Whether the dashboard shows its Highlights, whose own card Share offers (FR-SHARE-16). */
   readonly highlights = input(false);
+  /** The dashboard's latest recent milestone, whose card Share offers too (FR-SHARE-17). */
+  readonly milestone = input<Milestone | undefined>(undefined);
   readonly refreshed = output();
 
   protected readonly github = computed(() => 'https://github.com' + this.path());

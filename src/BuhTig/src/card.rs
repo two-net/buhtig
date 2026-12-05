@@ -46,11 +46,17 @@
 //! as an SVG or a PNG. It shows only what the shared cache holds fresh, and never asks GitHub
 //! ([`highlights`]).
 //!
+//! A dashboard has a milestone card too while a milestone of it is recent (FR-SHARE-17), at
+//! `/-/card/-/milestone/{owner}/{repo}` or `/-/card/-/milestone/{org}`, which celebrates the
+//! latest. It comes large and still alone, in any theme or colors and as an SVG or a PNG, from
+//! what the shared cache holds, however old, and never asks GitHub ([`milestone`]).
+//!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
 pub mod badge;
 mod draw;
 mod highlights;
+mod milestone;
 pub mod refresh;
 mod render;
 mod theme;
@@ -456,6 +462,10 @@ enum Subject {
     RepositoryHighlights(Box<highlights::RepositoryHighlights>),
     /// An organization's Highlights.
     OrganizationHighlights(Box<highlights::OrganizationHighlights>),
+    /// A repository's latest recent milestone (FR-SHARE-17).
+    RepositoryMilestone(Box<milestone::RepositoryMilestone>),
+    /// An organization's latest recent milestone.
+    OrganizationMilestone(Box<milestone::OrganizationMilestone>),
 }
 
 /// What a repository's card shows, with the names as GitHub spells them, of which only
@@ -762,6 +772,25 @@ impl Cards {
         };
         let card = self.card(&path[1..], subject, age.oldest);
         Some((card, age.fresh))
+    }
+
+    /// The milestone card of `dashboard` (FR-SHARE-17), if the shared cache holds its
+    /// resource and a milestone of it is recent on `now`, from what it holds, however old,
+    /// which it never asks GitHub for. What it shows carries its own day, so it is fresh, and
+    /// its day is the milestone's. Names must be checked.
+    async fn milestone(&self, dashboard: &Dashboard<'_>, now: DateTimeUtc) -> Option<(Card, bool)> {
+        let cache = self.refresher.cache();
+        let (subject, path) = milestone::read(cache, dashboard, now).await?;
+        let day = match &subject {
+            Subject::RepositoryMilestone(milestone) => milestone.milestone.day,
+            Subject::OrganizationMilestone(milestone) => milestone.milestone.day,
+            _ => return None,
+        };
+        let card = Card {
+            day: day.format(DAY).to_string(),
+            ..self.card(&path[1..], subject, now)
+        };
+        Some((card, true))
     }
 
     /// Whether the shared cache holds the resource of `dashboard`, as its card reads it,
@@ -1102,6 +1131,8 @@ impl Card {
             ),
             Subject::RepositoryHighlights(year) => highlights::repository_alt(year),
             Subject::OrganizationHighlights(year) => highlights::organization_alt(year),
+            Subject::RepositoryMilestone(milestone) => milestone::repository_alt(milestone),
+            Subject::OrganizationMilestone(milestone) => milestone::organization_alt(milestone),
         }
     }
 }
@@ -1310,6 +1341,59 @@ pub async fn organization_highlights(
     cards.serve(card, options).await
 }
 
+/// `/-/card/-/milestone/{owner}/{repo}`: the milestone card of a repository (FR-SHARE-17), as
+/// [`repository`] serves a dashboard's card, or 404 unless the shared cache holds the
+/// repository and a milestone of it is recent. It comes large, still and with all it shows
+/// alone, so a query that asks for another layout, an entrance or some figures is 400.
+pub async fn repository_milestone(
+    State(cards): State<Option<Arc<Cards>>>,
+    Path((owner, repo)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(cards) = cards else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Some(options) = milestone_options(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    if !is_account_name(&owner) || !is_repository_name(&repo) {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let dashboard = Dashboard::Repository {
+        owner: &owner,
+        repo: &repo,
+    };
+    let card = cards.milestone(&dashboard, ChronoUtc::now()).await;
+    cards.serve(card, options).await
+}
+
+/// `/-/card/-/milestone/{org}`: the milestone card of an organization, as
+/// [`repository_milestone`] serves a repository's.
+pub async fn organization_milestone(
+    State(cards): State<Option<Arc<Cards>>>,
+    Path(org): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(cards) = cards else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Some(options) = milestone_options(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    if !is_account_name(&org) {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let dashboard = Dashboard::Organization { org: &org };
+    let card = cards.milestone(&dashboard, ChronoUtc::now()).await;
+    cards.serve(card, options).await
+}
+
+/// What the query of a milestone card asks for, as [`options`] reads it: large and still, as
+/// a comparison's card is.
+fn milestone_options(query: Option<&str>) -> Option<Options> {
+    options(query, &[]).filter(|options| options.layout == Layout::Large && !options.animate)
+}
+
 /// What the query of a card of Highlights asks for, as [`options`] reads it: large or in
 /// portrait, still, with all its figures.
 fn highlights_options(query: Option<&str>) -> Option<Options> {
@@ -1326,7 +1410,7 @@ mod tests {
     use resvg::tiny_skia::Pixmap;
     use sea_orm::entity::prelude::ChronoUtc;
     use sea_orm::sea_query::Expr;
-    use sea_orm::sea_query::prelude::chrono::TimeDelta;
+    use sea_orm::sea_query::prelude::chrono::{Days, Months, TimeDelta};
     use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 
     use crate::preview::escape;
@@ -1337,6 +1421,7 @@ mod tests {
     use crate::db;
     use crate::entity::cache_entry;
     use crate::github::stub::{Stub, answer, client};
+    use crate::milestones::{Figure, Kind, Milestone};
     use crate::test_cluster::cluster;
     use crate::visitors::Visitor;
     use badge::Badges;
@@ -2818,6 +2903,295 @@ mod tests {
         assert_eq!(private.status(), StatusCode::NOT_FOUND);
         let private =
             organization_highlights(State(None), Path("acme".to_owned()), RawQuery(None)).await;
+        assert_eq!(private.status(), StatusCode::NOT_FOUND);
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// A stub GitHub with what that of [`github`] has, and besides, a repository, Acme/Party,
+    /// and an organization, Party, that both turned 10 three days ago, the repository with
+    /// 100 releases, the 100th published yesterday.
+    fn party() -> Arc<Stub> {
+        Stub::new(|request| {
+            let now = ChronoUtc::now();
+            let created = (now - TimeDelta::days(3))
+                .checked_sub_months(Months::new(120))
+                .unwrap()
+                .to_rfc3339();
+            match request.uri().path().to_ascii_lowercase().as_str() {
+                "/repos/acme/party" => answer(
+                    200,
+                    &[],
+                    &format!(
+                        r#"{{"full_name": "Acme/Party", "private": false,
+                             "created_at": "{created}", "stargazers_count": 1001,
+                             "forks_count": 3}}"#
+                    ),
+                ),
+                "/repos/acme/party/releases" => {
+                    let releases: Vec<String> = (0..100)
+                        .map(|newer| {
+                            let published = (now - TimeDelta::days(1 + newer)).to_rfc3339();
+                            format!(
+                                r#"{{"tag_name": "v1.{}", "draft": false,
+                                     "published_at": "{published}"}}"#,
+                                99 - newer
+                            )
+                        })
+                        .collect();
+                    answer(200, &[], &format!("[{}]", releases.join(",")))
+                }
+                "/orgs/party" => answer(
+                    200,
+                    &[],
+                    &format!(
+                        r#"{{"login": "Party", "type": "Organization", "name": "Party People",
+                             "created_at": "{created}"}}"#
+                    ),
+                ),
+                "/orgs/party/repos" => answer(200, &[], "[]"),
+                _ => answers(request),
+            }
+        })
+    }
+
+    /// Reads the releases that a visitor's dashboard of Acme/Party reads, into the shared
+    /// cache.
+    async fn view_releases(cache: &Cache) {
+        cache
+            .get_list_of(
+                &visitor(),
+                "/acme/party",
+                &repositories::releases_path("Acme/Party"),
+                repositories::RELEASE_PAGE,
+                &repositories::RELEASE_FIELDS,
+            )
+            .await
+            .unwrap();
+    }
+
+    /// Keeps with the entries whose keys are `like` that `figure` passed `round` at `at`, as a
+    /// fetch would have.
+    async fn pass(db: &DatabaseConnection, like: &str, figure: &str, round: u64, at: DateTimeUtc) {
+        let passed = serde_json::json!({ figure: { "round": round, "at": at.to_rfc3339() } });
+        cache_entry::Entity::update_many()
+            .col_expr(cache_entry::Column::Passed, Expr::value(passed))
+            .filter(cache_entry::Column::ResourceKey.like(like))
+            .exec(db)
+            .await
+            .unwrap();
+    }
+
+    /// The milestone that the card of `dashboard` celebrates now, if it has one.
+    async fn milestone_of(cards: &Cards, dashboard: &Dashboard<'_>) -> Option<Milestone> {
+        let card = cards.milestone(dashboard, ChronoUtc::now()).await;
+        match card.map(|(card, _)| card.subject) {
+            Some(Subject::RepositoryMilestone(milestone)) => Some(milestone.milestone),
+            Some(Subject::OrganizationMilestone(milestone)) => Some(milestone.milestone),
+            None => None,
+            Some(other) => panic!("not a milestone card: {other:?}"),
+        }
+    }
+
+    /// The milestone card of the dashboard at `/{path}` that `query` asks for, as
+    /// `/-/card/-/milestone/{path}` serves it.
+    async fn milestone_card(
+        cards: &Arc<Cards>,
+        path: &str,
+        query: &str,
+    ) -> (StatusCode, HeaderMap, Bytes) {
+        let query = (!query.is_empty()).then(|| query.to_owned());
+        let response = match path.split_once('/') {
+            Some((owner, repo)) => {
+                let names = Path((owner.to_owned(), repo.to_owned()));
+                repository_milestone(State(Some(cards.clone())), names, RawQuery(query)).await
+            }
+            None => {
+                let org = Path(path.to_owned());
+                organization_milestone(State(Some(cards.clone())), org, RawQuery(query)).await
+            }
+        };
+        body(response).await
+    }
+
+    /// FR-SHARE-17: a repository's milestone card celebrates the latest of its recent
+    /// milestones, from what the shared cache holds, however old, and never asks GitHub.
+    #[tokio::test]
+    async fn milestones_are_carded_from_the_shared_cache_alone() {
+        let stub = party();
+        let (cards, cache, db) =
+            cards_with(&stub, Setup::fresh_for(Duration::from_secs(15 * 60))).await;
+        let cards = Arc::new(cards);
+        let party = Dashboard::Repository {
+            owner: "acme",
+            repo: "party",
+        };
+        // Never opened.
+        let (status, headers, _) = milestone_card(&cards, "acme/party", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert!(stub.urls().is_empty());
+
+        // Opened, but not its releases: its anniversary.
+        view_repository(&cache, "acme", "party", false).await;
+        let today = ChronoUtc::now().date_naive();
+        let anniversary = milestone_of(&cards, &party).await.unwrap();
+        assert_eq!(anniversary.kind, Kind::Anniversary { years: 10 });
+        assert!(anniversary.day < today);
+        // With its releases: its 100th, published since.
+        view_releases(&cache).await;
+        let release = milestone_of(&cards, &party).await.unwrap();
+        let tag = "v1.99".to_owned();
+        assert_eq!(release.kind, Kind::Release { number: 100, tag });
+        assert_eq!(release.day, today - Days::new(1));
+        // Its stars passed 1,000 today, as a fetch kept it: that, which is the latest, however
+        // old what is held.
+        pass(&db, "/repos/acme/party", "stars", 1000, ChronoUtc::now()).await;
+        let ago = ChronoUtc::now() - TimeDelta::days(2);
+        cache_entry::Entity::update_many()
+            .col_expr(cache_entry::Column::FetchedAt, Expr::value(ago))
+            .col_expr(cache_entry::Column::ExpiresAt, Expr::value(ago))
+            .exec(&db)
+            .await
+            .unwrap();
+        let read = stub.urls();
+        let stars = milestone_of(&cards, &party).await.unwrap();
+        let figure = Figure::Stars;
+        assert_eq!(
+            stars.kind,
+            Kind::Passed {
+                figure,
+                round: 1000
+            }
+        );
+
+        let (status, headers, image) = milestone_card(&cards, "acme/party", "format=png").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
+        assert!(image.starts_with(b"\x89PNG"));
+        let pixmap = Pixmap::decode_png(&image).unwrap();
+        assert_eq!((pixmap.width(), pixmap.height()), (WIDTH, HEIGHT));
+        let (status, _, svg) = milestone_card(&cards, "acme/party", "theme=dark").await;
+        assert_eq!(status, StatusCode::OK);
+        let svg = String::from_utf8(svg.to_vec()).unwrap();
+        let alt = format!(
+            "Milestone card of the GitHub repository Acme/Party: 1,000 stars, passed on {}.",
+            today.format(DAY)
+        );
+        assert!(svg.contains(&format!("<title>{alt}</title>")), "{svg}");
+        assert_eq!(stub.urls(), read);
+
+        // A repository with no recent milestone has no card.
+        view_repository(&cache, "acme", "widget", true).await;
+        let widget = Dashboard::Repository {
+            owner: "acme",
+            repo: "widget",
+        };
+        assert_eq!(milestone_of(&cards, &widget).await, None);
+        let (status, _, _) = milestone_card(&cards, "acme/widget", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // Nor has one that only a PAT user's cache holds.
+        let token_user = Viewer::TokenUser {
+            user_id: 1,
+            credential_id: 1,
+            pat: Secret::new("ghp_alice".to_owned()),
+            sign_in: Secret::new("gho_alice".to_owned()),
+        };
+        let (cards, cache) = self::cards(&stub, Duration::from_secs(15 * 60)).await;
+        view_repository_as(&cache, &token_user, "acme", "party", false).await;
+        assert_eq!(milestone_of(&cards, &party).await, None);
+    }
+
+    /// FR-SHARE-17: an organization's milestone card celebrates its anniversary, or the round
+    /// numbers that its repositories and their stars passed, the latest first.
+    #[tokio::test]
+    async fn organization_milestones_are_carded() {
+        let stub = party();
+        let (cards, cache, db) =
+            cards_with(&stub, Setup::fresh_for(Duration::from_secs(15 * 60))).await;
+        let cards = Arc::new(cards);
+        let party = Dashboard::Organization { org: "party" };
+        view_organization(&cache, "party").await;
+        let anniversary = milestone_of(&cards, &party).await.unwrap();
+        assert_eq!(anniversary.kind, Kind::Anniversary { years: 10 });
+        let (status, _, svg) = milestone_card(&cards, "party", "").await;
+        assert_eq!(status, StatusCode::OK);
+        let svg = String::from_utf8(svg.to_vec()).unwrap();
+        let alt = format!(
+            "Milestone card of the GitHub organization Party: 10 years on GitHub, on {}.",
+            anniversary.day.format(DAY)
+        );
+        assert!(svg.contains(&format!("<title>{alt}</title>")), "{svg}");
+
+        pass(
+            &db,
+            "/orgs/Party/repos%",
+            "repositories",
+            100,
+            ChronoUtc::now(),
+        )
+        .await;
+        let passed = milestone_of(&cards, &party).await.unwrap();
+        let figure = Figure::Repositories;
+        assert_eq!(passed.kind, Kind::Passed { figure, round: 100 });
+        // Long ago, it is no longer recent.
+        let long_ago = ChronoUtc::now() - TimeDelta::days(40);
+        pass(&db, "/orgs/Party/repos%", "stars", 10_000, long_ago).await;
+        assert_eq!(milestone_of(&cards, &party).await, Some(anniversary));
+
+        // Acme was never seen to turn any age.
+        view_organization(&cache, "acme").await;
+        let (status, _, _) = milestone_card(&cards, "acme", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn milestone_cards_that_name_nothing_are_bad_requests() {
+        let stub = party();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "party", false).await;
+        view_organization(&cache, "party").await;
+        let read = stub.urls();
+        for query in [
+            "layout=compact",
+            "layout=portrait",
+            "layout=wide",
+            "animate=1",
+            "show=stars",
+            "theme=sepia",
+            "format=gif",
+            "bg=ffffff&fg=777777",
+        ] {
+            for path in ["acme/party", "party"] {
+                let (status, _, _) = milestone_card(&cards, path, query).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{path}?{query}");
+            }
+        }
+        let query = "layout=large&animate=0&theme=glass-dark&format=png&v=2";
+        const COLORS: &str = "bg=0d1117&fg=e6edf3&accent=2f81f7";
+        for path in ["acme/party", "party"] {
+            let (status, _, _) = milestone_card(&cards, path, query).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            let (status, _, _) = milestone_card(&cards, path, COLORS).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+        }
+        for path in ["-acme/party", "acme/par ty", "-party"] {
+            let (status, _, _) = milestone_card(&cards, path, "").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        }
+        let private = repository_milestone(
+            State(None),
+            Path(("acme".to_owned(), "party".to_owned())),
+            RawQuery(None),
+        )
+        .await;
+        assert_eq!(private.status(), StatusCode::NOT_FOUND);
+        let private =
+            organization_milestone(State(None), Path("party".to_owned()), RawQuery(None)).await;
         assert_eq!(private.status(), StatusCode::NOT_FOUND);
         assert_eq!(stub.urls(), read);
     }

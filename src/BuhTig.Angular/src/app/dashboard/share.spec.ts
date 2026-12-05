@@ -1,6 +1,13 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Commands } from '../keys/commands';
+import {
+  CARD_CHOICE,
+  DASHBOARD_CARD,
+  MILESTONE_CARD,
+  NO_MILESTONE_CARD,
+} from '../milestones/messages';
+import { Milestone } from '../milestones/milestones';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE_FIGURE,
@@ -49,6 +56,7 @@ import { TabView } from './tab-view';
     [name]="name()"
     [card]="card()"
     [highlights]="highlights()"
+    [milestone]="milestone()"
   />`,
 })
 class Host {
@@ -56,7 +64,16 @@ class Host {
   readonly name = signal<string | readonly [string, string]>('Acme/Widget');
   readonly card = signal<string | undefined>('/acme/widget');
   readonly highlights = signal(false);
+  readonly milestone = signal<Milestone | undefined>(undefined);
 }
+
+/** Acme/Widget's 1,000th star, passed on 2 December 2026. */
+const STARS_PASSED: Milestone = {
+  kind: 'passed',
+  figure: 'stars',
+  round: 1000,
+  day: new Date('2026-12-02T00:00:00Z'),
+};
 
 /** A dashboard whose tab keeps its view in the URL, as the Repositories tab does. */
 @Component({
@@ -483,6 +500,89 @@ describe('Share', () => {
     fixture.componentInstance.highlights.set(false);
     await fixture.whenStable();
     expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
+  });
+
+  it('offers the card of a recent milestone instead, large, without code (FR-SHARE-17)', async () => {
+    await open();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    fixture.componentInstance.milestone.set(STARS_PASSED);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([DASHBOARD_CARD, MILESTONE_CARD]);
+    // The dashboard's, until the milestone's is chosen.
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
+
+    await theme(MILESTONE_CARD);
+    const card = '/-/card/-/milestone/acme/widget';
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light`);
+    // Word for word what the server says of it in its title.
+    expect(image()?.alt).toBe(
+      'Milestone card of the GitHub repository Acme/Widget: 1,000 stars, passed on 2 Dec 2026.',
+    );
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    expect(options(CARD_LAYOUT)).toEqual([]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`${card}?theme=light&format=png`, 'Acme-Widget-milestone-light.png'],
+      [`${card}?theme=light`, 'Acme-Widget-milestone-light.svg'],
+    ]);
+    // The milestone is soon no longer recent, and then the card is gone; the badge stays.
+    expect(cardCode()).toBeNull();
+    expect(badge()).not.toBeNull();
+    await theme(DARK);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark`);
+
+    // On the Highlights, their own card alone.
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget/pulse?theme=dark');
+    fixture.componentInstance.highlights.set(false);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark`);
+
+    // Once the milestone is no longer recent, the dashboard's card.
+    fixture.componentInstance.milestone.set(undefined);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it("offers the card of an organization's milestone, and says when the server has none (FR-SHARE-17)", async () => {
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    fixture.componentInstance.milestone.set({
+      kind: 'anniversary',
+      years: 10,
+      day: new Date('2026-12-06T00:00:00Z'),
+    });
+    await open();
+    await theme(MILESTONE_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/-/milestone/acme?theme=light');
+    expect(image()?.alt).toBe(
+      'Milestone card of the GitHub organization Acme: 10 years on GitHub, on 6 Dec 2026.',
+    );
+    await loaded('error');
+    expect(dialog()?.textContent).toContain(NO_MILESTONE_CARD);
+    // The dashboard's card is another, which the server may have.
+    await theme(DASHBOARD_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme?theme=light');
+  });
+
+  it('offers no milestone card where there is no card at all, as of a private repository', async () => {
+    fixture.componentInstance.card.set(undefined);
+    fixture.componentInstance.milestone.set(STARS_PASSED);
+    await open();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()).toBeNull();
   });
 
   it('offers the code that shows the card elsewhere, where it keeps up to date (FR-SHARE-09)', async () => {

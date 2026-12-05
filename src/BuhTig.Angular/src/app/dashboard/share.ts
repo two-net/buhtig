@@ -3,6 +3,14 @@ import { comparisonHeading } from '../compare/messages';
 import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
+import {
+  CARD_CHOICE,
+  DASHBOARD_CARD,
+  MILESTONE_CARD,
+  NO_MILESTONE_CARD,
+  milestoneCardAlt,
+} from '../milestones/messages';
+import { Milestone } from '../milestones/milestones';
 import { Toasts } from '../toast/toasts';
 import { CardColors } from './card-colors';
 import { Colors, Mode, SEEDS, STYLES, Style, colorQuery, themeName } from './card-theme';
@@ -105,6 +113,9 @@ const NO_EMBEDS = 'meta[name="buhtig-embeds"][content="off"]';
 /** What is loaded of an image: it is loading, shown, or missing, as when the server has none. */
 type Loading = 'loading' | 'shown' | 'missing';
 
+/** Which of a dashboard's cards is offered: its summary card, or that of its latest milestone. */
+type Chosen = 'dashboard' | 'milestone';
+
 let count = 0;
 
 /**
@@ -130,6 +141,10 @@ let count = 0;
  * On a dashboard's Highlights, it offers their own card instead (FR-SHARE-16), in landscape or in
  * portrait, to copy and download alone: without a badge, and without code for another site, since
  * the server has the card only while someone has opened the Highlights lately.
+ *
+ * While a public dashboard has a recent milestone, it offers the milestone's card too, to choose
+ * instead of the summary card (FR-SHARE-17): large alone, to copy and download alone, since the
+ * milestone is soon no longer recent, and the badge stays.
  *
  * The command palette offers to copy the link straight away (FR-KEY-02).
  */
@@ -160,6 +175,21 @@ let count = 0;
             <div class="share-head">
               <span class="share-label" [id]="id + '-card'">{{ CARD }}</span>
               <div class="share-segs">
+                @if (offersMilestone()) {
+                  <div class="seg" role="radiogroup" [attr.aria-label]="CARD_CHOICE">
+                    @for (option of choices; track option.chosen) {
+                      <label>
+                        <input
+                          type="radio"
+                          [name]="id + '-chosen'"
+                          [value]="option.chosen"
+                          [checked]="offered() === option.chosen"
+                          (change)="chosen.set(option.chosen)"
+                        />{{ option.label }}
+                      </label>
+                    }
+                  </div>
+                }
                 @if (layouts().length > 0) {
                   <div class="seg" role="radiogroup" [attr.aria-label]="CARD_LAYOUT">
                     @for (option of layouts(); track option.layout) {
@@ -370,17 +400,45 @@ export class Share {
   readonly card = input<string | undefined>(undefined);
   /** Whether the dashboard shows its Highlights, whose own card to offer (FR-SHARE-16). */
   readonly highlights = input(false);
+  /**
+   * The dashboard's latest recent milestone, whose card to offer too (FR-SHARE-17), if it has
+   * one.
+   */
+  readonly milestone = input<Milestone | undefined>(undefined);
 
   /** Whether it shares a comparison, rather than a dashboard. */
   protected readonly compared = computed(() => typeof this.name() !== 'string');
 
   /**
+   * Whether the milestone's card is offered, as it is of a dashboard with a card of its own and a
+   * recent milestone, but not on its Highlights, whose own card is offered instead.
+   */
+  protected readonly offersMilestone = computed(
+    () =>
+      this.milestone() !== undefined &&
+      this.card() !== undefined &&
+      !this.highlights() &&
+      !this.compared(),
+  );
+
+  /** Which card was last chosen. */
+  protected readonly chosen = signal<Chosen>('dashboard');
+
+  /** Which card is offered: as chosen, or the summary card if the milestone's is not offered. */
+  protected readonly offered = computed<Chosen>(() =>
+    this.offersMilestone() ? this.chosen() : 'dashboard',
+  );
+
+  /**
    * Where the card offered is below `/-/card`: the page's path, such as `/owner/repo/pulse` for
-   * Highlights, with the names as the page asked the server for them; or `undefined` if there is
-   * no card to offer.
+   * Highlights, or `/-/milestone/owner/repo` for the milestone's, with the names as the page asked
+   * the server for them; or `undefined` if there is no card to offer.
    */
   private readonly cardPath = computed(() => {
     const card = this.card();
+    if (card !== undefined && this.offered() === 'milestone') {
+      return `/-/milestone${card}`;
+    }
     if (card === undefined || !this.highlights() || this.compared()) {
       return card;
     }
@@ -417,9 +475,16 @@ export class Share {
       : `theme=${themeName(theme, this.mode())}`;
   });
 
-  /** The layouts the card comes in: none to choose from of a comparison's, which is large. */
+  /**
+   * The layouts the card comes in: none to choose from of a comparison's or a milestone's, which
+   * are large.
+   */
   protected readonly layouts = computed(() =>
-    this.compared() ? [] : this.highlights() ? HIGHLIGHTS_LAYOUTS : DASHBOARD_LAYOUTS,
+    this.compared() || this.offered() === 'milestone'
+      ? []
+      : this.highlights()
+        ? HIGHLIGHTS_LAYOUTS
+        : DASHBOARD_LAYOUTS,
   );
 
   /** How the card was last chosen to be laid out. */
@@ -452,7 +517,13 @@ export class Share {
 
   /** What says that there is no card. */
   protected readonly missing = computed(() =>
-    this.compared() ? NO_COMPARISON_CARD : this.highlights() ? NO_HIGHLIGHTS_CARD : NO_CARD,
+    this.compared()
+      ? NO_COMPARISON_CARD
+      : this.highlights()
+        ? NO_HIGHLIGHTS_CARD
+        : this.offered() === 'milestone'
+          ? NO_MILESTONE_CARD
+          : NO_CARD,
   );
 
   /** Whether the instance lets other sites show its cards and badges (FR-SHARE-10). */
@@ -469,6 +540,10 @@ export class Share {
     const name = this.name();
     if (typeof name !== 'string') {
       return comparisonCardAlt(this.kind(), name[0], name[1]);
+    }
+    const milestone = this.milestone();
+    if (milestone !== undefined && this.offered() === 'milestone') {
+      return milestoneCardAlt(this.kind(), name, milestone);
     }
     return this.highlights() ? highlightsCardAlt(this.kind(), name) : cardAlt(this.kind(), name);
   });
@@ -557,11 +632,12 @@ export class Share {
   /**
    * The code that shows the card on another site, linked to the dashboard, in the layout and, but
    * for the code that follows the reader's system, in the theme and the mode; or `undefined` if
-   * there is no card to show there, as of Highlights, whose card the server soon no longer has.
+   * there is no card to show there, as of Highlights or a milestone, whose card the server soon no
+   * longer has.
    */
   protected readonly cardCode = computed(() => {
     const card = this.card();
-    if (card === undefined || !this.embeds || this.highlights()) {
+    if (card === undefined || !this.embeds || this.highlights() || this.offered() === 'milestone') {
       return undefined;
     }
     const theme = this.theme();
@@ -599,6 +675,11 @@ export class Share {
   protected readonly themes: { theme: Theme; label: string }[] = [
     ...STYLES.map((style) => ({ theme: style, label: THEMES[style] })),
     { theme: 'custom', label: THEMES.custom },
+  ];
+
+  protected readonly choices: { chosen: Chosen; label: string }[] = [
+    { chosen: 'dashboard', label: DASHBOARD_CARD },
+    { chosen: 'milestone', label: MILESTONE_CARD },
   ];
 
   protected readonly modes: { mode: Mode; label: string }[] = [
@@ -651,8 +732,9 @@ export class Share {
   /**
    * The name a downloaded card is saved under, after its theme, such as `owner-repo-dark.png`,
    * `owner-repo-compact-contrast-dark.png` if compact, `owner-repo-custom.png` in the user's own
-   * colors, `owner-repo-highlights-portrait-light.png` of Highlights in portrait, or
-   * `owner-repo-vs-other-repo-light.png` of a comparison.
+   * colors, `owner-repo-highlights-portrait-light.png` of Highlights in portrait,
+   * `owner-repo-milestone-light.png` of a milestone, or `owner-repo-vs-other-repo-light.png` of a
+   * comparison.
    */
   protected file(extension: 'png' | 'svg'): string {
     const layout = this.offeredLayout() === 'large' ? '' : `-${this.offeredLayout()}`;
@@ -661,7 +743,8 @@ export class Share {
     const name = this.name();
     const saved = typeof name === 'string' ? name : `${name[0]}-vs-${name[1]}`;
     const highlights = this.highlights() && !this.compared() ? '-highlights' : '';
-    return `${saved.replaceAll('/', '-')}${highlights}${layout}-${named}.${extension}`;
+    const milestone = this.offered() === 'milestone' ? '-milestone' : '';
+    return `${saved.replaceAll('/', '-')}${highlights}${milestone}${layout}-${named}.${extension}`;
   }
 
   /** What a card's URL adds to choose the layout: nothing for the large card. */
@@ -734,6 +817,7 @@ export class Share {
   protected readonly CARD_THEME = CARD_THEME;
   protected readonly CARD_MODE = CARD_MODE;
   protected readonly CARD_LAYOUT = CARD_LAYOUT;
+  protected readonly CARD_CHOICE = CARD_CHOICE;
   protected readonly CARD_CODE_FORMAT = CARD_CODE_FORMAT;
   protected readonly COPY_IMAGE = COPY_IMAGE;
   protected readonly DOWNLOAD_PNG = DOWNLOAD_PNG;

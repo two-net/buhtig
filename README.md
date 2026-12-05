@@ -72,6 +72,14 @@ drawn only from what BuhTig fetched for the Highlights within `cache.ttl`, and n
 so it is there only while someone has opened them lately, and is 404 otherwise. Share, on the
 Highlights, offers it to copy or download, but with no code for READMEs and no badge.
 
+A public dashboard with a recent milestone has a milestone card too, for 30 days:
+`/-/card/-/milestone/{owner}/{repo}` or `/-/card/-/milestone/{org}`. It celebrates the latest
+of them large, such as "10 years", "100th release" or "1,000 stars", with its day and a little
+confetti. It takes `?theme=`, colors of your own and `?format=png`, but comes in one layout. It
+is drawn from what the shared cache holds, however old, and never asks GitHub, and is 404 when
+the cache holds no recent milestone. Share, on the dashboard, offers it while it lasts, instead
+of the summary card if you choose, to copy or download, with no code for READMEs.
+
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
 either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
 Its Custom theme picks colors of your own, which your browser remembers, and says why it
@@ -113,7 +121,13 @@ no request to GitHub. A repository's commit activity tells its current run of we
 commits, which the week in progress doesn't break until it ends, and a record week while it is
 recent; the Activity tab adds the longest run of the last 52 weeks. Releases are marked at
 milestones, such as the 100th. An organization's repository list marks the repositories on a
-run of 4 weeks or more, once their sparklines load.
+run of 4 weeks or more, once their sparklines load. Below the Overview's figures, a repository
+or an organization calls out its milestones of the last 30 days: its anniversary, such as "10
+years old this week", a milestone release, and the round numbers its figures passed, such as
+"Passed 1,000 stars on Dec 2": stars and forks from 100, contributors and an organization's
+repositories from 10, at 1 or 5 times a power of 10. GitHub doesn't date those figures, so
+BuhTig keeps, with what it cached, the day a fetch first saw one past a round number that the
+previous fetch saw below it; a repository opened for the first time celebrates nothing.
 
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
@@ -137,7 +151,8 @@ it opened, and passes over them while there are others. Playful mode, off unless
 the About page, adds a line about each surprise once its dashboard is open, such as how many of
 its commits landed on weekends, from what BuhTig has cached of it, and it dresses up the
 wordmark on a few days: the turn of the year, BuhTig's anniversary on 20 October, and
-Programmers' Day. Neither picking nor telling ever asks GitHub for anything. In playful mode,
+Programmers' Day. On the day a repository or an organization turns a year older, its dashboard's
+avatar wears a party hat. Neither picking nor telling ever asks GitHub for anything. In playful mode,
 each dashboard's Overview also offers "Roast or toast": turned on, it gives up to three lines
 of praise from the figures the dashboard reads anyway, such as "Closes what it opens: 92% of
 its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle teasing. The

@@ -14,13 +14,15 @@
 //! the source names, and none of it plays where reduced motion is asked for (FR-ANIM-10):
 //! every part starts out as the still card shows it, and moves only by its keyframes.
 //!
-//! A comparison's card is drawn by [`compare`], with the same parts, and the card of a
-//! dashboard's Highlights by [`highlights`], large or in portrait, 1080 by 1920 pixels.
+//! A comparison's card is drawn by [`compare`], with the same parts, the card of a
+//! dashboard's Highlights by [`highlights`], large or in portrait, 1080 by 1920 pixels, and a
+//! milestone card by [`milestone`].
 //!
 //! Text from GitHub is escaped (NFR-SEC-03), and cut to the room it has.
 
 mod compare;
 mod highlights;
+mod milestone;
 
 use std::fmt::Write;
 
@@ -280,6 +282,13 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         }
         Subject::OrganizationHighlights(year) => {
             return highlights::organization(card, year, palette, layout);
+        }
+        // Large and still alone, as its query asks.
+        Subject::RepositoryMilestone(milestone) => {
+            return milestone::repository(card, milestone, palette);
+        }
+        Subject::OrganizationMilestone(milestone) => {
+            return milestone::organization(card, milestone, palette);
         }
     };
     // A dashboard's card comes in no portrait, which its query cannot ask for.

@@ -43,6 +43,10 @@ const dayFormat = once(
 const weekFormat = once(
   (locale?: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }),
 );
+const monthDayFormat = once(
+  (locale?: string) =>
+    new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+);
 const monthFormat = once(
   (locale?: string) => new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }),
 );
@@ -147,6 +151,11 @@ export function exactDay(time: Date, locale?: string): string {
  */
 export function weekDate(start: Date, locale?: string): string {
   return weekFormat(locale).format(start);
+}
+
+/** A day in UTC, without its year, such as "Dec 3", as a milestone's callout tells it. */
+export function monthDay(day: Date, locale?: string): string {
+  return monthDayFormat(locale).format(day);
 }
 
 /** The month of a day in UTC, in short, such as "Oct", as a chart's axis shows it. */

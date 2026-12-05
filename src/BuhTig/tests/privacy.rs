@@ -35,6 +35,8 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         "/-/card/-/compare/owner/repo...other/repo?theme=dark",
         "/-/card/owner/repo/pulse?layout=portrait",
         "/-/card/orgs/owner/insights?format=png",
+        "/-/card/-/milestone/owner/repo?theme=dark",
+        "/-/card/-/milestone/owner?format=png",
         "/-/api/session",
         "/-/health",
     ] {
@@ -58,7 +60,7 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         .iter()
         .filter(|line| line.contains("handled request"))
         .collect();
-    assert_eq!(requests.len(), 13, "{log:#?}");
+    assert_eq!(requests.len(), 15, "{log:#?}");
     for line in requests {
         assert!(!line.contains("ref="), "{line}");
         assert!(!line.contains("tone="), "{line}");

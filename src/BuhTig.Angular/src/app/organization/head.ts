@@ -4,23 +4,39 @@ import { OrganizationData } from '../dashboard/data';
 import { HeadActions } from '../dashboard/head-actions';
 import { Organization } from '../dashboard/resources';
 import { exactDay, exactNumber, exactTime } from '../format/format';
+import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
+import { isAnniversary, latest } from '../milestones/milestones';
+import { organizationMilestonesOf } from '../milestones/of-dashboard';
 import { Resource, dashboardPath } from '../search/parse';
+import { Playful } from '../surprise/playful';
+import { SeasonArt } from '../surprise/season';
 import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
 
 /**
  * An organization's head (FR-ORG-01): its avatar, display name and a badge when GitHub has
  * verified it, its description, how many members the viewer may see, its location and website,
  * and since when it is on GitHub. Then when its data was fetched, Refresh and Pin, Share, with its
- * summary card (FR-SHARE-06), and its page on GitHub.
+ * summary card (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), and its
+ * page on GitHub.
+ *
+ * On the day it turns a year older, in playful mode, the avatar wears a party hat, as the wordmark
+ * does on BuhTig's own (FR-PLAY-04), for the eye alone: the Overview's callout says it in words.
  */
 @Component({
   selector: 'app-organization-head',
-  imports: [Avatar, HeadActions, Icon],
+  imports: [Avatar, HeadActions, Icon, SeasonArt],
   template: `
     @let shown = organization();
     <div class="orghead">
-      <app-avatar class="org-av" [name]="shown.login" [src]="shown.avatarUrl" [size]="100" />
+      <span class="party-at">
+        <app-avatar class="org-av" [name]="shown.login" [src]="shown.avatarUrl" [size]="100" />
+        @if (party()) {
+          @defer (on immediate) {
+            <app-season class="party" season="anniversary" />
+          }
+        }
+      </span>
       <div class="oh-main">
         <div class="oh-title">
           <h1>{{ shown.displayName ?? shown.login }}</h1>
@@ -61,14 +77,33 @@ import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
         [fetchedAt]="fetchedAt()"
         [roast]="roast()"
         [highlights]="highlights()"
+        [milestone]="milestone()"
         (refreshed)="refreshed.emit()"
       />
     </div>
   `,
-  styles: '.org-av ::ng-deep .av { width: 100%; height: 100%; border-radius: inherit; }',
+  styles: `
+    .org-av ::ng-deep .av {
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+    }
+    .party-at {
+      position: relative;
+      display: inline-flex;
+      flex: none;
+    }
+    .party {
+      font-size: 80px;
+    }
+  `,
 })
 export class OrganizationHead {
-  private readonly membersLoader = inject(OrganizationData).members();
+  private readonly clock = inject(Clock);
+  private readonly playful = inject(Playful).enabled;
+  private readonly data = inject(OrganizationData);
+  private readonly membersLoader = this.data.members();
+  private readonly milestones = organizationMilestonesOf(this.data);
 
   readonly organization = input.required<Organization>();
   /** The organization as the dashboard asked for it, with its name as its URL had it. */
@@ -90,6 +125,14 @@ export class OrganizationHead {
    * server cached it under (FR-SHARE-03).
    */
   protected readonly card = computed(() => dashboardPath(this.asked() ?? this.resource()));
+
+  /** The latest of its recent milestones, whose card Share offers. */
+  protected readonly milestone = computed(() => latest(this.milestones() ?? []));
+
+  /** Whether the avatar wears a party hat: in playful mode, on the organization's anniversary. */
+  protected readonly party = computed(
+    () => this.playful() && isAnniversary(this.organization().createdAt, this.clock.now()),
+  );
 
   protected readonly members = computed(() => {
     const state = this.membersLoader.state();
