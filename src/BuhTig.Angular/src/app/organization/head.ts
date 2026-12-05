@@ -1,8 +1,9 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Avatar } from '../avatar/avatar';
 import { OrganizationData } from '../dashboard/data';
 import { HeadActions } from '../dashboard/head-actions';
-import { Organization } from '../dashboard/resources';
+import { organizationShareLine, readyData } from '../dashboard/post';
+import { Organization, OrganizationHighlights } from '../dashboard/resources';
 import { exactDay, exactNumber, exactTime } from '../format/format';
 import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
@@ -11,14 +12,15 @@ import { organizationMilestonesOf } from '../milestones/of-dashboard';
 import { Resource, dashboardPath } from '../search/parse';
 import { Playful } from '../surprise/playful';
 import { SeasonArt } from '../surprise/season';
+import { Loader } from '../widget/load';
 import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
 
 /**
  * An organization's head (FR-ORG-01): its avatar, display name and a badge when GitHub has
  * verified it, its description, how many members the viewer may see, its location and website,
  * and since when it is on GitHub. Then when its data was fetched, Refresh and Pin, Share, with its
- * summary card (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), and its
- * page on GitHub.
+ * summary card (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), and a
+ * line to post with it (FR-SHARE-18), and its page on GitHub.
  *
  * On the day it turns a year older, in playful mode, the avatar wears a party hat, as the wordmark
  * does on BuhTig's own (FR-PLAY-04), for the eye alone: the Overview's callout says it in words.
@@ -78,7 +80,9 @@ import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
         [roast]="roast()"
         [highlights]="highlights()"
         [milestone]="milestone()"
+        [line]="line()"
         (refreshed)="refreshed.emit()"
+        (shared)="shared()"
       />
     </div>
   `,
@@ -133,6 +137,32 @@ export class OrganizationHead {
   protected readonly party = computed(
     () => this.playful() && isAnniversary(this.organization().createdAt, this.clock.now()),
   );
+
+  /** Its stat cards' figures, which the dashboard loads whatever its tab. */
+  private readonly stats = this.data.stats();
+  /**
+   * Its Highlights, which the line that Share posts tells of on them, once Share has opened, as
+   * the Highlights tab has loaded them by then.
+   */
+  private readonly highlightsLoader = signal<Loader<OrganizationHighlights> | undefined>(undefined);
+
+  /**
+   * The line that Share posts with the link (FR-SHARE-18): of its Highlights, on them, or else of
+   * its public repositories and their stars, but only of public repositories alone.
+   */
+  protected readonly line = computed(() =>
+    organizationShareLine(this.organization().login, {
+      stats: readyData(this.stats.state()),
+      highlights: this.highlights() ? readyData(this.highlightsLoader()?.state()) : undefined,
+    }),
+  );
+
+  /** Loads what the line tells, as Share opens, unless a tab has already. */
+  protected shared(): void {
+    if (this.highlights()) {
+      this.highlightsLoader.set(this.data.highlights());
+    }
+  }
 
   protected readonly members = computed(() => {
     const state = this.membersLoader.state();

@@ -18,8 +18,8 @@ import { Share } from './share';
  * What a dashboard's head offers beside its resource: when its data was fetched (FR-DATA-06),
  * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), Share, with its summary card for
  * a public resource (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), or
- * its Highlights' on them (FR-SHARE-16), Compare, with another
- * resource of its kind (FR-COMP-02), and
+ * its Highlights' on them (FR-SHARE-16), and a line to post with it (FR-SHARE-18), Compare, with
+ * another resource of its kind (FR-COMP-02), and
  * its page on GitHub. On the Overview in playful mode, Roast or toast too (FR-ROAST-01). On
  * sample data, Roast or toast alone, as the rest is GitHub's or the server's (FR-DEMO-05): they
  * are not there at all, as Pin asks the server for the user's pins as it comes.
@@ -45,6 +45,8 @@ import { Share } from './share';
           [card]="card()"
           [highlights]="highlights()"
           [milestone]="milestone()"
+          [line]="line()"
+          (opened)="shared.emit()"
         />
         <app-compare-button [resource]="resource()" />
       }
@@ -75,7 +77,11 @@ export class HeadActions {
   readonly highlights = input(false);
   /** The dashboard's latest recent milestone, whose card Share offers too (FR-SHARE-17). */
   readonly milestone = input<Milestone | undefined>(undefined);
+  /** The line that Share posts with the link, of the dashboard's public figures (FR-SHARE-18). */
+  readonly line = input<string | undefined>(undefined);
   readonly refreshed = output();
+  /** Told each time Share opens, so that the dashboard may load what its line tells. */
+  readonly shared = output();
 
   protected readonly github = computed(() => 'https://github.com' + this.path());
 

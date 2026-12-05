@@ -1,6 +1,17 @@
-import { Component, DOCUMENT, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  DOCUMENT,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  signal,
+} from '@angular/core';
 import { comparisonHeading } from '../compare/messages';
 import { Dialog } from '../dialog/dialog';
+import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
 import {
@@ -9,6 +20,7 @@ import {
   MILESTONE_CARD,
   NO_MILESTONE_CARD,
   milestoneCardAlt,
+  milestoneText,
 } from '../milestones/messages';
 import { Milestone } from '../milestones/milestones';
 import { Toasts } from '../toast/toasts';
@@ -34,6 +46,7 @@ import {
   COPY_CODE,
   COPY_IMAGE,
   COPY_LINK,
+  COPY_TEXT,
   DARK,
   DONE,
   DOWNLOAD_PNG,
@@ -52,17 +65,26 @@ import {
   NO_COMPARISON_CARD,
   NO_HIGHLIGHTS_CARD,
   PORTRAIT,
+  POST,
   PULLS,
   RELEASE,
   SHARE,
+  SHARE_SHEET,
+  SHARE_SHEET_FAILED,
   STARS,
+  TEXT_COPIED,
+  TEXT_COPY_FAILED,
   THEMES,
   badgeAlt,
   cardAlt,
   comparisonCardAlt,
+  comparisonLine,
   highlightsCardAlt,
+  milestoneLine,
+  plainLine,
   shareHeading,
 } from './messages';
+import { postLinks, postText } from './post';
 import { organizationTabPath, repositoryTabPath } from './tabs';
 import { TabView } from './tab-view';
 import { ThemeEditor } from './theme-editor';
@@ -116,6 +138,9 @@ type Loading = 'loading' | 'shown' | 'missing';
 /** Which of a dashboard's cards is offered: its summary card, or that of its latest milestone. */
 type Chosen = 'dashboard' | 'milestone';
 
+/** How long the card's look stays the same before its PNG is fetched for the share sheet. */
+const SHEET_FILE_DELAY_MS = 300;
+
 let count = 0;
 
 /**
@@ -146,6 +171,13 @@ let count = 0;
  * instead of the summary card (FR-SHARE-17): large alone, to copy and download alone, since the
  * milestone is soon no longer recent, and the badge stays.
  *
+ * Of a public resource, it also offers to post the link with a line that tells of the card
+ * offered (FR-SHARE-18): as text to copy, on X, Bluesky or LinkedIn by plain links, which load
+ * nothing from those sites until followed, and, where the browser can, through the system's share
+ * sheet, with the card as a PNG. Its PNG is fetched ahead of the click, once the card shows, since
+ * some browsers open the sheet only straight from a click. A private resource's Share offers its
+ * link alone.
+ *
  * The command palette offers to copy the link straight away (FR-KEY-02).
  */
 @Component({
@@ -171,6 +203,30 @@ let count = 0;
               <app-icon name="copy" />{{ COPY_LINK }}
             </button>
           </div>
+          @if (post(); as post) {
+            <div class="share-head">
+              <label class="share-label" [for]="id + '-post'">{{ POST }}</label>
+            </div>
+            <div class="share-link">
+              <input
+                class="input"
+                readonly
+                [id]="id + '-post'"
+                [value]="post"
+                (focus)="select($event)"
+              />
+              <button type="button" class="btn sm" (click)="copyText(post)">
+                <app-icon name="copy" />{{ COPY_TEXT }}
+              </button>
+            </div>
+            <div class="share-acts" role="group" [attr.aria-label]="POST">
+              @for (site of sites(); track site.site) {
+                <a class="btn sm" [href]="site.href" target="_blank" rel="noopener noreferrer">
+                  <app-icon name="external" />{{ site.label }}
+                </a>
+              }
+            </div>
+          }
           @if (urls(); as urls) {
             <div class="share-head">
               <span class="share-label" [id]="id + '-card'">{{ CARD }}</span>
@@ -374,6 +430,11 @@ let count = 0;
             }
           }
         </div>
+        @if (canShareSheet && postLine() !== undefined) {
+          <button actions type="button" class="btn primary" (click)="shareSheet()">
+            <app-icon name="share" />{{ SHARE_SHEET }}
+          </button>
+        }
         <button actions type="button" class="btn" (click)="open.set(false)">{{ DONE }}</button>
       </app-dialog>
     }
@@ -405,6 +466,18 @@ export class Share {
    * one.
    */
   readonly milestone = input<Milestone | undefined>(undefined);
+  /**
+   * The line that tells of the dashboard, or of its Highlights on them, to post with its link
+   * (FR-SHARE-18), from its public figures alone; or else, of a public resource, its name.
+   */
+  readonly line = input<string | undefined>(undefined);
+  /**
+   * Told each time the dialog opens, so that the dashboard may then load what its line tells,
+   * if no tab has yet.
+   */
+  readonly opened = output();
+
+  private readonly clock = inject(Clock);
 
   /** Whether it shares a comparison, rather than a dashboard. */
   protected readonly compared = computed(() => typeof this.name() !== 'string');
@@ -672,6 +745,45 @@ export class Share {
   protected readonly canCopyImage =
     typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function';
 
+  /**
+   * The line posted with the link (FR-SHARE-18), which tells of the card offered: of a comparison,
+   * a line that calls neither side better (FR-COMP-06), of a milestone's card, the milestone as
+   * the dashboard calls it out, and else the dashboard's own. `undefined` without a card, as of a
+   * private resource, which nothing may tell of but its link.
+   */
+  protected readonly postLine = computed(() => {
+    const [card, name] = [this.card(), this.name()];
+    if (card === undefined) {
+      return undefined;
+    }
+    if (typeof name !== 'string') {
+      return comparisonLine(this.kind(), name[0], name[1]);
+    }
+    const milestone = this.milestone();
+    if (milestone !== undefined && this.offered() === 'milestone') {
+      return milestoneLine(name, milestoneText(milestone, this.clock.now()));
+    }
+    return this.line() ?? plainLine(name);
+  });
+
+  /** The line and the link, as Copy text copies them. */
+  protected readonly post = computed(() => {
+    const line = this.postLine();
+    return line === undefined ? undefined : postText(line, this.link());
+  });
+
+  /** The links to post the line and the link on X, Bluesky and LinkedIn. */
+  protected readonly sites = computed(() => {
+    const line = this.postLine();
+    return line === undefined ? [] : postLinks(line, this.link());
+  });
+
+  /** Whether the browser has a system share sheet (FR-SHARE-18). */
+  protected readonly canShareSheet = typeof navigator.share === 'function';
+
+  /** The card as a PNG for the share sheet, once fetched, if the browser shares files. */
+  private readonly sheetFile = signal<File | undefined>(undefined);
+
   protected readonly themes: { theme: Theme; label: string }[] = [
     ...STYLES.map((style) => ({ theme: style, label: THEMES[style] })),
     { theme: 'custom', label: THEMES.custom },
@@ -718,6 +830,41 @@ export class Share {
         },
       ]),
     );
+
+    // Some browsers open the share sheet only straight from a click, not once a fetch after it
+    // has ended, so the card's PNG is fetched ahead: once the card shows, and anew a moment after
+    // its look last changed, so that trying themes does not draw a PNG of each.
+    effect((onCleanup) => {
+      const urls = this.urls();
+      const shown = this.open() && this.state() === 'shown';
+      this.sheetFile.set(undefined);
+      if (!this.canShareSheet || !shown || urls === undefined) {
+        return;
+      }
+      const name = this.file('png');
+      const abort = new AbortController();
+      const timer = setTimeout(() => {
+        fetch(urls.png, { signal: abort.signal })
+          .then((response) => {
+            if (!response.ok) {
+              throw new Error(`${response.status}`);
+            }
+            return response.blob();
+          })
+          .then((blob) => {
+            const file = new File([blob], name, { type: 'image/png' });
+            if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+              this.sheetFile.set(file);
+            }
+          })
+          // The sheet then shares the line and the link alone.
+          .catch(() => undefined);
+      }, SHEET_FILE_DELAY_MS);
+      onCleanup(() => {
+        clearTimeout(timer);
+        abort.abort();
+      });
+    });
   }
 
   /** Opens the dialog, which asks for the card and the badge anew. */
@@ -727,6 +874,7 @@ export class Share {
     this.state.set('loading');
     this.badgeState.set('loading');
     this.open.set(true);
+    this.opened.emit();
   }
 
   /**
@@ -775,6 +923,37 @@ export class Share {
     );
   }
 
+  protected copyText(text: string): void {
+    const clipboard = navigator.clipboard;
+    const copied = clipboard ? clipboard.writeText(text) : Promise.reject();
+    copied.then(
+      () => this.toasts.show(TEXT_COPIED),
+      () => this.toasts.show(TEXT_COPY_FAILED, 'alert'),
+    );
+  }
+
+  /**
+   * Opens the system's share sheet with the line, the link and, once fetched, the card as a PNG,
+   * for the user to post with the app they choose (FR-SHARE-18).
+   */
+  protected shareSheet(): void {
+    const line = this.postLine();
+    if (line === undefined) {
+      return;
+    }
+    const file = this.sheetFile();
+    const data: ShareData = { text: line, url: this.link() };
+    if (file !== undefined) {
+      data.files = [file];
+    }
+    navigator.share(data).catch((error: unknown) => {
+      // The user closed the sheet without sharing, which needs no word.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        this.toasts.show(SHARE_SHEET_FAILED, 'alert');
+      }
+    });
+  }
+
   protected copyCode(code: string): void {
     const clipboard = navigator.clipboard;
     const copied = clipboard ? clipboard.writeText(code) : Promise.reject();
@@ -813,6 +992,9 @@ export class Share {
   protected readonly SHARE = SHARE;
   protected readonly LINK = LINK;
   protected readonly COPY_LINK = COPY_LINK;
+  protected readonly POST = POST;
+  protected readonly COPY_TEXT = COPY_TEXT;
+  protected readonly SHARE_SHEET = SHARE_SHEET;
   protected readonly CARD = CARD;
   protected readonly CARD_THEME = CARD_THEME;
   protected readonly CARD_MODE = CARD_MODE;

@@ -1,11 +1,13 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Clock } from '../format/clock';
 import { Commands } from '../keys/commands';
 import {
   CARD_CHOICE,
   DASHBOARD_CARD,
   MILESTONE_CARD,
   NO_MILESTONE_CARD,
+  milestoneText,
 } from '../milestones/messages';
 import { Milestone } from '../milestones/milestones';
 import { Toasts } from '../toast/toasts';
@@ -22,6 +24,7 @@ import {
   COMPACT,
   COPY_CODE,
   COPY_IMAGE,
+  COPY_TEXT,
   DARK,
   DONE,
   DOWNLOAD_PNG,
@@ -37,15 +40,24 @@ import {
   NO_COMPARISON_CARD,
   NO_HIGHLIGHTS_CARD,
   PORTRAIT,
+  POST_ON,
   RELEASE,
   SHARE,
+  SHARE_SHEET,
+  SHARE_SHEET_FAILED,
+  TEXT_COPIED,
+  TEXT_COPY_FAILED,
   THEMES,
   badgeAlt,
   cardAlt,
   comparisonCardAlt,
+  comparisonLine,
   highlightsCardAlt,
+  milestoneLine,
+  plainLine,
   shareHeading,
 } from './messages';
+import { postLinks } from './post';
 import { Share } from './share';
 import { TabView } from './tab-view';
 
@@ -57,6 +69,8 @@ import { TabView } from './tab-view';
     [card]="card()"
     [highlights]="highlights()"
     [milestone]="milestone()"
+    [line]="line()"
+    (opened)="opens = opens + 1"
   />`,
 })
 class Host {
@@ -65,6 +79,9 @@ class Host {
   readonly card = signal<string | undefined>('/acme/widget');
   readonly highlights = signal(false);
   readonly milestone = signal<Milestone | undefined>(undefined);
+  readonly line = signal<string | undefined>(undefined);
+  /** How often Share has told that it opened. */
+  opens = 0;
 }
 
 /** Acme/Widget's 1,000th star, passed on 2 December 2026. */
@@ -920,5 +937,199 @@ describe('Share', () => {
     await loaded('load');
     expect(button(COPY_IMAGE)).toBeUndefined();
     expect(button(DOWNLOAD_PNG)).toBeDefined();
+  });
+
+  describe('posting (FR-SHARE-18)', () => {
+    const link = () => `${location.origin}${location.pathname}`;
+    const post = () => element().querySelector<HTMLInputElement>('input[id$="-post"]');
+    const sites = () =>
+      Object.values(POST_ON).map((label) => {
+        const anchor = button(label);
+        return (
+          anchor && ['href', 'target', 'rel'].map((attribute) => anchor.getAttribute(attribute))
+        );
+      });
+
+    it("offers to post the link with the dashboard's line, as text or on X, Bluesky and LinkedIn", async () => {
+      const line = 'Acme/Widget: 3 stars';
+      fixture.componentInstance.line.set(line);
+      await open();
+      expect(post()?.value).toBe(`${line} ${link()}`);
+      expect(post()?.readOnly).toBe(true);
+      // Plain links, which load nothing from those sites until followed.
+      expect(sites()).toEqual(
+        postLinks(line, link()).map(({ href }) => [href, '_blank', 'noopener noreferrer']),
+      );
+      // Its line follows the dashboard's figures as they load.
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars, 4 commits in the last 52 weeks');
+      await fixture.whenStable();
+      expect(post()?.value).toBe(`Acme/Widget: 3 stars, 4 commits in the last 52 weeks ${link()}`);
+    });
+
+    it('names a public resource alone when the dashboard gives no line', async () => {
+      await open();
+      expect(post()?.value).toBe(`${plainLine('Acme/Widget')} ${link()}`);
+    });
+
+    it('copies the text, and says when it cannot, so that it is copied by hand (NFR-UX-06)', async () => {
+      const writeText = vi.fn((_text: string) => Promise.resolve());
+      clipboard({ writeText });
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      await open();
+      button(COPY_TEXT)!.click();
+      await vi.waitFor(() => expect(toasts()).toEqual([[TEXT_COPIED, 'check']]));
+      expect(writeText).toHaveBeenCalledWith(`Acme/Widget: 3 stars ${link()}`);
+
+      clipboard(undefined);
+      button(COPY_TEXT)!.click();
+      await vi.waitFor(() => expect(toasts()).toContainEqual([TEXT_COPY_FAILED, 'alert']));
+    });
+
+    it('offers nothing but the link of a private dashboard', async () => {
+      fixture.componentInstance.card.set(undefined);
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      await open();
+      expect(post()).toBeNull();
+      expect(button(COPY_TEXT)).toBeUndefined();
+      expect(sites()).toEqual([undefined, undefined, undefined]);
+      expect(button('Copy link')).toBeDefined();
+    });
+
+    it('posts a comparison with a line that calls neither side better (FR-COMP-06)', async () => {
+      fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+      fixture.componentInstance.card.set('/-/compare/acme/widget...other/gadget');
+      fixture.componentInstance.line.set('Not of a comparison');
+      await open();
+      expect(post()?.value).toBe(
+        `${comparisonLine('repository', 'Acme/Widget', 'Other/Gadget')} ${link()}`,
+      );
+    });
+
+    it("posts a milestone's card with the milestone (FR-SHARE-17)", async () => {
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      fixture.componentInstance.milestone.set(STARS_PASSED);
+      await open();
+      expect(post()?.value).toBe(`Acme/Widget: 3 stars ${link()}`);
+      await theme(MILESTONE_CARD);
+      const milestone = milestoneText(STARS_PASSED, TestBed.inject(Clock).now());
+      expect(post()?.value).toBe(`${milestoneLine('Acme/Widget', milestone)} ${link()}`);
+    });
+
+    it('tells the dashboard each time it opens, so that it may load what its line tells', async () => {
+      expect(fixture.componentInstance.opens).toBe(0);
+      await open();
+      expect(fixture.componentInstance.opens).toBe(1);
+      button(DONE)!.click();
+      await fixture.whenStable();
+      await open();
+      expect(fixture.componentInstance.opens).toBe(2);
+    });
+
+    it('offers no share sheet where the browser has none', async () => {
+      await open();
+      await loaded('load');
+      expect(button(SHARE_SHEET)).toBeUndefined();
+    });
+
+    describe('where the browser has a share sheet', () => {
+      let share: ReturnType<typeof vi.fn<(data: ShareData) => Promise<void>>>;
+      let canShare: ReturnType<typeof vi.fn<(data: ShareData) => boolean>>;
+      let fetched: ReturnType<typeof vi.fn<(url: string) => Promise<Response>>>;
+
+      /** Gives the browser a share sheet, or takes it away. */
+      function sheet(
+        share: ((data: ShareData) => Promise<void>) | undefined,
+        canShare: ((data: ShareData) => boolean) | undefined,
+      ): void {
+        Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+        Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true });
+      }
+
+      beforeEach(async () => {
+        share = vi.fn((_data: ShareData) => Promise.resolve());
+        canShare = vi.fn((_data: ShareData) => true);
+        sheet(share, canShare);
+        fetched = vi.fn((_url: string) => Promise.resolve(answer(200)));
+        vi.stubGlobal('fetch', fetched);
+        await create();
+        fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      });
+
+      afterEach(() => sheet(undefined, undefined));
+
+      /** What the share sheet was last asked to share, with its files' names and types. */
+      const shared = () => {
+        const { files, ...rest } = share.mock.lastCall![0];
+        return { ...rest, files: files?.map((file) => [file.name, file.type]) };
+      };
+
+      it('shares the line, the link, and the card as a PNG fetched ahead of the click', async () => {
+        await open();
+        await loaded('load');
+        await vi.waitFor(() => expect(canShare).toHaveBeenCalled());
+        expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+          '/-/card/acme/widget?theme=light&format=png',
+        ]);
+        button(SHARE_SHEET)!.click();
+        expect(shared()).toEqual({
+          text: 'Acme/Widget: 3 stars',
+          url: link(),
+          files: [['Acme-Widget-light.png', 'image/png']],
+        });
+      });
+
+      it('fetches the PNG only once the look of the card has settled', async () => {
+        await open();
+        await loaded('load');
+        await theme(DARK);
+        await loaded('load');
+        await vi.waitFor(() => expect(canShare).toHaveBeenCalled());
+        expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+          '/-/card/acme/widget?theme=dark&format=png',
+        ]);
+        button(SHARE_SHEET)!.click();
+        expect(shared().files).toEqual([['Acme-Widget-dark.png', 'image/png']]);
+      });
+
+      it('shares the line and the link alone where the browser shares no files', async () => {
+        canShare.mockReturnValue(false);
+        await open();
+        await loaded('load');
+        await vi.waitFor(() => expect(canShare).toHaveBeenCalled());
+        button(SHARE_SHEET)!.click();
+        expect(shared()).toEqual({ text: 'Acme/Widget: 3 stars', url: link(), files: undefined });
+      });
+
+      it('shares the line and the link alone when the server has no card', async () => {
+        await open();
+        await loaded('error');
+        button(SHARE_SHEET)!.click();
+        expect(fetched).not.toHaveBeenCalled();
+        expect(shared()).toEqual({ text: 'Acme/Widget: 3 stars', url: link(), files: undefined });
+      });
+
+      it('says nothing when the user closes the sheet, and says when it fails (NFR-UX-06)', async () => {
+        await open();
+        share.mockImplementation(() => Promise.reject(new DOMException('Closed', 'AbortError')));
+        button(SHARE_SHEET)!.click();
+        await fixture.whenStable();
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(share).toHaveBeenCalledTimes(1);
+        expect(toasts()).toEqual([]);
+
+        share.mockImplementation(() =>
+          Promise.reject(new DOMException('Refused', 'NotAllowedError')),
+        );
+        button(SHARE_SHEET)!.click();
+        await vi.waitFor(() => expect(toasts()).toEqual([[SHARE_SHEET_FAILED, 'alert']]));
+      });
+
+      it('offers no share sheet of a private dashboard, nor fetches its card', async () => {
+        fixture.componentInstance.card.set(undefined);
+        await open();
+        expect(button(SHARE_SHEET)).toBeUndefined();
+        expect(fetched).not.toHaveBeenCalled();
+      });
+    });
   });
 });

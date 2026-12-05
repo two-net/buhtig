@@ -2,6 +2,8 @@
 // refreshing and pinning it, kept apart from its logic so that it can be translated (NFR-UX-07).
 // Each message says what happened and what to do next (NFR-UX-06).
 
+import { exactNumber } from '../format/format';
+
 /** FR-PAT-08: an organization requires single sign-on, before the link to authorize. */
 export const SSO_REQUIRED =
   "An organization requires single sign-on for this, and hasn't authorized your GitHub " +
@@ -365,4 +367,100 @@ export function comparisonCardAlt(
         'stars, forks, open issues and pull requests, latest releases, and commit activity.'
     : `Summary card of the GitHub organizations ${first} and ${second}, side by side: their ` +
         'public repositories, total stars and forks, and top languages.';
+}
+
+/**
+ * FR-SHARE-18: posting what Share shares, with a line of text and the link: through the system's
+ * share sheet, on a social site, or as text to paste anywhere.
+ */
+export const SHARE_SHEET = 'Share…';
+export const SHARE_SHEET_FAILED = "BuhTig couldn't open the share sheet. Copy the text instead.";
+export const POST = 'Post';
+export const COPY_TEXT = 'Copy text';
+export const TEXT_COPIED = 'Text copied';
+export const TEXT_COPY_FAILED = "BuhTig couldn't copy the text. Select it and copy it yourself.";
+export const POST_ON = {
+  x: 'Post on X',
+  bluesky: 'Post on Bluesky',
+  linkedin: 'Share on LinkedIn',
+} as const;
+
+/** `count` of a thing, as "1 star" or "1,234 stars". */
+function counted(count: number, one: string, many: string): string {
+  return `${exactNumber(count)} ${count === 1 ? one : many}`;
+}
+
+/** FR-SHARE-18: the line of a resource whose figures are not known, or not all public. */
+export function plainLine(name: string): string {
+  return `${name} on BuhTig`;
+}
+
+/**
+ * FR-SHARE-18: the line of a repository's dashboard, such as "acme/rocket: 1,234 stars, 567
+ * commits in the last 52 weeks", of the figures that are known.
+ */
+export function repositoryLine(name: string, stars?: number, commits?: number): string {
+  const figures = [
+    stars === undefined ? undefined : counted(stars, 'star', 'stars'),
+    commits === undefined
+      ? undefined
+      : `${counted(commits, 'commit', 'commits')} in the last 52 weeks`,
+  ].filter((figure) => figure !== undefined);
+  return figures.length === 0 ? plainLine(name) : `${name}: ${figures.join(', ')}`;
+}
+
+/**
+ * FR-SHARE-18: the line of an organization's dashboard, such as "acme: 42 public repositories,
+ * 12,345 stars".
+ */
+export function organizationLine(name: string, repositories: number, stars: number): string {
+  return (
+    `${name}: ${counted(repositories, 'public repository', 'public repositories')}, ` +
+    counted(stars, 'star', 'stars')
+  );
+}
+
+/**
+ * FR-SHARE-18: the line of a repository's Highlights, such as "acme/rocket's last 52 weeks: 567
+ * commits, in 40 of 52 weeks".
+ */
+export function repositoryHighlightsLine(name: string, commits: number, weeks: number): string {
+  return (
+    `${name}'s last 52 weeks: ${counted(commits, 'commit', 'commits')}, ` +
+    `in ${exactNumber(weeks)} of 52 weeks`
+  );
+}
+
+/**
+ * FR-SHARE-18: the line of an organization's Highlights, such as "acme's last 52 weeks: 4,321
+ * commits across 25 repositories".
+ */
+export function organizationHighlightsLine(
+  name: string,
+  commits: number,
+  repositories: number,
+): string {
+  return (
+    `${name}'s last 52 weeks: ${counted(commits, 'commit', 'commits')} across ` +
+    counted(repositories, 'repository', 'repositories')
+  );
+}
+
+/**
+ * FR-SHARE-18: the line of a milestone's card, such as "acme/rocket: Passed 1,000 stars today",
+ * with `milestone` as the dashboard's callout says it.
+ */
+export function milestoneLine(name: string, milestone: string): string {
+  return `${name}: ${milestone}`;
+}
+
+/** FR-SHARE-18, FR-COMP-06: the line of a comparison, which calls neither side better. */
+export function comparisonLine(
+  kind: 'repository' | 'organization',
+  first: string,
+  second: string,
+): string {
+  return kind === 'repository'
+    ? `${first} and ${second}, side by side: stars, forks, releases and commit activity`
+    : `${first} and ${second}, side by side: public repositories, stars and top languages`;
 }

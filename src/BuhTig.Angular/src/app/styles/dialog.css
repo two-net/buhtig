@@ -12,6 +12,8 @@
 .dialog {
   width: min(440px, 100%);
   max-height: calc(100vh - 32px);
+  /* As tall as a phone's window shows, its browser's bars aside, so that its actions show. */
+  max-height: calc(100dvh - 32px);
   overflow: auto;
   border-radius: 12px;
   background: var(--bg);
@@ -31,10 +33,14 @@
   margin: 0 0 16px;
   color: var(--fg-muted);
 }
+/* Its actions stay in view, and in reach of a thumb, while a long body scrolls (FR-SHARE-18). */
 .dialog .acts {
+  position: sticky;
+  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   padding: 16px;
   border-top: 1px solid var(--border-muted);
+  background: var(--bg);
 }

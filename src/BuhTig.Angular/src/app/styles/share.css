@@ -1,5 +1,6 @@
-/* Share: the dashboard's link, its summary card (FR-SHARE-06) in a theme (FR-SHARE-12) or in
-   colors of the user's own (FR-SHARE-14), and a repository's badges (FR-SHARE-09). */
+/* Share: the dashboard's link, a line to post with it (FR-SHARE-18), its summary card
+   (FR-SHARE-06) in a theme (FR-SHARE-12) or in colors of the user's own (FR-SHARE-14), and a
+   repository's badges (FR-SHARE-09). */
 .share-label {
   display: block;
   margin-bottom: 6px;
@@ -13,10 +14,13 @@
   flex: 1;
   min-width: 0;
 }
+/* Its label and choices wrap on a narrow screen, as at 360 px, rather than squeeze. */
 .share-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 6px 8px;
   margin: 16px 0 6px;
 }
 .share-head .share-label {

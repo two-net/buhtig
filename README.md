@@ -82,6 +82,10 @@ of the summary card if you choose, to copy or download, with no code for READMEs
 
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
 either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
+For a public dashboard, it also posts the link with a line of its figures, such as "tokio-rs/axum:
+1,234 stars, 567 commits in the last 52 weeks": copied as text, on X, Bluesky or LinkedIn by
+plain links that load nothing from them until you follow one, or, where the browser has one, as on
+a phone, through the system share sheet with the card attached.
 Its Custom theme picks colors of your own, which your browser remembers, and says why it
 refuses any that would be hard to read. Its HTML for both themes shows the light or dark version
 of the theme, as the reader's system is:
