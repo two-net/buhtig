@@ -35,7 +35,7 @@ const APP: &str = "Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=";
 /// among Octo's repositories. `octo/leaky` is private too, yet GitHub gives it to any
 /// credential, as it might to one with more access than BuhTig asks for. `kin/open` is
 /// another account's public repository, to compare with Octo's. `octo/public` has open pull
-/// requests and commit activity, and no release. Anything else is not found.
+/// requests, commit activity and a punch card, and no release. Anything else is not found.
 fn github() -> Arc<Stub> {
     Stub::new(|request: &Request<_>| {
         let pat = request
@@ -57,6 +57,8 @@ fn github() -> Arc<Stub> {
                 &[],
                 r#"[{"week": 1730592000, "total": 3, "days": [0, 1, 0, 1, 0, 1, 0]}]"#,
             ),
+            "/repos/octo/public/releases" => answer(200, &[], "[]"),
+            "/repos/octo/public/stats/punch_card" => answer(200, &[], "[[3, 14, 2]]"),
             "/user" if pat => answer(
                 200,
                 &[("x-oauth-scopes", "repo, read:org")],
@@ -652,6 +654,156 @@ async fn public_dashboards_have_cards() {
     assert_eq!(served.stub.urls(), read);
 }
 
+/// FR-SHARE-16 and FR-NAV-06: in public mode, the Highlights of a public dashboard that were
+/// opened have a card, large or in portrait, as an SVG or a PNG, in any theme, which their
+/// link preview shows. It is drawn from the shared cache alone, and asks GitHub nothing.
+/// Until they are opened, and for a private repository, there is none, and their preview
+/// shows the dashboard's card.
+#[tokio::test(flavor = "multi_thread")]
+async fn public_highlights_have_cards() {
+    let served = serve("public").await;
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/octo/leaky",
+        "/-/api/organizations/octo",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let read = served.stub.urls();
+    // Their dashboards were opened, but not their Highlights.
+    for path in ["/-/card/octo/public/pulse", "/-/card/orgs/octo/insights"] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 404, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    for (page, card) in [
+        ("/octo/public/pulse", "/octo/public"),
+        ("/orgs/octo/insights", "/octo"),
+    ] {
+        let page = served.get(&VISITOR, page).await;
+        let tag = format!(
+            "<meta property=\"og:image\" content=\"https://buhtig.example.com/-/card{card}\
+             ?format=png\">"
+        );
+        assert!(page.body.contains(&tag), "{tag}: {page:?}");
+    }
+    assert_eq!(served.stub.urls(), read);
+
+    for path in [
+        "/-/api/repositories/octo/public/highlights",
+        "/-/api/organizations/octo/highlights",
+    ] {
+        let answer = served.get(&VISITOR, path).await;
+        assert_eq!(answer.status, 200, "{path}: {answer:?}");
+    }
+    served
+        .get(&VISITOR, "/-/api/repositories/octo/public/highlights/hours")
+        .await;
+    let read = served.stub.urls();
+    for (path, content_type, size) in [
+        ("/-/card/octo/public/pulse", "image/svg+xml", (1200, 630)),
+        (
+            "/-/card/octo/public/pulse?layout=portrait",
+            "image/svg+xml",
+            (1080, 1920),
+        ),
+        (
+            "/-/card/octo/public/pulse?theme=dark&format=png",
+            "image/png",
+            (1200, 630),
+        ),
+        (
+            "/-/card/orgs/octo/insights?layout=portrait&format=png&v=2",
+            "image/png",
+            (1080, 1920),
+        ),
+        (
+            "/-/card/orgs/octo/insights?bg=0d1117&fg=e6edf3&accent=2f81f7",
+            "image/svg+xml",
+            (1200, 630),
+        ),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        assert_eq!(image.content_type.as_deref(), Some(content_type), "{path}");
+        assert_eq!(
+            image.cache_control.as_deref(),
+            Some("public, max-age=300, stale-while-revalidate=86400"),
+            "{path}"
+        );
+        assert!(!image.headers.contains_key("set-cookie"), "{path}");
+        match content_type {
+            "image/png" => {
+                let png = resvg::tiny_skia::Pixmap::decode_png(&image.bytes).unwrap();
+                assert_eq!((png.width(), png.height()), size, "{path}");
+            }
+            _ => {
+                let svg = String::from_utf8(image.bytes).unwrap();
+                assert!(svg.starts_with("<svg role=\"img\""), "{path}");
+                let (width, height) = size;
+                let size = format!("width=\"{width}\" height=\"{height}\"");
+                assert!(svg.contains(&size), "{path}: {svg}");
+            }
+        }
+    }
+    for (path, status) in [
+        ("/-/card/octo/public/pulse?layout=compact", 400),
+        ("/-/card/octo/public/pulse?animate=1", 400),
+        ("/-/card/octo/public/pulse?show=stars", 400),
+        ("/-/card/orgs/octo/insights?show=top", 400),
+        ("/-/card/orgs/octo/insights?theme=sepia", 400),
+        ("/-/card/octo/public?layout=portrait", 400),
+        ("/-/card/octo?layout=portrait", 400),
+        ("/-/card/-octo/public/pulse", 400),
+        ("/-/card/orgs/-octo/insights", 400),
+        ("/-/card/octo/secret/pulse", 404),
+        ("/-/card/octo/leaky/pulse", 404),
+        ("/-/card/octo/unopened/pulse", 404),
+        ("/-/card/orgs/hubot/insights", 404),
+        // A repository of an account named `orgs` keeps its cards.
+        ("/-/card/orgs/octo", 404),
+        ("/-/card/orgs/octo/pulse", 404),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, status, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    for (page, card, alt) in [
+        (
+            "/octo/public/pulse",
+            "/octo/public/pulse",
+            "Summary card of the Highlights of the GitHub repository octo/public, over the \
+             last 52 weeks: its commits, busiest week and day, longest streak, releases, and \
+             peak hour.",
+        ),
+        (
+            "/orgs/octo/insights",
+            "/orgs/octo/insights",
+            "Summary card of the Highlights of the GitHub organization octo, over the last 52 \
+             weeks: the commits of its repositories, its busiest week, its most active and \
+             fastest-growing repositories, and how many it created.",
+        ),
+        (
+            "/octo/public/issues",
+            "/octo/public",
+            "Summary card of the GitHub repository octo/public",
+        ),
+    ] {
+        let page = served.get(&VISITOR, page).await;
+        for tag in [
+            format!(
+                "<meta property=\"og:image\" content=\"https://buhtig.example.com/-/card{card}\
+                 ?format=png\">"
+            ),
+            format!("<meta property=\"og:image:alt\" content=\"{alt}"),
+            "<meta property=\"og:image:height\" content=\"630\">".to_owned(),
+        ] {
+            assert!(page.body.contains(&tag), "{tag}: {page:?}");
+        }
+    }
+    assert_eq!(served.stub.urls(), read);
+}
+
 /// FR-SHARE-15: in public mode, a comparison of two public repositories that were opened has
 /// a card, as an SVG or a PNG, in any of BuhTig's themes or in colors of one's own, large
 /// alone, which reads what its sides' own cards would. A comparison with a private side, or
@@ -928,6 +1080,8 @@ async fn private_mode_has_no_cards_nor_badges() {
     let served = serve("private").await;
     for path in [
         "/-/card/octo/public",
+        "/-/card/octo/public/pulse",
+        "/-/card/orgs/octo/insights",
         "/-/card/-/compare/octo/public...kin/open",
         "/-/badge/octo/public/stars.svg",
     ] {
@@ -939,16 +1093,25 @@ async fn private_mode_has_no_cards_nor_badges() {
     assert_eq!(public.status, 200, "{public:?}");
     let open = served.get(&mona, "/-/api/repositories/kin/open").await;
     assert_eq!(open.status, 200, "{open:?}");
+    let highlights = served
+        .get(&mona, "/-/api/repositories/octo/public/highlights")
+        .await;
+    assert_eq!(highlights.status, 200, "{highlights:?}");
     for path in [
         "/-/card/octo/public",
         "/-/card/octo?format=png",
+        "/-/card/octo/public/pulse",
+        "/-/card/octo/public/pulse?layout=portrait&format=png",
+        "/-/card/orgs/octo/insights",
         "/-/card/-/compare/octo/public...kin/open",
         "/-/badge/octo/public/stars.svg",
     ] {
         assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
     }
-    let page = served.get(&mona, "/octo/public").await;
-    assert!(!page.body.contains("og:image"), "{page:?}");
+    for path in ["/octo/public", "/octo/public/pulse"] {
+        let page = served.get(&mona, path).await;
+        assert!(!page.body.contains("og:image"), "{path}: {page:?}");
+    }
 }
 
 /// Table 4-2, second row: in either mode, signed-in users see public dashboards, read with

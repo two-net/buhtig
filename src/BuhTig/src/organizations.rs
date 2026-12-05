@@ -47,7 +47,7 @@ const MEMBERS: usize = 24;
 const COMPARED: usize = 25;
 
 /// The most of their commit activities read at a time, of the database's connections.
-const READS_AT_ONCE: usize = 5;
+pub(crate) const READS_AT_ONCE: usize = 5;
 
 /// FR-HIGH-07: the weeks of each half of the period, whose commits tell how a repository's
 /// grew.
@@ -376,11 +376,11 @@ pub async fn highlights(
 
 /// A repository whose commits [`highlights`] compares.
 #[derive(Debug, PartialEq)]
-struct Candidate<'a> {
+pub(crate) struct Candidate<'a> {
     /// Its name, without the organization's.
     name: &'a str,
     /// `owner/repo`, as GitHub spells it.
-    full_name: &'a str,
+    pub(crate) full_name: &'a str,
     visibility: &'static str,
     stars: u64,
     pushed: DateTimeUtc,
@@ -388,7 +388,7 @@ struct Candidate<'a> {
 
 /// The repositories of `list` whose commits [`highlights`] compares, in its order, and how
 /// many it could have.
-fn compared(list: &List, now: DateTimeUtc) -> (Vec<Candidate<'_>>, usize) {
+pub(crate) fn compared(list: &List, now: DateTimeUtc) -> (Vec<Candidate<'_>>, usize) {
     let since = period_from(week_of(now));
     let flag = |repository: &Value, key| repository.get(key) == Some(&Value::Bool(true));
     let mut candidates: Vec<Candidate> = list
@@ -459,7 +459,7 @@ async fn read_activities(
 /// What [`highlights`] tells of the `activities` of the repositories it compares, and of
 /// the repositories `list` created in the period, but for `of` and `truncated`. `now` is
 /// only for the period when no repository has weeks.
-fn organization_year(
+pub(crate) fn organization_year(
     activities: &[(Candidate, Vec<Week>)],
     list: &List,
     now: DateTimeUtc,

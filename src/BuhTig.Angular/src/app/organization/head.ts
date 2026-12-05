@@ -60,6 +60,7 @@ import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
         [card]="card()"
         [fetchedAt]="fetchedAt()"
         [roast]="roast()"
+        [highlights]="highlights()"
         (refreshed)="refreshed.emit()"
       />
     </div>
@@ -75,6 +76,8 @@ export class OrganizationHead {
   readonly fetchedAt = input<Date | undefined>(undefined);
   /** Whether to offer Roast or toast in playful mode, as on the Overview (FR-ROAST-01). */
   readonly roast = input(false);
+  /** Whether the dashboard shows its Highlights, whose own card Share offers (FR-SHARE-16). */
+  readonly highlights = input(false);
   readonly refreshed = output();
 
   protected readonly resource = computed((): Resource => ({

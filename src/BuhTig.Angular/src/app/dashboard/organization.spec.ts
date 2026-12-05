@@ -297,6 +297,33 @@ describe('OrganizationDashboard', () => {
     expect(parts()).not.toContain('/-/api/organizations/acme/highlights');
   });
 
+  it("shares the card of the Highlights on their tab, and the dashboard's elsewhere (FR-SHARE-16)", async () => {
+    /** The card that the Share dialog offers. */
+    async function shared(): Promise<string | null | undefined> {
+      [...page().querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent?.trim() === 'Share')!
+        .click();
+      await harness.fixture.whenStable();
+      const card = page().querySelector('[role="dialog"] .share-card img')?.getAttribute('src');
+      [...page().querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+        .find((button) => button.textContent?.trim() === 'Done')!
+        .click();
+      await harness.fixture.whenStable();
+      return card;
+    }
+
+    await harness.navigateByUrl('/orgs/acme/insights');
+    await answerParts();
+    http.expectOne('/-/api/organizations/acme').flush(ACME);
+    await harness.fixture.whenStable();
+    expect(await shared()).toBe('/-/card/orgs/acme/insights?theme=light');
+
+    tab('Overview').click();
+    await vi.waitFor(() => expect(router.url).toBe('/acme'));
+    await harness.fixture.whenStable();
+    expect(await shared()).toBe('/-/card/acme?theme=light');
+  });
+
   it("moves to GitHub's spelling of its name, on the same tab, in place (FR-NAV-04)", async () => {
     await open('/orgs/ACME/repositories', 'ACME');
     await vi.waitFor(() => expect(router.url).toBe('/orgs/acme/repositories'));

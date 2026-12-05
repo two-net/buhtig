@@ -61,6 +61,17 @@ says which is better. It takes `?theme=`, colors of your own and `?format=png`, 
 one layout, with all its figures and no entrance. Share, on the comparison, offers it once
 both sides are public.
 
+A dashboard's Highlights have a card too, of their last 52 weeks, at their tab's path under
+`/-/card`: `/-/card/{owner}/{repo}/pulse` or `/-/card/orgs/{org}/insights`. A repository's shows
+its commits, its busiest week and day, its longest streak, its releases, its peak hour (over all
+its history, in committers' local time) and its commits per week. An organization's shows the
+commits of the repositories compared, its busiest week, its most active and fastest-growing
+repositories, and how many it created. It names no one. It takes `?theme=`, colors of your own,
+`?format=png` and `?layout=portrait`, for 1080 × 1920 rather than 1200 × 630, for a story. It is
+drawn only from what BuhTig fetched for the Highlights within `cache.ttl`, and never asks GitHub,
+so it is there only while someone has opened them lately, and is 404 otherwise. Share, on the
+Highlights, offers it to copy or download, but with no code for READMEs and no badge.
+
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
 either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
 Its Custom theme picks colors of your own, which your browser remembers, and says why it
@@ -335,7 +346,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 - **Link previews:** in public mode, a link to a dashboard or one of its tabs unfurls in
   chat tools with the repository's or organization's name and its description on GitHub, if
   someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both
-  names, and the comparison's card as its image, if both of its dashboards would. Previews
+  names, and the comparison's card as its image, if both of its dashboards would. A link to
+  Highlights unfurls with their own card as its image while there is one, and with the
+  dashboard's otherwise. Previews
   show only public data from the shared cache, and BuhTig never asks GitHub for one. In
   private mode, links have no preview.
 - **Motion:** the UI animates, but keeps still for anyone whose browser asks for reduced

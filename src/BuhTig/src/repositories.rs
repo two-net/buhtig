@@ -47,10 +47,10 @@ const RELEASES: usize = 5;
 /// The releases read of a repository: one page of GitHub's, from which the widget lists the
 /// latest (FR-REPO-08) and Highlights count those of the period (FR-HIGH-04). Past it, they
 /// are counted apart.
-const RELEASE_PAGE: usize = 100;
+pub(crate) const RELEASE_PAGE: usize = 100;
 
 /// What is kept of each release read: what the widget and Highlights show of it.
-const RELEASE_FIELDS: [&str; 8] = [
+pub(crate) const RELEASE_FIELDS: [&str; 8] = [
     "tag_name",
     "name",
     "draft",
@@ -754,6 +754,13 @@ pub(crate) fn path_under(name: &str, segments: &[&str]) -> github::Path {
         .expect("names are neither empty nor dots")
 }
 
+/// The path of the releases of the repository `name`, as GitHub spells it, one page of
+/// which its releases widget and Highlights read, and so does the card of its Highlights
+/// (FR-SHARE-16).
+pub(crate) fn releases_path(name: &str) -> github::Path {
+    path_under(name, &["releases"])
+}
+
 /// The path of the latest release of the repository `name`, as GitHub spells it, that its
 /// stat cards read as a resource that may not exist.
 pub(crate) fn latest_release(name: &str) -> github::Path {
@@ -1078,7 +1085,7 @@ pub(crate) fn period_from(last: DateTimeUtc) -> DateTimeUtc {
 
 /// What Highlights tell of the repository's `weeks` of commit activity and its `releases`,
 /// as [`highlights`] answers. `now` is only for the period of a repository without weeks.
-fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
+pub(crate) fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
     let (from, to) = match (weeks.first(), weeks.last()) {
         (Some(first), Some(last)) => (first.start, last.start),
         _ => {
@@ -1349,7 +1356,7 @@ pub(crate) fn punch_hours(card: &Value) -> Option<[[u64; 24]; 7]> {
 }
 
 /// What [`hours`] answers, from GitHub's punch card, as [`punch_hours`] reads it.
-fn punch_card(card: &Value) -> Option<Value> {
+pub(crate) fn punch_card(card: &Value) -> Option<Value> {
     let hours = punch_hours(card)?;
     /// The first of the counts with the most commits, unless none has any.
     fn busiest<K>(counts: impl Iterator<Item = (K, u64)>) -> Option<(K, u64)> {

@@ -29,6 +29,7 @@
           [asked]="resource()"
           [fetchedAt]="known?.fetchedAt"
           [roast]="tab() === 'overview'"
+          [highlights]="tab() === 'highlights'"
           (refreshed)="refreshing.set(true)"
         />
       } @else if (!known?.denied) {

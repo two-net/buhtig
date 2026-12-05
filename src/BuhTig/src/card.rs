@@ -39,10 +39,18 @@
 //! comes in the large layout alone, still, with all its figures, in any theme or colors and
 //! as an SVG or a PNG.
 //!
+//! A dashboard's Highlights have a card too (FR-SHARE-16), at the path of their tab under
+//! `/-/card`, `/-/card/{owner}/{repo}/pulse` or `/-/card/orgs/{org}/insights`, which is their
+//! tab's link-preview image while it exists. It comes large or, with `?layout=portrait`,
+//! 1080 by 1920 pixels, for stories, still and with all its figures, in any theme or colors and
+//! as an SVG or a PNG. It shows only what the shared cache holds fresh, and never asks GitHub
+//! ([`highlights`]).
+//!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
 pub mod badge;
 mod draw;
+mod highlights;
 pub mod refresh;
 mod render;
 mod theme;
@@ -58,7 +66,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use sea_orm::entity::prelude::DateTimeUtc;
+use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
 use sea_orm::sea_query::prelude::chrono::DateTime;
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -66,7 +74,8 @@ use tracing::error;
 use url::Url;
 
 use crate::accounts::is_account_name;
-use crate::navigation::{self, Comparison, Dashboard};
+use crate::cache::Cache;
+use crate::navigation::{self, Comparison, Dashboard, Tab};
 use crate::preview::summary;
 use crate::repositories::{self, is_repository_name, names, status, text};
 use crate::{github, organizations};
@@ -365,11 +374,13 @@ impl Format {
     }
 }
 
-/// How a card is laid out: as large as a link preview, or compact, for a README.
+/// How a card is laid out: as large as a link preview, or compact, for a README, or, for
+/// Highlights alone, in portrait, for stories on social apps (FR-SHARE-16).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Layout {
     Large,
     Compact,
+    Portrait,
 }
 
 /// Which of its figures a card shows (FR-SHARE-02), of those its kind of resource has.
@@ -441,6 +452,10 @@ enum Subject {
     Repositories(Box<[Repository; 2]>),
     /// A comparison's two organizations.
     Organizations(Box<[Organization; 2]>),
+    /// A repository's Highlights (FR-SHARE-16).
+    RepositoryHighlights(Box<highlights::RepositoryHighlights>),
+    /// An organization's Highlights.
+    OrganizationHighlights(Box<highlights::OrganizationHighlights>),
 }
 
 /// What a repository's card shows, with the names as GitHub spells them, of which only
@@ -725,6 +740,26 @@ impl Cards {
             return None;
         }
         let path = navigation::comparison_path(first, second);
+        let card = self.card(&path[1..], subject, age.oldest);
+        Some((card, age.fresh))
+    }
+
+    /// The card of the Highlights of `dashboard` (FR-SHARE-16), if the shared cache holds all
+    /// that it needs, fresh, which it never asks GitHub for, so all that it shows is fresh.
+    /// Names must be checked.
+    async fn highlights(&self, dashboard: &Dashboard<'_>) -> Option<(Card, bool)> {
+        let cache = self.refresher.cache();
+        let (subject, age) = highlights::read(cache, dashboard, ChronoUtc::now()).await?;
+        // Where the tab is, by the names GitHub gave.
+        let path = match &subject {
+            Subject::RepositoryHighlights(year) => {
+                Tab::Highlights.path(&format!("/{}/{}", year.owner, year.repo))
+            }
+            Subject::OrganizationHighlights(year) => {
+                Tab::OrganizationHighlights.path(&format!("/{}", year.login))
+            }
+            _ => return None,
+        };
         let card = self.card(&path[1..], subject, age.oldest);
         Some((card, age.fresh))
     }
@@ -1065,6 +1100,8 @@ impl Card {
                     .each_ref()
                     .map(|side| (side.login.clone(), organization_parts(side, true))),
             ),
+            Subject::RepositoryHighlights(year) => highlights::repository_alt(year),
+            Subject::OrganizationHighlights(year) => highlights::organization_alt(year),
         }
     }
 }
@@ -1087,11 +1124,30 @@ fn described(data: &Value, key: &str) -> Option<String> {
         .and_then(|text| drawable(&text))
 }
 
-/// The URL of the PNG card of the dashboard at `path`, such as `/owner/repo`, or of the
-/// comparison at `path`, such as `/-/compare/owner/repo...other/repo`, as a link preview's
-/// image: in the light theme, since chat tools show it on their own background.
+/// The URL of the PNG card of the dashboard at `path`, such as `/owner/repo`, of the
+/// comparison at `path`, such as `/-/compare/owner/repo...other/repo`, or of the Highlights
+/// at `path`, such as `/owner/repo/pulse`, as a link preview's image: in the light theme,
+/// since chat tools show it on their own background.
 pub(crate) fn image_url(public_url: &Url, path: &str) -> Option<Url> {
     public_url.join(&format!("{PREFIX}{path}?format=png")).ok()
+}
+
+/// Whether the Highlights of `dashboard` have a card now (FR-SHARE-16), as a link preview of
+/// their tab tells before it shows it, from the same reads, which never ask GitHub. Names
+/// must be checked.
+pub(crate) async fn has_highlights(cache: &Arc<Cache>, dashboard: &Dashboard<'_>) -> bool {
+    highlights::read(cache, dashboard, ChronoUtc::now())
+        .await
+        .is_some()
+}
+
+/// What a link preview's image shows of the Highlights of `dashboard`, whose resource GitHub
+/// names `name`, as [`repository_preview_alt`] says it of a dashboard.
+pub(crate) fn highlights_preview_alt(dashboard: &Dashboard<'_>, name: &str) -> String {
+    match dashboard {
+        Dashboard::Repository { .. } => highlights::repository_preview_alt(name),
+        Dashboard::Organization { .. } => highlights::organization_preview_alt(name),
+    }
 }
 
 /// What a card's query asks for, of a resource whose card has `figures`: light, SVG, large,
@@ -1118,6 +1174,7 @@ fn options(query: Option<&str>, figures: &[&str]) -> Option<Options> {
             ("format", "png") => options.format = Format::Png,
             ("layout", "large") => options.layout = Layout::Large,
             ("layout", "compact") => options.layout = Layout::Compact,
+            ("layout", "portrait") => options.layout = Layout::Portrait,
             ("animate", "0") => options.animate = false,
             ("animate", "1") => options.animate = true,
             ("show", list) => options.show = Show::of(list, figures)?,
@@ -1142,7 +1199,7 @@ pub async fn repository(
     let Some(cards) = cards else {
         return status(StatusCode::NOT_FOUND);
     };
-    let Some(options) = options(query.as_deref(), &REPOSITORY_FIGURES) else {
+    let Some(options) = dashboard_options(query.as_deref(), &REPOSITORY_FIGURES) else {
         return status(StatusCode::BAD_REQUEST);
     };
     if !is_account_name(&owner) || !is_repository_name(&repo) {
@@ -1150,6 +1207,12 @@ pub async fn repository(
     }
     let card = cards.repository(&owner, &repo, options.show).await;
     cards.serve(card, options).await
+}
+
+/// What a dashboard's card's query asks for, as [`options`] reads it: of its own layouts, so
+/// not in portrait, which only Highlights come in.
+fn dashboard_options(query: Option<&str>, figures: &[&str]) -> Option<Options> {
+    options(query, figures).filter(|options| options.layout != Layout::Portrait)
 }
 
 /// `/-/card/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/card/-/compare/{org}...{org}`:
@@ -1188,7 +1251,7 @@ pub async fn organization(
     let Some(cards) = cards else {
         return status(StatusCode::NOT_FOUND);
     };
-    let Some(options) = options(query.as_deref(), &ORGANIZATION_FIGURES) else {
+    let Some(options) = dashboard_options(query.as_deref(), &ORGANIZATION_FIGURES) else {
         return status(StatusCode::BAD_REQUEST);
     };
     if !is_account_name(&org) {
@@ -1196,6 +1259,63 @@ pub async fn organization(
     }
     let card = cards.organization(&org, options.show).await;
     cards.serve(card, options).await
+}
+
+/// `/-/card/{owner}/{repo}/pulse`: the card of a repository's Highlights (FR-SHARE-16), as
+/// [`repository`] serves a dashboard's, or 404 unless the shared cache holds all that it
+/// needs, fresh, as when no one has opened the Highlights lately. It comes large or in
+/// portrait, still and with all its figures, so a query that asks for the compact layout, an
+/// entrance or some figures is 400.
+pub async fn repository_highlights(
+    State(cards): State<Option<Arc<Cards>>>,
+    Path((owner, repo)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(cards) = cards else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Some(options) = highlights_options(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    if !is_account_name(&owner) || !is_repository_name(&repo) {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let dashboard = Dashboard::Repository {
+        owner: &owner,
+        repo: &repo,
+    };
+    let card = cards.highlights(&dashboard).await;
+    cards.serve(card, options).await
+}
+
+/// `/-/card/orgs/{org}/insights`: the card of an organization's Highlights, as
+/// [`repository_highlights`] serves a repository's.
+pub async fn organization_highlights(
+    State(cards): State<Option<Arc<Cards>>>,
+    Path(org): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(cards) = cards else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Some(options) = highlights_options(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    if !is_account_name(&org) {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let card = cards
+        .highlights(&Dashboard::Organization { org: &org })
+        .await;
+    cards.serve(card, options).await
+}
+
+/// What the query of a card of Highlights asks for, as [`options`] reads it: large or in
+/// portrait, still, with all its figures.
+fn highlights_options(query: Option<&str>) -> Option<Options> {
+    options(query, &[]).filter(|options| {
+        matches!(options.layout, Layout::Large | Layout::Portrait) && !options.animate
+    })
 }
 
 #[cfg(test)]
@@ -1258,11 +1378,81 @@ mod tests {
                     r#"{"tag_name": "v1.2.3", "published_at": "2026-11-02T10:00:00Z",
                         "html_url": "https://github.com/Acme/Widget/releases/tag/v1.2.3"}"#,
                 ),
+                // Each week's commits all on its Monday.
                 "/repos/acme/widget/stats/commit_activity" => {
                     let weeks: Vec<String> = (0..52)
                         .map(|week| {
                             let start = WEEK + week * 7 * 24 * 60 * 60;
-                            format!(r#"{{"week": {start}, "total": {}, "days": []}}"#, week % 5)
+                            let total = week % 5;
+                            format!(
+                                r#"{{"week": {start}, "total": {total},
+                                     "days": [0, {total}, 0, 0, 0, 0, 0]}}"#
+                            )
+                        })
+                        .collect();
+                    answer(200, &[], &format!("[{}]", weeks.join(",")))
+                }
+                // What its Highlights read besides: two releases in the period, one of them a
+                // prerelease, and one before it, and a punch card that peaks on Wednesdays
+                // at 14:00, and its contributors, whom no card names.
+                "/repos/acme/widget/releases" => answer(
+                    200,
+                    &[],
+                    r#"[{"tag_name": "v1.3.0-rc.1", "name": "RC", "draft": false,
+                         "prerelease": true, "published_at": "2025-10-01T10:00:00Z"},
+                        {"tag_name": "v1.2.3", "name": "1.2.3", "draft": false,
+                         "prerelease": false, "published_at": "2025-09-02T10:00:00Z"},
+                        {"tag_name": "v1.0.0", "name": "1.0.0", "draft": false,
+                         "prerelease": false, "published_at": "2024-01-01T10:00:00Z"}]"#,
+                ),
+                "/repos/acme/widget/stats/punch_card" => {
+                    answer(200, &[], "[[0, 0, 1], [3, 14, 25], [2, 9, 10], [6, 23, 4]]")
+                }
+                "/repos/acme/widget/stats/contributors" => answer(
+                    200,
+                    &[],
+                    &format!(
+                        r#"[{{"author": {{"login": "alice-the-committer"}}, "total": 9,
+                             "weeks": [{{"w": {WEEK}, "a": 1, "d": 1, "c": 9}}]}}]"#
+                    ),
+                ),
+                // An organization whose two repositories were pushed to lately, by the
+                // clock: `search`, whose commits grew from 1 a week to 3 in the period's
+                // last 26 weeks, and `mail`, created this week, with 1 a week.
+                "/orgs/hooli" => answer(
+                    200,
+                    &[],
+                    r#"{"login": "Hooli", "type": "Organization", "name": "Hooli XYZ"}"#,
+                ),
+                "/orgs/hooli/repos" => {
+                    let now = ChronoUtc::now().to_rfc3339();
+                    answer(
+                        200,
+                        &[],
+                        &format!(
+                            r#"[{{"name": "search", "full_name": "Hooli/search",
+                                 "stargazers_count": 90, "pushed_at": "{now}",
+                                 "created_at": "2015-01-01T00:00:00Z"}},
+                                {{"name": "mail", "full_name": "Hooli/mail",
+                                 "stargazers_count": 10, "pushed_at": "{now}",
+                                 "created_at": "{now}"}},
+                                {{"name": "old", "full_name": "Hooli/old", "archived": true,
+                                 "stargazers_count": 999, "pushed_at": "{now}",
+                                 "created_at": "2015-01-01T00:00:00Z"}}]"#
+                        ),
+                    )
+                }
+                path @ ("/repos/hooli/search/stats/commit_activity"
+                | "/repos/hooli/mail/stats/commit_activity") => {
+                    let first = repositories::period_from(repositories::week_of(ChronoUtc::now()));
+                    let weeks: Vec<String> = (0..52)
+                        .map(|week| {
+                            let start = (first + TimeDelta::weeks(week)).timestamp();
+                            let total = match (path.contains("search"), week >= 26) {
+                                (true, true) => 3,
+                                _ => 1,
+                            };
+                            format!(r#"{{"week": {start}, "total": {total}, "days": []}}"#)
                         })
                         .collect();
                     answer(200, &[], &format!("[{}]", weeks.join(",")))
@@ -2210,6 +2400,424 @@ mod tests {
             RawQuery(None),
         )
         .await;
+        assert_eq!(private.status(), StatusCode::NOT_FOUND);
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// Reads what a visitor's Highlights of the repository at `/{owner}/{repo}` read besides
+    /// what its dashboard does, into the shared cache: its releases and its punch card.
+    async fn view_repository_highlights(cache: &Cache, owner: &str, repo: &str) {
+        let dashboard = format!("/{owner}/{repo}");
+        let path = github::Path::new(["repos", owner, repo]).unwrap();
+        let crate::cache::Outcome::Data(data) =
+            cache.get(&visitor(), &dashboard, &path).await.unwrap()
+        else {
+            panic!("no repository");
+        };
+        let name = data.data["full_name"].as_str().unwrap().to_owned();
+        cache
+            .get_list_of(
+                &visitor(),
+                &dashboard,
+                &repositories::releases_path(&name),
+                repositories::RELEASE_PAGE,
+                &repositories::RELEASE_FIELDS,
+            )
+            .await
+            .unwrap();
+        let punch_card = repositories::punch_card_path(&name);
+        cache
+            .get(&visitor(), &dashboard, &punch_card)
+            .await
+            .unwrap();
+    }
+
+    /// Reads the commit activity of each of the repositories `compared`, as `owner/repo`,
+    /// as a visitor's Highlights of the organization `org` read them.
+    async fn view_compared(cache: &Cache, org: &str, compared: &[&str]) {
+        for name in compared {
+            let activity = repositories::activity(name);
+            cache
+                .get(&visitor(), &format!("/{org}"), &activity)
+                .await
+                .unwrap();
+        }
+    }
+
+    /// The card of the Highlights at `path`, such as `/owner/repo/pulse`, that `query` asks
+    /// for, as `/-/card{path}` serves it.
+    async fn highlights_card(
+        cards: &Arc<Cards>,
+        path: &str,
+        query: &str,
+    ) -> (StatusCode, HeaderMap, Bytes) {
+        let query = (!query.is_empty()).then(|| query.to_owned());
+        let segments: Vec<&str> = path[1..].split('/').collect();
+        let response = match segments.as_slice() {
+            ["orgs", org, "insights"] => {
+                let org = Path((*org).to_owned());
+                organization_highlights(State(Some(cards.clone())), org, RawQuery(query)).await
+            }
+            [owner, repo, "pulse"] => {
+                let names = Path(((*owner).to_owned(), (*repo).to_owned()));
+                repository_highlights(State(Some(cards.clone())), names, RawQuery(query)).await
+            }
+            _ => panic!("no Highlights at {path}"),
+        };
+        body(response).await
+    }
+
+    /// What the card of the Highlights of `dashboard` shows of a repository's.
+    async fn repository_year(
+        cards: &Cards,
+        dashboard: &Dashboard<'_>,
+    ) -> highlights::RepositoryHighlights {
+        match cards
+            .highlights(dashboard)
+            .await
+            .map(|(card, _)| card.subject)
+        {
+            Some(Subject::RepositoryHighlights(year)) => *year,
+            other => panic!("not a repository's Highlights: {other:?}"),
+        }
+    }
+
+    /// FR-SHARE-16: a repository's Highlights are carded from what the shared cache holds of
+    /// what their tab reads, by the functions that tell the tab, and never cost GitHub
+    /// anything. What the cache does not hold is left out.
+    #[tokio::test]
+    async fn highlights_of_repositories_are_carded_from_the_shared_cache() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        let widget = Dashboard::Repository {
+            owner: "acme",
+            repo: "widget",
+        };
+        // Its dashboard was opened, but not its Highlights: what its commit activity tells.
+        view_repository(&cache, "acme", "widget", true).await;
+        let read = stub.urls();
+        let (card, fresh) = cards.highlights(&widget).await.unwrap();
+        assert!(fresh);
+        assert_eq!(card.address, "buhtig.example.com/Acme/Widget/pulse");
+        assert_eq!(card.day, today());
+        let year = repository_year(&cards, &widget).await;
+        let expected = highlights::RepositoryHighlights {
+            owner: "Acme".to_owned(),
+            repo: "Widget".to_owned(),
+            period: highlights::Period {
+                from: "3 Nov 2024".to_owned(),
+                to: "1 Nov 2025".to_owned(),
+            },
+            commits: 101,
+            active_weeks: 41,
+            weeks: (0..52).map(|week| week % 5).collect(),
+            busiest_week: Some(highlights::Busiest {
+                day: "12 Oct 2025".to_owned(),
+                commits: 4,
+            }),
+            busiest_day: Some((1, 101)),
+            streak: Some(highlights::Streak {
+                weeks: 4,
+                from: "21 Sep 2025".to_owned(),
+                to: "12 Oct 2025".to_owned(),
+            }),
+            releases: None,
+            peak: None,
+        };
+        assert_eq!(year, expected);
+        // Its Highlights were opened: their releases and punch card too.
+        view_repository_highlights(&cache, "acme", "widget").await;
+        let read_too = stub.urls();
+        assert!(read_too.len() > read.len());
+        let year = repository_year(&cards, &widget).await;
+        let releases = highlights::Releases {
+            count: 2,
+            prereleases: 1,
+            more: false,
+            latest: Some("v1.2.3".to_owned()),
+        };
+        let peak = highlights::Peak { day: 3, hour: 14 };
+        assert_eq!(year.releases, Some(releases));
+        assert_eq!(year.peak, Some(peak));
+        let (status, headers, svg) = highlights_card(&cards, "/acme/widget/pulse", "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "public, max-age=300, stale-while-revalidate=86400"
+        );
+        let svg = String::from_utf8(svg.to_vec()).unwrap();
+        let said = "Summary card of the Highlights of the GitHub repository Acme/Widget, from 3 \
+                    Nov 2024 to 1 Nov 2025: 101 commits, in 41 of 52 weeks; the busiest week \
+                    that of 12 Oct 2025, with 4 commits; the busiest day of the week Monday";
+        assert!(svg.contains(&escape(said)), "{svg}");
+        assert!(
+            svg.contains(
+                "2 releases, including 1 pre-release, the latest v1.2.3; the peak hour \
+                          Wednesday, 14:00–15:00"
+            ),
+            "{svg}"
+        );
+        assert_eq!(stub.urls(), read_too);
+    }
+
+    /// FR-SHARE-16: the card of Highlights names no account, though the shared cache holds
+    /// their top committers.
+    #[tokio::test]
+    async fn highlights_cards_name_no_account() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        view_repository_highlights(&cache, "acme", "widget").await;
+        let contributors = github::Path::new(["repos", "Acme", "Widget", "stats", "contributors"]);
+        cache
+            .get(&visitor(), "/acme/widget", &contributors.unwrap())
+            .await
+            .unwrap();
+        for query in ["", "layout=portrait"] {
+            let (status, _, svg) = highlights_card(&cards, "/acme/widget/pulse", query).await;
+            assert_eq!(status, StatusCode::OK);
+            let svg = String::from_utf8(svg.to_vec()).unwrap();
+            assert!(!svg.contains("alice"), "{svg}");
+        }
+    }
+
+    /// FR-SHARE-16: Highlights are carded only while the shared cache holds what they need
+    /// fresh, and their card never asks GitHub, even when cards may.
+    #[tokio::test]
+    async fn highlights_cards_never_ask_github() {
+        let stub = github();
+        let (cards, cache, db) =
+            cards_with(&stub, Setup::fresh_for(Duration::from_secs(15 * 60))).await;
+        let cards = Arc::new(cards);
+        // Never opened.
+        let (status, headers, _) = highlights_card(&cards, "/acme/widget/pulse", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert!(stub.urls().is_empty());
+        view_repository(&cache, "acme", "widget", true).await;
+        view_repository_highlights(&cache, "acme", "widget").await;
+        let (status, _, _) = highlights_card(&cards, "/acme/widget/pulse", "").await;
+        assert_eq!(status, StatusCode::OK);
+        // Its punch card is no longer fresh: the card leaves its peak hour out.
+        let ago = ChronoUtc::now() - TimeDelta::days(2);
+        let backdate = async |key: &str| {
+            cache_entry::Entity::update_many()
+                .col_expr(cache_entry::Column::FetchedAt, Expr::value(ago))
+                .col_expr(cache_entry::Column::ExpiresAt, Expr::value(ago))
+                .filter(cache_entry::Column::ResourceKey.like(key))
+                .exec(&db)
+                .await
+                .unwrap();
+        };
+        backdate("%/stats/punch_card").await;
+        let widget = Dashboard::Repository {
+            owner: "acme",
+            repo: "widget",
+        };
+        let year = repository_year(&cards, &widget).await;
+        assert_eq!(year.peak, None);
+        assert!(year.releases.is_some());
+        // Nor its commit activity: there is no card, and still no question to GitHub.
+        backdate("%/stats/commit_activity").await;
+        let read = stub.urls();
+        let (status, _, _) = highlights_card(&cards, "/acme/widget/pulse", "format=png").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(cards.highlights(&widget).await.is_none());
+        assert_eq!(stub.urls(), read);
+        // Nor what is only in a PAT user's cache.
+        let gizmo = Dashboard::Repository {
+            owner: "acme",
+            repo: "gizmo",
+        };
+        let token_user = Viewer::TokenUser {
+            user_id: 1,
+            credential_id: 1,
+            pat: Secret::new("ghp_alice".to_owned()),
+            sign_in: Secret::new("gho_alice".to_owned()),
+        };
+        view_repository_as(&cache, &token_user, "acme", "gizmo", true).await;
+        assert!(cards.highlights(&gizmo).await.is_none());
+    }
+
+    /// FR-SHARE-16, FR-DATA-04: a repository made private loses the card of its Highlights
+    /// once anyone's dashboard reads it again, though its commit activity is still fresh.
+    #[tokio::test]
+    async fn highlights_of_repositories_made_private_lose_their_card() {
+        let private = Arc::new(AtomicBool::new(false));
+        let stub = Stub::new({
+            let private = private.clone();
+            move |request| {
+                let path = request.uri().path().to_ascii_lowercase();
+                match (path.as_str(), private.load(Ordering::SeqCst)) {
+                    ("/repos/acme/widget", true) => {
+                        answer(200, &[], r#"{"full_name": "Acme/Widget", "private": true}"#)
+                    }
+                    _ => answers(request),
+                }
+            }
+        });
+        let (cards, cache, db) =
+            cards_with(&stub, Setup::fresh_for(Duration::from_secs(15 * 60))).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        let (status, _, _) = highlights_card(&cards, "/acme/widget/pulse", "").await;
+        assert_eq!(status, StatusCode::OK);
+        private.store(true, Ordering::SeqCst);
+        let ago = ChronoUtc::now() - TimeDelta::minutes(20);
+        cache_entry::Entity::update_many()
+            .col_expr(cache_entry::Column::ExpiresAt, Expr::value(ago))
+            .filter(cache_entry::Column::ResourceKey.like("/repos/acme/widget"))
+            .exec(&db)
+            .await
+            .unwrap();
+        let path = github::Path::new(["repos", "acme", "widget"]).unwrap();
+        let read = cache.get(&visitor(), "/acme/widget", &path).await;
+        assert!(
+            matches!(
+                read,
+                Err(crate::cache::Error::GitHub(github::Error::NotFound))
+            ),
+            "{read:?}"
+        );
+        let (status, headers, _) = highlights_card(&cards, "/acme/widget/pulse", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    }
+
+    /// FR-SHARE-16, FR-HIGH-08: an organization's Highlights need the commit activity of
+    /// every repository that they compare, as their tab waits for all.
+    #[tokio::test]
+    async fn organization_highlights_need_every_compared_repository() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        let hooli = Dashboard::Organization { org: "hooli" };
+        view_organization(&cache, "hooli").await;
+        view_compared(&cache, "hooli", &["Hooli/search"]).await;
+        assert!(cards.highlights(&hooli).await.is_none());
+        view_compared(&cache, "hooli", &["Hooli/mail"]).await;
+        let read = stub.urls();
+        let (card, fresh) = cards.highlights(&hooli).await.unwrap();
+        assert!(fresh);
+        assert_eq!(card.address, "buhtig.example.com/orgs/Hooli/insights");
+        let Subject::OrganizationHighlights(year) = card.subject else {
+            panic!("not an organization's Highlights");
+        };
+        assert_eq!(
+            (year.login.as_str(), year.name.as_deref()),
+            ("Hooli", Some("Hooli XYZ"))
+        );
+        // The archived repository is not compared.
+        assert_eq!((year.commits, year.compared, year.of), (104 + 52, 2, 2));
+        let names: Vec<&str> = year
+            .most_active
+            .iter()
+            .map(|active| active.name.as_str())
+            .collect();
+        assert_eq!(names, ["search", "mail"]);
+        let grown = highlights::Grown {
+            name: "search".to_owned(),
+            before: 26,
+            after: 78,
+        };
+        assert_eq!(year.fastest_growing, [grown]);
+        assert_eq!(year.created, 1);
+        assert_eq!(year.busiest_week.map(|week| week.commits), Some(4));
+        for query in ["", "layout=portrait&format=png&theme=dark"] {
+            let (status, _, _) = highlights_card(&cards, "/orgs/hooli/insights", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+        }
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// FR-SHARE-16: Highlights come large, 1200 by 630 pixels, or in portrait, 1080 by 1920,
+    /// as SVGs or PNGs, in any theme.
+    #[tokio::test]
+    async fn highlights_cards_come_large_or_in_portrait() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        for (query, width, height) in [
+            ("", 1200, 630),
+            ("layout=large", 1200, 630),
+            ("layout=portrait", 1080, 1920),
+        ] {
+            let (status, _, svg) = highlights_card(&cards, "/acme/widget/pulse", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            let svg = String::from_utf8(svg.to_vec()).unwrap();
+            let size = format!("width=\"{width}\" height=\"{height}\"");
+            assert!(svg.contains(&size), "{svg}");
+            let query = format!("{query}&format=png&theme=glass-dark");
+            let (status, headers, png) =
+                highlights_card(&cards, "/acme/widget/pulse", &query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+            let png = Pixmap::decode_png(&png).unwrap();
+            assert_eq!((png.width(), png.height()), (width, height));
+        }
+    }
+
+    /// FR-SHARE-16: Highlights come in no compact layout, of no choice of figures, and with
+    /// no entrance, and no other card comes in portrait.
+    #[tokio::test]
+    async fn highlights_cards_that_name_nothing_are_bad_requests() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        view_organization(&cache, "acme").await;
+        view_organization(&cache, "globex").await;
+        let read = stub.urls();
+        for query in [
+            "layout=compact",
+            "layout=wide",
+            "animate=1",
+            "show=stars",
+            "show=",
+            "theme=sepia",
+            "format=gif",
+            "bg=ffffff&fg=777777",
+        ] {
+            for path in ["/acme/widget/pulse", "/orgs/acme/insights"] {
+                let (status, _, _) = highlights_card(&cards, path, query).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{path}?{query}");
+            }
+        }
+        let query = "layout=portrait&animate=0&theme=contrast-dark&format=png&v=2";
+        let (status, _, _) = highlights_card(&cards, "/acme/widget/pulse", query).await;
+        assert_eq!(status, StatusCode::OK);
+        for path in [
+            "/-acme/widget/pulse",
+            "/acme/wid get/pulse",
+            "/orgs/-acme/insights",
+        ] {
+            let (status, _, _) = highlights_card(&cards, path, "").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        }
+        let (status, _, _) = card(&cards, "acme", "widget", "layout=portrait").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let response = organization(
+            State(Some(cards.clone())),
+            Path("acme".to_owned()),
+            RawQuery(Some("layout=portrait".to_owned())),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let (status, _, _) = comparison_card(&cards, "acme...globex", "layout=portrait").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let private = repository_highlights(
+            State(None),
+            Path(("acme".to_owned(), "widget".to_owned())),
+            RawQuery(None),
+        )
+        .await;
+        assert_eq!(private.status(), StatusCode::NOT_FOUND);
+        let private =
+            organization_highlights(State(None), Path("acme".to_owned()), RawQuery(None)).await;
         assert_eq!(private.status(), StatusCode::NOT_FOUND);
         assert_eq!(stub.urls(), read);
     }

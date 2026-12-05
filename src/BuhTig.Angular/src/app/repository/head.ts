@@ -41,6 +41,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
         [card]="card()"
         [fetchedAt]="fetchedAt()"
         [roast]="roast()"
+        [highlights]="highlights()"
         (refreshed)="refreshed.emit()"
       />
       @if (shown.parent; as parent) {
@@ -62,6 +63,8 @@ export class RepositoryHead {
   readonly fetchedAt = input<Date | undefined>(undefined);
   /** Whether to offer Roast or toast in playful mode, as on the Overview (FR-ROAST-01). */
   readonly roast = input(false);
+  /** Whether the dashboard shows its Highlights, whose own card Share offers (FR-SHARE-16). */
+  readonly highlights = input(false);
   readonly refreshed = output();
 
   protected readonly owner = computed(() => this.repository().name.split('/')[0]);

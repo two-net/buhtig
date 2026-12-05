@@ -139,6 +139,15 @@
 .share-card.compact.skel {
   aspect-ratio: 800 / 280;
 }
+/*
+ * A card of Highlights in portrait, for a story, no taller than 60% of the window, so that the
+ * dialog's actions still show: 60vh × 1080 / 1920 wide.
+ */
+.share-card.portrait {
+  aspect-ratio: 1080 / 1920;
+  width: min(100%, 33.75vh);
+  margin-inline: auto;
+}
 .share-card img {
   display: block;
   width: 100%;

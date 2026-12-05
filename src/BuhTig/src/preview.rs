@@ -14,6 +14,11 @@
 //! A comparison of two resources at `/-/compare/…` (FR-COMP-09) is previewed only when both
 //! of them would be, by their names and what it shows of them, and its image is its own
 //! card, which shows both (FR-SHARE-15).
+//!
+//! A dashboard's Highlights, at `/{owner}/{repo}/pulse` or `/orgs/{org}/insights`, are
+//! previewed as their dashboard is, but with their own card as their image while it exists,
+//! which is only while the shared cache holds all that it shows fresh: once someone has
+//! opened them lately (FR-SHARE-16). Until then, their image is the dashboard's card.
 
 use std::sync::Arc;
 
@@ -25,7 +30,7 @@ use crate::accounts::is_account_name;
 use crate::cache::Cache;
 use crate::card;
 use crate::github;
-use crate::navigation::{self, Comparison, Dashboard};
+use crate::navigation::{self, Comparison, Dashboard, Tab};
 use crate::repositories::is_repository_name;
 
 /// The most characters of a description that a preview shows.
@@ -66,15 +71,15 @@ pub struct Preview {
     /// The URL of the dashboard's tab, or of the comparison, with the names as GitHub spells
     /// them (FR-NAV-04).
     url: Url,
-    /// The dashboard's card, or the comparison's.
+    /// The dashboard's card, or its Highlights', or the comparison's.
     image: Option<Image>,
 }
 
-/// The image of a preview: a dashboard's summary card, or a comparison's.
+/// The image of a preview: a dashboard's summary card, its Highlights', or a comparison's.
 #[derive(Debug, PartialEq)]
 struct Image {
-    /// The URL of the card, as a PNG (FR-SHARE-01), with the names as the dashboard's path,
-    /// or the comparison's, has them: those that the cache holds the resources under.
+    /// The URL of the card, as a PNG (FR-SHARE-01), with the names as the page's path has
+    /// them: those that the cache holds the resources under.
     url: Url,
     /// What the card shows, in words (FR-SHARE-05).
     alt: String,
@@ -97,7 +102,8 @@ impl Previews {
 
     /// The preview of the dashboard's tab at `path`, or of the comparison at `path`, or
     /// `None` if `path` is neither's own, or if the shared cache holds nothing fresh about its
-    /// resources. Each of a dashboard's tabs is previewed as the dashboard is, but for its URL.
+    /// resources. Each of a dashboard's tabs is previewed as the dashboard is, but for its URL,
+    /// and Highlights for their own card, if they have one.
     ///
     /// The names are GitHub's, from what it returned, so a repository that was renamed or
     /// transferred is previewed under its new name (FR-NAV-05).
@@ -109,9 +115,21 @@ impl Previews {
         let resource = self.describe(&dashboard).await?;
         let name = resource.name;
         let url = self.public_url.join(&tab.path(&format!("/{name}"))).ok()?;
-        let image = Image {
-            url: card::image_url(&self.public_url, &dashboard.path())?,
-            alt: resource.alt,
+        // Highlights show their own card while it exists, which their tab's path under
+        // `/-/card` is, with the names the cache holds the resource under (FR-SHARE-16). An
+        // organization's needs its compared repositories' commit activities, some 25 reads
+        // that its tab makes again at once.
+        let highlights = matches!(tab, Tab::Highlights | Tab::OrganizationHighlights)
+            && card::has_highlights(&self.cache, &dashboard).await;
+        let image = match highlights {
+            true => Image {
+                url: card::image_url(&self.public_url, &tab.path(&dashboard.path()))?,
+                alt: card::highlights_preview_alt(&dashboard, &name),
+            },
+            false => Image {
+                url: card::image_url(&self.public_url, &dashboard.path())?,
+                alt: resource.alt,
+            },
         };
         Some(Preview {
             description: resource
@@ -302,6 +320,8 @@ mod tests {
     use std::time::Duration;
 
     use axum::http::HeaderMap;
+    use sea_orm::entity::prelude::ChronoUtc as Utc;
+    use sea_orm::sea_query::prelude::chrono::TimeDelta;
 
     use super::*;
     use crate::cache::Viewer;
@@ -310,6 +330,7 @@ mod tests {
     use crate::github::stub::{Stub, answer, client};
     use crate::test_cluster::cluster;
     use crate::visitors::Visitor;
+    use crate::{organizations, repositories};
 
     /// A stub GitHub with a few repositories and accounts, one renamed and some oddly
     /// described. Like GitHub, it ignores the case of names.
@@ -344,6 +365,27 @@ mod tests {
                     &format!(r#"{{"full_name": "Acme/long", "description": "{long}"}}"#),
                 ),
                 "/repos/acme/odd" => answer(200, &[], r#"{"full_name": "../evil"}"#),
+                // What Highlights read: Acme/Widget is Acme's one repository, pushed to just
+                // now, with a commit a week.
+                "/repos/acme/widget/stats/commit_activity" => {
+                    let first = repositories::period_from(repositories::week_of(Utc::now()));
+                    let weeks: Vec<String> = (0..52)
+                        .map(|week| {
+                            let start = (first + TimeDelta::weeks(week)).timestamp();
+                            format!(r#"{{"week": {start}, "total": 1, "days": []}}"#)
+                        })
+                        .collect();
+                    answer(200, &[], &format!("[{}]", weeks.join(",")))
+                }
+                "/orgs/acme/repos" => answer(
+                    200,
+                    &[],
+                    &format!(
+                        r#"[{{"name": "Widget", "full_name": "Acme/Widget",
+                             "pushed_at": "{}", "created_at": "2015-01-01T00:00:00Z"}}]"#,
+                        Utc::now().to_rfc3339()
+                    ),
+                ),
                 "/orgs/acme" => answer(
                     200,
                     &[],
@@ -616,6 +658,107 @@ mod tests {
         let (previews, cache) = previews(&stub, Duration::ZERO).await;
         view(&cache, "/Acme/Widget", &["repos", "Acme", "Widget"]).await;
         assert_eq!(previews.of("/Acme/Widget").await, None);
+    }
+
+    /// The preview of the Highlights of the resource `title`, described by `description`, at
+    /// `url`, with the card at `card` as its image, said by `alt`.
+    fn highlights_preview(
+        title: &str,
+        description: &str,
+        url: &str,
+        card: &str,
+        alt: &str,
+    ) -> Option<Preview> {
+        Some(Preview {
+            title: title.to_owned(),
+            description: description.to_owned(),
+            url: Url::parse(&format!("https://buhtig.example.com{url}")).unwrap(),
+            image: Some(Image {
+                url: Url::parse(&format!(
+                    "https://buhtig.example.com/-/card{card}?format=png"
+                ))
+                .unwrap(),
+                alt: alt.to_owned(),
+            }),
+        })
+    }
+
+    /// FR-NAV-06, FR-SHARE-16: a repository's Highlights are previewed with their own card
+    /// while the shared cache holds what it shows fresh, at the names the cache holds the
+    /// repository under, and else with their dashboard's.
+    #[tokio::test]
+    async fn highlights_are_previewed_with_their_card() {
+        let stub = github();
+        let (previews, cache) = previews(&stub, Duration::from_secs(15 * 60)).await;
+        view(&cache, "/acme/gadget", &["repos", "acme", "gadget"]).await;
+        let widget = "<b>\"Widgets\" & 'more'</b> for all";
+        let url = "/Acme/Widget/pulse";
+        // Only the dashboard was opened.
+        let dashboards = card::repository_preview_alt("Acme/Widget");
+        assert_eq!(
+            previews.of("/acme/gadget/pulse").await,
+            highlights_preview("Acme/Widget", widget, url, "/acme/gadget", &dashboards)
+        );
+        // And then the Highlights.
+        let activity = ["repos", "Acme", "Widget", "stats", "commit_activity"];
+        view(&cache, "/acme/gadget", &activity).await;
+        let read = stub.urls();
+        let alt = "Summary card of the Highlights of the GitHub repository Acme/Widget, over \
+                   the last 52 weeks: its commits, busiest week and day, longest streak, \
+                   releases, and peak hour.";
+        assert_eq!(
+            previews.of("/acme/gadget/pulse").await,
+            highlights_preview("Acme/Widget", widget, url, "/acme/gadget/pulse", alt)
+        );
+        // Other tabs still show the dashboard's card.
+        let issues = "/Acme/Widget/issues";
+        assert_eq!(
+            previews.of("/acme/gadget/issues").await,
+            highlights_preview("Acme/Widget", widget, issues, "/acme/gadget", &dashboards)
+        );
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// FR-NAV-06, FR-SHARE-16, FR-HIGH-08: an organization's Highlights are previewed with
+    /// their own card once the shared cache holds the commit activity of every repository
+    /// that they compare.
+    #[tokio::test]
+    async fn organization_highlights_are_previewed_with_their_card() {
+        let stub = github();
+        let (previews, cache) = previews(&stub, Duration::from_secs(15 * 60)).await;
+        view(&cache, "/acme", &["orgs", "acme"]).await;
+        let visitor = Viewer::Visitor(Visitor::of(
+            "203.0.113.1".parse().unwrap(),
+            &HeaderMap::new(),
+        ));
+        cache
+            .get_list_of(
+                &visitor,
+                "/acme",
+                &organizations::repositories_path("Acme"),
+                cache.org_repositories(),
+                &organizations::REPOSITORY_FIELDS,
+            )
+            .await
+            .unwrap();
+        let acme = "We make widgets, and more.";
+        let url = "/orgs/Acme/insights";
+        let dashboards = card::organization_preview_alt("Acme");
+        assert_eq!(
+            previews.of("/orgs/acme/insights").await,
+            highlights_preview("Acme", acme, url, "/acme", &dashboards)
+        );
+        let activity = ["repos", "Acme", "Widget", "stats", "commit_activity"];
+        view(&cache, "/acme", &activity).await;
+        let read = stub.urls();
+        let alt = "Summary card of the Highlights of the GitHub organization Acme, over the \
+                   last 52 weeks: the commits of its repositories, its busiest week, its most \
+                   active and fastest-growing repositories, and how many it created.";
+        assert_eq!(
+            previews.of("/orgs/acme/insights").await,
+            highlights_preview("Acme", acme, url, "/orgs/acme/insights", alt)
+        );
+        assert_eq!(stub.urls(), read);
     }
 
     /// FR-COMP-09, FR-SHARE-15: with their card as their image, at the names the cache holds

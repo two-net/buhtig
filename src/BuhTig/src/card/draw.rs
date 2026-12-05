@@ -14,11 +14,13 @@
 //! the source names, and none of it plays where reduced motion is asked for (FR-ANIM-10):
 //! every part starts out as the still card shows it, and moves only by its keyframes.
 //!
-//! A comparison's card is drawn by [`compare`], with the same parts.
+//! A comparison's card is drawn by [`compare`], with the same parts, and the card of a
+//! dashboard's Highlights by [`highlights`], large or in portrait, 1080 by 1920 pixels.
 //!
 //! Text from GitHub is escaped (NFR-SEC-03), and cut to the room it has.
 
 mod compare;
+mod highlights;
 
 use std::fmt::Write;
 
@@ -62,6 +64,18 @@ mod icons {
     ];
     pub const CODE: &[&str] = &["M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5.5l-3 13"];
     pub const PULSE: &[&str] = &["M3 12h4l2.5-6 5 12 2.5-6h4"];
+    pub const HISTORY: &[&str] =
+        &["M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9M12 8v4.2l3 1.8"];
+    pub const CALENDAR: &[&str] = &["M4 6.5h16v13.5H4zM4 10.5h16M8.5 4v4M15.5 4v4"];
+    pub const UP: &[&str] = &["M7 14l5-5 5 5"];
+    pub const CLOCK: &[&str] = &[
+        "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0",
+        "M12 7.5V12l3 2",
+    ];
+    pub const SPARKLE: &[&str] = &[
+        "M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9zM18.5 15.5l.8 2 2 .8-2 \
+         .8-.8 2-.8-2-2-.8 2-.8z",
+    ];
 }
 
 /// The sizes of a layout's parts, in pixels.
@@ -139,6 +153,29 @@ const COMPACT: Sizes = Sizes {
     pill: 15.0,
     footer: 14.0,
 };
+
+/// A card in portrait, for stories on social apps, which Highlights alone come in
+/// (FR-SHARE-16), as tall as [`PORTRAIT_HEIGHT`].
+const PORTRAIT: Sizes = Sizes {
+    width: 1080.0,
+    margin: 80.0,
+    titles: &[72.0, 60.0, 48.0],
+    description: 32.0,
+    description_lines: 3,
+    description_line: 44.0,
+    value: 72.0,
+    figure_label: 30.0,
+    icon: 40.0,
+    figure_gap: 64.0,
+    figure_min: 200.0,
+    label: 30.0,
+    chart: 300.0,
+    pill: 30.0,
+    footer: 26.0,
+};
+
+/// How tall a card in portrait is.
+const PORTRAIT_HEIGHT: f32 = 1920.0;
 
 /// Where each part of a card sits: the baselines of its text, and the tops of the rest, and
 /// how tall the card is.
@@ -237,9 +274,21 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         // Large and still alone, as its query asks.
         Subject::Repositories(sides) => return compare::repositories(card, sides, palette),
         Subject::Organizations(sides) => return compare::organizations(card, sides, palette),
+        // Large or in portrait, and still, as its query asks.
+        Subject::RepositoryHighlights(year) => {
+            return highlights::repository(card, year, palette, layout);
+        }
+        Subject::OrganizationHighlights(year) => {
+            return highlights::organization(card, year, palette, layout);
+        }
+    };
+    // A dashboard's card comes in no portrait, which its query cannot ask for.
+    let layout = match layout {
+        Layout::Portrait => Layout::Large,
+        layout => layout,
     };
     let (sizes, at) = match layout {
-        Layout::Large => (&LARGE, LARGE_AT),
+        Layout::Large | Layout::Portrait => (&LARGE, LARGE_AT),
         Layout::Compact => {
             let below = content.below.as_ref().map(|below| match below {
                 Below::Chart(..) => COMPACT.chart,
@@ -643,6 +692,20 @@ impl Svg {
                 self.text(width - margin, 80.0, 24.0, 400, muted, "end", kind);
                 self.sizes.inner()
             }
+            // As on a large card, larger.
+            Layout::Portrait => {
+                let size = 64.0;
+                mark(&mut self.out, margin, 80.0, size, accent, bg);
+                let _ = write!(
+                    self.out,
+                    "<text x=\"{}\" y=\"132\" font-family=\"'{DISPLAY}'\" font-size=\"52\" \
+                     font-weight=\"800\" fill=\"{fg}\">BuhTig</text>",
+                    margin + size + 20.0,
+                );
+                let muted = self.palette.muted;
+                self.text(width - margin, 128.0, 34.0, 400, muted, "end", kind);
+                self.sizes.inner()
+            }
             // Small, at the top right, beside the name.
             Layout::Compact => {
                 let (size, wordmark) = (20.0, 18.0);
@@ -870,7 +933,8 @@ impl Svg {
             .collect();
         let line = line.join(" L");
         let series = self.palette.series;
-        let stroke = (height * 0.06).max(2.0);
+        // Thicker on a taller chart, but no heavier than a portrait card's text.
+        let stroke = (height * 0.06).clamp(2.0, 5.0);
         let (area, drawn) = match &mut self.motion {
             Some(motion) => {
                 motion.line = Some(length(&points));

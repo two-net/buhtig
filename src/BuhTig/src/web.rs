@@ -105,6 +105,17 @@ pub fn router(
             "/-/card/{owner}/{repo}",
             get(card::repository).with_state(cards.clone()),
         )
+        // The cards of Highlights, at the paths of their tabs (FR-SHARE-16). An owner named
+        // `orgs` keeps the card of each of its repositories at `/-/card/orgs/{repo}`, and of
+        // their Highlights at `/-/card/orgs/{repo}/pulse`.
+        .route(
+            "/-/card/{owner}/{repo}/pulse",
+            get(card::repository_highlights).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/orgs/{org}/insights",
+            get(card::organization_highlights).with_state(cards.clone()),
+        )
         .route(
             "/-/card/-/compare/{*sides}",
             get(card::comparison).with_state(cards),

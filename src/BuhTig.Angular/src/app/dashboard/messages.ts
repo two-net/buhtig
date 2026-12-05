@@ -266,6 +266,9 @@ export function tooLittleContrast(part: 'fg' | 'accent', contrast: number): stri
 export const CARD_LAYOUT = 'Layout of the summary card';
 export const LARGE = 'Large';
 export const COMPACT = 'Compact';
+/** FR-SHARE-16: how the card of Highlights is laid out, for a link preview or a story. */
+export const LANDSCAPE = 'Landscape';
+export const PORTRAIT = 'Portrait';
 /** FR-SHARE-09: the code that shows the card elsewhere, which may follow the reader's theme. */
 export const CARD_CODE_FORMAT = "Format of the summary card's embed code";
 export const BOTH_THEMES = 'Both themes';
@@ -283,6 +286,14 @@ export const NO_CARD =
 export const NO_COMPARISON_CARD =
   'No summary card of this comparison right now. Cards show only public data that BuhTig ' +
   'fetched without a personal access token, and private instances have none.';
+/**
+ * FR-SHARE-16: Highlights that have no card, as when what they show was fetched with a PAT, or
+ * is no longer fresh.
+ */
+export const NO_HIGHLIGHTS_CARD =
+  'No summary card of these Highlights right now. Cards show only public data that BuhTig ' +
+  'fetched lately without a personal access token, and private instances have none. Try again ' +
+  'once the Highlights have loaded.';
 
 /** FR-SHARE-09: a repository's badges, and the code that shows one on another site. */
 export const BADGE = 'Badge';
@@ -324,6 +335,19 @@ export function cardAlt(kind: 'repository' | 'organization', name: string): stri
         'requests, latest release, and commit activity.'
     : `Summary card of the GitHub organization ${name}: its public repositories, their stars ` +
         'and top language, and the most starred of them.';
+}
+
+/**
+ * FR-SHARE-05, FR-SHARE-16: what the card of the Highlights of a resource shows, as the server says
+ * it in a link preview, naming no account.
+ */
+export function highlightsCardAlt(kind: 'repository' | 'organization', name: string): string {
+  return kind === 'repository'
+    ? `Summary card of the Highlights of the GitHub repository ${name}, over the last 52 weeks: ` +
+        'its commits, busiest week and day, longest streak, releases, and peak hour.'
+    : `Summary card of the Highlights of the GitHub organization ${name}, over the last 52 ` +
+        'weeks: the commits of its repositories, its busiest week, its most active and ' +
+        'fastest-growing repositories, and how many it created.';
 }
 
 /**

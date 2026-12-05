@@ -14,6 +14,7 @@ import { RepositoryHead } from './head';
     [repository]="repository()"
     [asked]="asked()"
     [fetchedAt]="fetchedAt()"
+    [highlights]="highlights()"
     (refreshed)="refreshed = refreshed + 1"
   />`,
 })
@@ -21,6 +22,7 @@ class Host {
   readonly repository = signal<Repository>(WIDGET);
   readonly asked = signal<Resource | undefined>(undefined);
   readonly fetchedAt = signal<Date | undefined>(undefined);
+  readonly highlights = signal(false);
   refreshed = 0;
 }
 
@@ -145,7 +147,20 @@ describe('RepositoryHead', () => {
     expect(await card()).toBe('/-/card/acme/widget?theme=light');
   });
 
+  it('offers the card of its Highlights on them, where the dashboard asked for it (FR-SHARE-16)', async () => {
+    fixture.componentInstance.asked.set({ kind: 'repository', owner: 'acme', repo: 'widget' });
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(await card()).toBe('/-/card/acme/widget/pulse?theme=light');
+  });
+
   it('offers no summary card of a private repository (FR-SHARE-03)', async () => {
+    await show({ visibility: 'private' });
+    expect(await card()).toBeUndefined();
+  });
+
+  it("offers no card of a private repository's Highlights either (FR-SHARE-16)", async () => {
+    fixture.componentInstance.highlights.set(true);
     await show({ visibility: 'private' });
     expect(await card()).toBeUndefined();
   });

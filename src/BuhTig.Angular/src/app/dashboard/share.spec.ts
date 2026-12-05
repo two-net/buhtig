@@ -22,17 +22,21 @@ import {
   LARGE,
   LIGHT,
   HTML,
+  LANDSCAPE,
   LINK_COPIED,
   LINK_COPY_FAILED,
   NO_BADGE,
   NO_CARD,
   NO_COMPARISON_CARD,
+  NO_HIGHLIGHTS_CARD,
+  PORTRAIT,
   RELEASE,
   SHARE,
   THEMES,
   badgeAlt,
   cardAlt,
   comparisonCardAlt,
+  highlightsCardAlt,
   shareHeading,
 } from './messages';
 import { Share } from './share';
@@ -40,12 +44,18 @@ import { TabView } from './tab-view';
 
 @Component({
   imports: [Share],
-  template: `<app-share [kind]="kind()" [name]="name()" [card]="card()" />`,
+  template: `<app-share
+    [kind]="kind()"
+    [name]="name()"
+    [card]="card()"
+    [highlights]="highlights()"
+  />`,
 })
 class Host {
   readonly kind = signal<'repository' | 'organization'>('repository');
   readonly name = signal<string | readonly [string, string]>('Acme/Widget');
   readonly card = signal<string | undefined>('/acme/widget');
+  readonly highlights = signal(false);
 }
 
 /** A dashboard whose tab keeps its view in the URL, as the Repositories tab does. */
@@ -370,6 +380,109 @@ describe('Share', () => {
     expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark&layout=compact');
     await theme(LARGE);
     expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it('offers the card of Highlights, in landscape or portrait, without code or a badge (FR-SHARE-16)', async () => {
+    fixture.componentInstance.highlights.set(true);
+    await open();
+    const card = '/-/card/acme/widget/pulse';
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light`);
+    // Word for word what the server says of it in a link preview.
+    expect(image()?.alt).toBe(
+      'Summary card of the Highlights of the GitHub repository Acme/Widget, over the last 52 ' +
+        'weeks: its commits, busiest week and day, longest streak, releases, and peak hour.',
+    );
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    expect(options(CARD_LAYOUT)).toEqual([LANDSCAPE, PORTRAIT]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`${card}?theme=light&format=png`, 'Acme-Widget-highlights-light.png'],
+      [`${card}?theme=light`, 'Acme-Widget-highlights-light.svg'],
+    ]);
+    // The server has it only while someone has opened the Highlights lately.
+    expect(cardCode()).toBeNull();
+    expect(badge()).toBeNull();
+    expect(options(BADGE_FIGURE)).toEqual([]);
+
+    await theme(PORTRAIT);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light&layout=portrait`);
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1080',
+      '1920',
+    ]);
+    expect([...image()!.parentElement!.classList]).toEqual(['share-card', 'portrait', 'skel']);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [
+        `${card}?theme=light&layout=portrait&format=png`,
+        'Acme-Widget-highlights-portrait-light.png',
+      ],
+      [`${card}?theme=light&layout=portrait`, 'Acme-Widget-highlights-portrait-light.svg'],
+    ]);
+    await theme(DARK);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark&layout=portrait`);
+
+    // Back on the Overview, Share offers the dashboard's card, large, as there is no portrait.
+    fixture.componentInstance.highlights.set(false);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+    expect(image()?.alt).toBe(cardAlt('repository', 'Acme/Widget'));
+    expect(options(CARD_LAYOUT)).toEqual([LARGE, COMPACT]);
+    expect(badge()).not.toBeNull();
+    await loaded('load');
+    expect(cardCode()).not.toBeNull();
+    expect(button(DOWNLOAD_PNG)?.getAttribute('download')).toBe('Acme-Widget-dark.png');
+
+    // And the compact card chosen there is the landscape one on the Highlights.
+    await theme(COMPACT);
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark`);
+  });
+
+  it("offers the card of an organization's Highlights (FR-SHARE-16)", async () => {
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    fixture.componentInstance.highlights.set(true);
+    await open();
+    expect(image()?.getAttribute('src')).toBe('/-/card/orgs/acme/insights?theme=light');
+    expect(image()?.alt).toBe(highlightsCardAlt('organization', 'Acme'));
+    expect(image()?.alt).toBe(
+      'Summary card of the Highlights of the GitHub organization Acme, over the last 52 weeks: ' +
+        'the commits of its repositories, its busiest week, its most active and ' +
+        'fastest-growing repositories, and how many it created.',
+    );
+    await loaded('load');
+    expect(button(DOWNLOAD_SVG)?.getAttribute('download')).toBe('Acme-highlights-light.svg');
+  });
+
+  it('says when the server has no card of the Highlights, until the dashboard is shown (FR-SHARE-16)', async () => {
+    fixture.componentInstance.highlights.set(true);
+    await open();
+    await loaded('error');
+    expect(image()).toBeNull();
+    expect(dialog()?.textContent).toContain(NO_HIGHLIGHTS_CARD);
+    expect(dialog()?.textContent).not.toContain(NO_CARD);
+    await theme(PORTRAIT);
+    expect(dialog()?.textContent).toContain(NO_HIGHLIGHTS_CARD);
+    // The dashboard's card is another, which the server may have.
+    fixture.componentInstance.highlights.set(false);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
   });
 
   it('offers the code that shows the card elsewhere, where it keeps up to date (FR-SHARE-09)', async () => {
