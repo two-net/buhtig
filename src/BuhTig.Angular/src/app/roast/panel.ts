@@ -1,8 +1,10 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, DOCUMENT, inject, input } from '@angular/core';
+import { SAMPLE_DATA } from '../dashboard/links';
 import { Icon } from '../icon/icon';
 import { Enter } from '../motion/entrance';
 import { Load } from '../widget/load';
-import { ROAST_OR_TOAST, TONE, TONES } from './messages';
+import { CLOSE, ROAST_OR_TOAST, TONE, TONES } from './messages';
+import { RoastShare } from './share';
 import { RoastOrToast, Tone } from './tone';
 
 /** What a Roast or toast box shows: its lines, or `undefined` while their figures load. */
@@ -41,10 +43,15 @@ export function ready<T>(state: Load<T>): T | undefined {
  * (NFR-UX-05), interpolated, so that names from GitHub in them are escaped (NFR-SEC-03), and a new
  * tone's are announced (NFR-UX-02). They fade in as the box enters, only where motion is welcome
  * (§4.10).
+ *
+ * Once the lines are known, Share offers them as a link and an image (FR-ROAST-07), but not on
+ * sample data (FR-DEMO-05). A box that a link opened, sharing a tone (FR-ROAST-08), can be closed,
+ * which takes the tone out of the URL; focus then goes to the dashboard's heading, lest it be lost
+ * with the box.
  */
 @Component({
   selector: 'app-roast-panel',
-  imports: [Enter, Icon],
+  imports: [Enter, Icon, RoastShare],
   template: `
     <section
       class="Box roast"
@@ -56,17 +63,31 @@ export function ready<T>(state: Load<T>): T | undefined {
         <h2 class="Box-title" id="roast-heading">
           <app-icon name="sparkle" />{{ ROAST_OR_TOAST }}
         </h2>
-        <div class="seg" role="radiogroup" [attr.aria-label]="TONE">
-          @for (option of TONES; track option.tone) {
-            <label>
-              <input
-                type="radio"
-                name="roast-tone"
-                [value]="option.tone"
-                [checked]="tone() === option.tone"
-                (change)="choose(option.tone)"
-              />{{ option.label }}
-            </label>
+        <div class="roast-acts">
+          <div class="seg" role="radiogroup" [attr.aria-label]="TONE">
+            @for (option of TONES; track option.tone) {
+              <label>
+                <input
+                  type="radio"
+                  name="roast-tone"
+                  [value]="option.tone"
+                  [checked]="tone() === option.tone"
+                  (change)="choose(option.tone)"
+                />{{ option.label }}
+              </label>
+            }
+          </div>
+          @if (!sample) {
+            @if (lines(); as lines) {
+              @if (tone(); as tone) {
+                <app-roast-share [name]="name()" [tone]="tone" [lines]="lines" />
+              }
+            }
+          }
+          @if (linked()) {
+            <button type="button" class="btn ghost sm" (click)="close()">
+              <app-icon name="x" />{{ CLOSE }}
+            </button>
           }
         </div>
       </div>
@@ -84,17 +105,36 @@ export function ready<T>(state: Load<T>): T | undefined {
 })
 export class RoastPanel {
   private readonly roast = inject(RoastOrToast);
+  private readonly document = inject(DOCUMENT);
 
   /** The lines to tell, unless they are not known yet. */
   readonly lines = input<string[] | undefined>(undefined);
+  /** The resource's name, as GitHub spells it, such as `owner/repo`, which Share names. */
+  readonly name = input.required<string>();
 
-  protected readonly tone = this.roast.tone;
+  protected readonly tone = this.roast.shown;
+  protected readonly linked = this.roast.linked;
+  protected readonly sample = inject(SAMPLE_DATA);
 
   protected choose(tone: Tone): void {
-    this.roast.set(tone);
+    this.roast.choose(tone);
+  }
+
+  protected close(): void {
+    this.roast.unlink();
+    const heading =
+      this.document.querySelector<HTMLElement>('h1') ??
+      this.document.querySelector<HTMLElement>('main');
+    if (heading !== null) {
+      if (!heading.hasAttribute('tabindex')) {
+        heading.setAttribute('tabindex', '-1');
+      }
+      heading.focus();
+    }
   }
 
   protected readonly ROAST_OR_TOAST = ROAST_OR_TOAST;
   protected readonly TONE = TONE;
   protected readonly TONES = TONES;
+  protected readonly CLOSE = CLOSE;
 }

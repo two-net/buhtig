@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { Router } from '@angular/router';
 import { Clock } from '../format/clock';
 import { exactTime, relativeTime } from '../format/format';
 import { Commands } from '../keys/commands';
@@ -140,6 +141,21 @@ describe('HeadActions', () => {
       toggle()!.click();
       await fixture.whenStable();
       expect([roast.tone(), toggle()?.getAttribute('aria-pressed')]).toEqual([undefined, 'false']);
+    });
+
+    it("is on while a link's tone shows, and off takes it out of the URL (FR-ROAST-08)", async () => {
+      const router = TestBed.inject(Router);
+      router.resetConfig([{ path: '**', children: [] }]);
+      TestBed.inject(Playful).set(true);
+      fixture.componentInstance.roast.set(true);
+      await router.navigateByUrl('/Acme/Widget?tone=roast');
+      await fixture.whenStable();
+      expect(toggle()?.getAttribute('aria-pressed')).toBe('true');
+      toggle()!.click();
+      await vi.waitFor(() => expect(router.url).toBe('/Acme/Widget'));
+      await fixture.whenStable();
+      expect(toggle()?.getAttribute('aria-pressed')).toBe('false');
+      expect(TestBed.inject(RoastOrToast).tone()).toBeUndefined();
     });
   });
 

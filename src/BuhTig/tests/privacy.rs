@@ -27,6 +27,7 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
     for path in [
         "/",
         "/owner/repo",
+        "/owner/repo?tone=roast",
         "/-/about",
         "/-/privacy?ref=newsletter",
         "/-/badge/owner/repo/stars.svg",
@@ -57,9 +58,10 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         .iter()
         .filter(|line| line.contains("handled request"))
         .collect();
-    assert_eq!(requests.len(), 12, "{log:#?}");
+    assert_eq!(requests.len(), 13, "{log:#?}");
     for line in requests {
         assert!(!line.contains("ref="), "{line}");
+        assert!(!line.contains("tone="), "{line}");
         assert!(!line.contains("127.0.0.1"), "{line}");
     }
 

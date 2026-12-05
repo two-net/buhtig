@@ -142,6 +142,10 @@ each dashboard's Overview also offers "Roast or toast": turned on, it gives up t
 of praise from the figures the dashboard reads anyway, such as "Closes what it opens: 92% of
 its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle teasing. The
 lines are BuhTig's own, chosen by fixed rules; each names its figure, and none names a person.
+Share in the box copies a link that opens the Overview with the lines in that tone, such as
+`/owner/repo?tone=roast`, even for someone whose playful mode is off, and offers an image of the
+lines, drawn in the browser, to copy or download with its alt text. Link previews, cards and
+badges never show the lines.
 
 BuhTig works by keyboard alone. ⌘K, or Ctrl+K off Apple's systems, opens a command palette on
 any page: type a GitHub URL or `owner/repo` to open its dashboard, or a word to find one of your

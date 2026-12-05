@@ -647,6 +647,23 @@ async fn public_dashboards_have_cards() {
     ] {
         assert!(page.body.contains(tag), "{tag}: {page:?}");
     }
+    // A link that shares Roast or toast in a tone previews as its dashboard does, with none of
+    // its lines, which only the browser tells (FR-ROAST-06, FR-ROAST-08).
+    let previewed = |body: &str| -> Vec<String> {
+        body.split("<meta ")
+            .skip(1)
+            .filter_map(|tag| tag.split_once('>').map(|(tag, _)| tag.to_owned()))
+            .filter(|tag| {
+                tag.contains("og:") || tag.contains("twitter:") || tag.contains("\"description\"")
+            })
+            .collect()
+    };
+    let dashboard = served.get(&VISITOR, "/octo/public").await;
+    let shared = served.get(&VISITOR, "/octo/public?tone=roast").await;
+    assert_eq!(shared.status, 200, "{shared:?}");
+    assert!(!previewed(&dashboard.body).is_empty(), "{dashboard:?}");
+    assert_eq!(previewed(&shared.body), previewed(&dashboard.body));
+    assert!(!shared.body.contains("tone="), "{shared:?}");
     // The demo's dashboard of the same name is of sample data, not of GitHub's (FR-DEMO-03).
     let page = served.get(&VISITOR, "/-/demo/octo").await;
     assert_eq!(page.status, 200, "{page:?}");

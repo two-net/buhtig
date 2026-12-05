@@ -28,3 +28,28 @@
 .entering .roast-lines {
   animation: fade 0.3s 0.15s both;
 }
+/* Beside the choice of tone: Share once the lines are known (FR-ROAST-07), and Close on a box that
+   a link opened (FR-ROAST-08). */
+.roast-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* The image of the lines in the Share dialog, as the canvas it is drawn on (FR-ROAST-09). */
+.roast-picture canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.roast-picture.skel canvas {
+  visibility: hidden;
+}
+.roast-note {
+  margin: 6px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.roast-alt {
+  margin-top: 16px;
+}

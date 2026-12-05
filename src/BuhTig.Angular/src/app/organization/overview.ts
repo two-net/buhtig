@@ -164,7 +164,8 @@ export class OrganizationPulse {
  * (FR-ORG-08), its stat cards, its 6 most-starred repositories as cards, its 10 most-starred as
  * bars (FR-ORG-05), its repositories by last push and by year created (FR-ORG-06), and the 5
  * pushed to last. Beside them, its members (FR-ORG-07), languages (FR-ORG-04) and most used
- * topics. Atop them, in playful mode, Roast or toast, once it is turned on (FR-ROAST-01).
+ * topics. Atop them, in playful mode, Roast or toast, once it is turned on (FR-ROAST-01), or
+ * in any mode, as a link that shares it opens it (FR-ROAST-08).
  */
 @Component({
   selector: 'app-organization-overview',
