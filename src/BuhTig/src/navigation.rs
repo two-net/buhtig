@@ -132,6 +132,8 @@ pub enum Tab {
     Repositories,
     /// An organization's members.
     People,
+    /// An organization's universe map of its repositories (FR-UNIV-01).
+    OrganizationUniverse,
 }
 
 impl Tab {
@@ -144,6 +146,7 @@ impl Tab {
             Tab::OrganizationHighlights => return format!("/orgs{dashboard}/insights"),
             Tab::Repositories => return format!("/orgs{dashboard}/repositories"),
             Tab::People => return format!("/orgs{dashboard}/people"),
+            Tab::OrganizationUniverse => return format!("/orgs{dashboard}/universe"),
             Tab::Activity => "activity",
             Tab::Highlights => "pulse",
             Tab::Issues => "issues",
@@ -218,6 +221,7 @@ fn page(path: &str) -> Option<(Dashboard<'_>, Tab)> {
             }
             [tab] if is(tab, "repositories") => Tab::Repositories,
             [tab] if is(tab, "people") => Tab::People,
+            [tab] if is(tab, "universe") => Tab::OrganizationUniverse,
             _ => Tab::Overview,
         };
         return Some((Dashboard::Organization { org }, tab));
@@ -394,6 +398,7 @@ mod tests {
             ("/orgs//acme/repositories/", "/orgs/acme/repositories"),
             ("/orgs/acme/Insights", "/orgs/acme/insights"),
             ("/orgs/acme/insights/", "/orgs/acme/insights"),
+            ("/orgs/acme/Universe/", "/orgs/acme/universe"),
             // Where GitHub's Insights open.
             ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
             ("/orgs/acme/Insights/Activity/", "/orgs/acme/insights"),
@@ -474,6 +479,7 @@ mod tests {
             "/orgs/acme/insights",
             "/orgs/acme/repositories",
             "/orgs/acme/people",
+            "/orgs/acme/universe",
             "/orgs/Acme/people",
             "/vercel/next.js",
             "/owner/.github",
@@ -552,6 +558,7 @@ mod tests {
             ("/orgs/Acme/insights", Tab::OrganizationHighlights),
             ("/orgs/Acme/repositories", Tab::Repositories),
             ("/orgs/Acme/people", Tab::People),
+            ("/orgs/Acme/universe", Tab::OrganizationUniverse),
         ] {
             assert_eq!(
                 dashboard_at(path),
