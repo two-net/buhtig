@@ -1,0 +1,125 @@
+.universe-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.universe-filter {
+  min-width: 170px;
+  max-width: 240px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.universe-filter::placeholder {
+  color: var(--fg-muted);
+}
+
+.universe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.universe-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.universe-btn:hover {
+  background: var(--control-bg-hover);
+  border-color: var(--fg-accent);
+}
+
+.universe-stage {
+  position: relative;
+  width: 100%;
+  height: 440px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  user-select: none;
+}
+
+.universe-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: grab;
+}
+
+.universe-canvas:active {
+  cursor: grabbing;
+}
+
+.universe-canvas:focus-visible {
+  outline: 2px solid var(--fg-accent);
+  outline-offset: -2px;
+}
+
+.universe-tooltip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 7px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+  box-shadow: var(--shadow-float);
+}
+
+.universe-tt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.universe-tt-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-muted);
+  color: var(--fg);
+}
+
+.universe-tt-meta {
+  margin-top: 3px;
+  color: var(--fg-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.universe-hud {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
