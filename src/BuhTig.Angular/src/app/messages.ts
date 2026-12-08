@@ -7,6 +7,7 @@ export const TITLES = {
   about: 'About · BuhTig',
   privacy: 'Privacy · BuhTig',
   settings: 'Settings · BuhTig',
+  dna: 'Developer DNA · BuhTig',
   signIn: 'Sign in · BuhTig',
   notAllowed: 'Not allowed · BuhTig',
   signInFailed: 'Sign-in failed · BuhTig',
@@ -32,6 +33,12 @@ export const FINGERPRINT = 'Fingerprint';
 export function fingerprintOf(name: string): string {
   return `Fingerprint of ${name}`;
 }
+
+/**
+ * FR-DNA-01: the signed-in user's own Developer DNA, as the account menu, the command palette and
+ * the home page link to it. Here, in the main bundle, so that they need none of its code.
+ */
+export const DEVELOPER_DNA = 'Developer DNA';
 
 /** FR-DEMO-04: what labels the demo's dashboards, whose data is made up. */
 export const SAMPLE_DATA_LABEL = 'Sample data';

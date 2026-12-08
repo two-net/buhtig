@@ -104,6 +104,11 @@
         </ul>
       </section>
     }
+    <section class="aside-card" aria-labelledby="dna-heading">
+      <h2 id="dna-heading">{{ DEVELOPER_DNA }}</h2>
+      <p>{{ DNA_TEASER }}</p>
+      <a class="btn sm" routerLink="/-/me/dna"><app-icon name="sparkle" />{{ SEE_DNA }}</a>
+    </section>
     <section class="aside-card" aria-labelledby="private-heading">
       <h2 id="private-heading">{{ PRIVATE_REPOSITORIES }}</h2>
       <p>{{ tokenText() }}</p>

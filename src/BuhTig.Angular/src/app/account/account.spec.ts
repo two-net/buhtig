@@ -116,7 +116,7 @@ describe('Account', () => {
     expect(menu()).toBeNull();
   });
 
-  it('says who is signed in, and leads home, to Settings, About and Privacy, and to sign out (UI-08)', async () => {
+  it('says who is signed in, and leads home, to their DNA, Settings, About and Privacy, and to sign out (UI-08, FR-DNA-01)', async () => {
     await answer({ user: MONA, token: null });
     await open();
     expect(menu()!.querySelector('.who strong')?.textContent).toBe('@mona');
@@ -124,6 +124,7 @@ describe('Account', () => {
     expect(menu()!.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe('Account');
     expect(items().map((item) => item.textContent?.trim())).toEqual([
       'Home',
+      'Developer DNA',
       'Settings',
       'About',
       'Privacy',
@@ -131,6 +132,7 @@ describe('Account', () => {
     ]);
     expect(items().map((item) => item.getAttribute('href'))).toEqual([
       '/',
+      '/-/me/dna',
       '/-/settings',
       '/-/about',
       '/-/privacy',
@@ -175,10 +177,10 @@ describe('Account', () => {
   it('moves the focus through the menu with ↑ and ↓, round and round', async () => {
     await answer({ user: MONA });
     await open();
-    const [home, settings, about, privacy, signOut] = items();
+    const [home, dna, settings, about, privacy, signOut] = items();
     expect(press('ArrowDown').defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(settings);
-    for (const next of [about, privacy, signOut, home]) {
+    expect(document.activeElement).toBe(dna);
+    for (const next of [settings, about, privacy, signOut, home]) {
       press('ArrowDown');
       expect(document.activeElement).toBe(next);
     }
@@ -205,7 +207,7 @@ describe('Account', () => {
   it('closes the menu as one of its links is followed', async () => {
     await answer({ user: MONA });
     await open();
-    items()[1].click();
+    items()[2].click();
     await fixture.whenStable();
     expect(menu()).toBeNull();
     expect(TestBed.inject(Router).url).toBe('/-/settings');

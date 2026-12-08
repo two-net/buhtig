@@ -28,6 +28,7 @@
 
 pub mod cache_entry;
 pub mod credential;
+pub mod dna_card;
 pub mod history_entry;
 pub mod pin;
 pub mod schema_version;
@@ -46,6 +47,7 @@ pub fn schema(builder: SchemaBuilder) -> SchemaBuilder {
         .register(cache_entry::Entity)
         .register(history_entry::Entity)
         .register(pin::Entity)
+        .register(dna_card::Entity)
         .register(schema_version::Entity)
 }
 

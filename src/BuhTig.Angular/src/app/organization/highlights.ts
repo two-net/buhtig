@@ -39,7 +39,7 @@ import {
   weeksDescription,
 } from '../highlights/messages';
 import { Icon } from '../icon/icon';
-import { ticks } from '../repository/activity';
+import { ticks } from '../chart/ticks';
 import { VISIBILITY } from '../repository/head';
 import { commitsLabel, weekOf } from '../repository/messages';
 import { Loader, emptyWhen } from '../widget/load';

@@ -56,10 +56,18 @@
 //! or in portrait, still, in any theme or colors and as an SVG or a PNG. It shows only what
 //! the shared cache holds fresh, and never asks GitHub ([`archetype`]).
 //!
+//! A Developer DNA has a card too (FR-SHARE-22), which its user previews on their own page, at
+//! `/-/api/me/dna/card`, and may share, at `/-/card/-/dna/{slug}`, from what it showed when they
+//! shared it ([`crate::dna`]). It comes large or, with `?layout=card`, 750 by 1050 pixels, a
+//! trading card's proportions, in a frame and one of BuhTig's themes, still, as an SVG or a
+//! PNG ([`dna`]). It is drawn apart from the others, by [`DnaImages`], in private mode too,
+//! where only its user sees it.
+//!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
 mod archetype;
 pub mod badge;
+mod dna;
 mod draw;
 mod highlights;
 mod milestone;
@@ -95,6 +103,8 @@ use refresh::{Read, Refresher, Resource};
 use render::drawable;
 use theme::{Asked, Palette};
 
+pub use dna::{DnaCard, Frame};
+
 /// Where cards are, before their dashboard's path.
 const PREFIX: &str = "/-/card";
 
@@ -106,6 +116,14 @@ const MEMO: usize = 64;
 
 /// How many of the cards last drawn in colors of a reader's own are kept, apart from those.
 const CUSTOM_MEMO: usize = 16;
+
+/// How many Developer DNA cards are kept once drawn, apart from the others (FR-SHARE-22).
+const DNA_MEMO: usize = 16;
+
+/// How long those who fetch a shared Developer DNA card may keep it, in seconds: briefly, and
+/// not while they fetch it again, so that one that its user stops sharing is soon gone
+/// (FR-SHARE-22).
+const DNA_MAX_AGE: u64 = 5 * 60;
 
 /// The longest that those who fetch a card or a badge may keep it, if `cache.ttl` is
 /// longer.
@@ -387,12 +405,42 @@ impl Format {
 }
 
 /// How a card is laid out: as large as a link preview, or compact, for a README, or, for
-/// Highlights alone, in portrait, for stories on social apps (FR-SHARE-16).
+/// Highlights alone, in portrait, for stories on social apps (FR-SHARE-16), or, for a
+/// Developer DNA alone, in a trading card's proportions (FR-SHARE-22).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Layout {
     Large,
     Compact,
     Portrait,
+    Trading,
+}
+
+impl Layout {
+    /// The layout of a Developer DNA card that `name` names: `large` or `card`.
+    pub fn of_dna(name: &str) -> Option<Layout> {
+        match name {
+            "large" => Some(Layout::Large),
+            "card" => Some(Layout::Trading),
+            _ => None,
+        }
+    }
+}
+
+impl Format {
+    /// The format that `name` names: `svg` or `png`.
+    pub fn named(name: &str) -> Option<Format> {
+        match name {
+            "svg" => Some(Format::Svg),
+            "png" => Some(Format::Png),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `name` names one of BuhTig's themes, such as `dark`, which a Developer DNA card
+/// may be drawn in (FR-SHARE-22).
+pub fn is_theme(name: &str) -> bool {
+    theme::named(name).is_some()
 }
 
 /// Which of its figures a card shows (FR-SHARE-02), of those its kind of resource has.
@@ -476,6 +524,8 @@ enum Subject {
     RepositoryPersonality(Box<archetype::RepositoryPersonality>),
     /// An organization's personality.
     OrganizationPersonality(Box<archetype::OrganizationPersonality>),
+    /// A user's Developer DNA (FR-SHARE-22).
+    Dna(Box<DnaCard>),
 }
 
 /// What a repository's card shows, with the names as GitHub spells them, of which only
@@ -1081,6 +1131,101 @@ impl Cards {
     }
 }
 
+/// What a link preview says of the page of a shared Developer DNA card of `card`: its title,
+/// its description, and its image's alternative text (FR-SHARE-22).
+pub(crate) fn dna_preview(card: &DnaCard) -> (String, String, String) {
+    dna::preview(card)
+}
+
+/// Developer DNA cards (FR-SHARE-22), drawn as other cards are, but apart from them, since
+/// they are in private mode too, where there are no others, for their users' own previews.
+pub struct DnaImages {
+    /// Where BuhTig is reached, where a card's viewers may make their own.
+    public_url: Url,
+    drawer: Drawer<(Card, Look), Drawn>,
+}
+
+/// How a Developer DNA card is served: to its user alone, as their preview, or to whoever has
+/// its link, once they share it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Audience {
+    Owner,
+    Shared,
+}
+
+impl DnaImages {
+    pub fn new(public_url: Url) -> DnaImages {
+        DnaImages {
+            public_url,
+            // None in colors of a reader's own, which a DNA card never is in, but a memo of
+            // none would keep all.
+            drawer: Drawer::new(DNA_MEMO, 1),
+        }
+    }
+
+    /// `card`, as of `when`, drawn in BuhTig's `theme`, as an image of `format` in `layout`,
+    /// for `audience`: 404 if there is no such theme. Its user's preview is kept by no one,
+    /// and a shared card briefly, by anyone, though no search engine is to index it.
+    pub async fn serve(
+        &self,
+        card: DnaCard,
+        when: DateTimeUtc,
+        theme: &str,
+        format: Format,
+        layout: Layout,
+        audience: Audience,
+    ) -> Response {
+        let Some(palette) = theme::named(theme) else {
+            return status(StatusCode::NOT_FOUND);
+        };
+        let host = self.public_url.host_str().unwrap_or_default();
+        let port = self
+            .public_url
+            .port()
+            .map(|port| format!(":{port}"))
+            .unwrap_or_default();
+        let card = Card {
+            subject: Subject::Dna(Box::new(card)),
+            address: format!("{host}{port}/-/me/dna"),
+            day: when.format(DAY).to_string(),
+        };
+        let look = Look {
+            palette,
+            custom: false,
+            format,
+            layout,
+            animated: false,
+        };
+        let drawn = self
+            .drawer
+            .image((card, look), false, |(card, look)| draw(card, *look))
+            .await;
+        let Drawn { image, policy } = match drawn {
+            Ok(drawn) => drawn,
+            Err(error) => {
+                error!("cannot draw a Developer DNA card: {error}");
+                return status(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        };
+        let mut response = image_response(format.content_type(), 0, image, policy);
+        let headers = response.headers_mut();
+        match audience {
+            Audience::Owner => {
+                headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            }
+            Audience::Shared => {
+                headers.insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_str(&format!("public, max-age={DNA_MAX_AGE}"))
+                        .expect("a header value"),
+                );
+                headers.insert("x-robots-tag", HeaderValue::from_static("noindex"));
+            }
+        }
+        response
+    }
+}
+
 /// `card` drawn as `look` says.
 fn draw(card: &Card, look: Look) -> Result<Drawn, String> {
     let drawing = draw::source(card, look.palette, look.layout, look.animated);
@@ -1165,6 +1310,7 @@ impl Card {
             Subject::OrganizationPersonality(personality) => {
                 archetype::organization_alt(personality)
             }
+            Subject::Dna(card) => dna::alt(card),
         }
     }
 }
@@ -1275,7 +1421,8 @@ pub async fn repository(
 /// What a dashboard's card's query asks for, as [`options`] reads it: of its own layouts, so
 /// not in portrait, which only Highlights come in.
 fn dashboard_options(query: Option<&str>, figures: &[&str]) -> Option<Options> {
-    options(query, figures).filter(|options| options.layout != Layout::Portrait)
+    options(query, figures)
+        .filter(|options| matches!(options.layout, Layout::Large | Layout::Compact))
 }
 
 /// `/-/card/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/card/-/compare/{org}...{org}`:

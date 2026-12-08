@@ -20,6 +20,7 @@ import { HomeStyles } from '../styles/styles';
 import { Personal } from '../shortcuts/personal';
 import { pick } from '../shortcuts/pick';
 import {
+  DNA_TEASER,
   FIND_DASHBOARD,
   KEYBOARD,
   LOOK_BACK,
@@ -30,11 +31,12 @@ import {
   PRIVATE_REPOSITORIES,
   RECENTLY_VIEWED,
   RECENT_HEADING,
+  SEE_DNA,
   SHORTCUTS_UNAVAILABLE,
   TOKEN_TEXTS,
   TOP_DASHBOARDS,
 } from './signed-in-messages';
-import { YEAR_IN_REVIEW } from '../messages';
+import { DEVELOPER_DNA, YEAR_IN_REVIEW } from '../messages';
 import { TRY_DEMO } from './messages';
 import { DEMO_REVIEW, inDecember, reviewPath } from './review';
 
@@ -155,6 +157,9 @@ export class SignedInHome {
   protected readonly NOTHING_RECENT = NOTHING_RECENT;
   protected readonly TRY_DEMO = TRY_DEMO;
   protected readonly DEMO_PATH = DEMO_PATH;
+  protected readonly DEVELOPER_DNA = DEVELOPER_DNA;
+  protected readonly DNA_TEASER = DNA_TEASER;
+  protected readonly SEE_DNA = SEE_DNA;
   protected readonly PRIVATE_REPOSITORIES = PRIVATE_REPOSITORIES;
   protected readonly KEYBOARD = KEYBOARD;
   protected readonly LOOK_BACK = LOOK_BACK;

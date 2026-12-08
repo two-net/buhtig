@@ -38,6 +38,19 @@ export const routes: Routes = [
         loadComponent: () => import('./settings/settings').then((module) => module.Settings),
         title: TITLES.settings,
       },
+      // The signed-in user's own Developer DNA (FR-DNA-01), and a card of one, shared at a link
+      // that no one can guess (FR-SHARE-22). Their file names name their chunks, which the
+      // server preloads.
+      {
+        path: 'me/dna',
+        loadComponent: () => import('./dna/dna').then((module) => module.DnaPage),
+        title: TITLES.dna,
+      },
+      {
+        path: 'dna/:id',
+        loadComponent: () => import('./dna/shared-dna').then((module) => module.SharedDna),
+        title: TITLES.dna,
+      },
       // Where private mode sends visitors, to sign in and come back (FR-ACC-03).
       {
         path: 'sign-in',

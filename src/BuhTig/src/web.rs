@@ -34,6 +34,7 @@ use crate::cache::Cache;
 use crate::card::badge::{self, Badges};
 use crate::card::{self, Cards};
 use crate::config::AccessMode;
+use crate::dna::{self, Dna};
 use crate::health::{self, Health};
 use crate::navigation::{self, Dashboard};
 use crate::organizations;
@@ -64,6 +65,9 @@ struct Pages {
     embeds: bool,
 }
 
+/// The page of the signed-in user's Developer DNA (§4.24), whose code it preloads.
+const DNA: &str = "/-/me/dna";
+
 /// Every request may carry a session, so each has the [`Sessions`] at hand, to tell who
 /// it comes from. In private mode, a gate in front of every route lets visitors through
 /// only to what signing in needs ([`access`]). In front of that is what [`guard`] puts
@@ -84,6 +88,7 @@ pub fn router(
     auth: Arc<Auth>,
     tokens: Arc<Tokens>,
     shortcuts: Arc<Shortcuts>,
+    dna: Arc<Dna>,
     animations: bool,
     embeds: bool,
 ) -> Router {
@@ -287,6 +292,17 @@ pub fn router(
             "/-/api/token",
             put(tokens::save).delete(tokens::remove).with_state(tokens),
         )
+        .route("/-/api/me/dna", get(dna::own).with_state(dna.clone()))
+        .route("/-/api/me/dna/card", get(dna::card).with_state(dna.clone()))
+        .route(
+            "/-/api/me/dna/share",
+            put(dna::share).delete(dna::unshare).with_state(dna.clone()),
+        )
+        .route(
+            "/-/api/dna/{slug}",
+            get(dna::shared).with_state(dna.clone()),
+        )
+        .route("/-/card/-/dna/{slug}", get(dna::image).with_state(dna))
         .route(
             "/-/api/surprise",
             get(surprise::pick).with_state(cache.clone()),
@@ -381,25 +397,32 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
                 None => ui::dashboard_preload::<Ui>(&[code]),
             }
         }
+        None if uri.path() == DNA => ui::dashboard_preload::<Ui>(&["dna"]),
         None => navigation::comparison_at(uri.path())
             .and_then(|_| ui::dashboard_preload::<Ui>(&["compare"])),
     };
     let tags = preview.map(|preview| preview.tags());
-    let head = head(preload, tags, pages.animations, pages.embeds);
+    // A shared Developer DNA card's page, whatever it shows (FR-SHARE-22).
+    let noindex = uri.path().starts_with("/-/dna/");
+    let head = head(preload, tags, pages.animations, pages.embeds, noindex);
     ui::app::<Ui>(head.as_deref())
 }
 
 /// What the app's page adds to its `<head>`: a dashboard's `preload` of its code and its
-/// link preview `tags`, [`ui::STILL`] unless `animations` are on, and [`ui::NO_EMBEDS`]
-/// unless `embeds` are. `None` if that is nothing.
+/// link preview `tags`, [`ui::STILL`] unless `animations` are on, [`ui::NO_EMBEDS`] unless
+/// `embeds` are, and [`ui::NOINDEX`] if it is not to be indexed. `None` if that is nothing.
 fn head(
     preload: Option<String>,
     tags: Option<String>,
     animations: bool,
     embeds: bool,
+    noindex: bool,
 ) -> Option<String> {
     let mut head = preload.unwrap_or_default();
     head.push_str(&tags.unwrap_or_default());
+    if noindex {
+        head.push_str(ui::NOINDEX);
+    }
     if !animations {
         head.push_str(ui::STILL);
     }
@@ -614,16 +637,19 @@ mod tests {
 
     #[test]
     fn pages_say_to_keep_still_only_when_animations_are_off() {
-        assert_eq!(head(None, None, true, true), None);
-        assert_eq!(head(None, None, false, true).as_deref(), Some(ui::STILL));
+        assert_eq!(head(None, None, true, true, false), None);
+        assert_eq!(
+            head(None, None, false, true, false).as_deref(),
+            Some(ui::STILL)
+        );
 
         let tags = "<meta name=\"description\" content=\"x\">\n";
         assert_eq!(
-            head(None, Some(tags.into()), true, true).as_deref(),
+            head(None, Some(tags.into()), true, true, false).as_deref(),
             Some(tags)
         );
         assert_eq!(
-            head(None, Some(tags.into()), false, true),
+            head(None, Some(tags.into()), false, true, false),
             Some(format!("{tags}{}", ui::STILL))
         );
     }
@@ -632,11 +658,11 @@ mod tests {
     #[test]
     fn pages_say_when_embeds_are_off() {
         assert_eq!(
-            head(None, None, true, false).as_deref(),
+            head(None, None, true, false, false).as_deref(),
             Some(ui::NO_EMBEDS)
         );
         assert_eq!(
-            head(None, None, false, false),
+            head(None, None, false, false, false),
             Some(format!("{}{}", ui::STILL, ui::NO_EMBEDS))
         );
     }
@@ -646,8 +672,22 @@ mod tests {
         let preload = "<link rel=\"modulepreload\" href=\"/repository-ABCDEFGH.js\">\n";
         let tags = "<meta name=\"description\" content=\"x\">\n";
         assert_eq!(
-            head(Some(preload.into()), Some(tags.into()), false, true),
+            head(Some(preload.into()), Some(tags.into()), false, true, false),
             Some(format!("{preload}{tags}{}", ui::STILL))
+        );
+    }
+
+    /// FR-SHARE-22: a shared Developer DNA card's page is no one's to index.
+    #[test]
+    fn shared_cards_pages_are_not_indexed() {
+        assert_eq!(
+            head(None, None, true, true, true).as_deref(),
+            Some(ui::NOINDEX)
+        );
+        let tags = "<meta name=\"description\" content=\"x\">\n";
+        assert_eq!(
+            head(None, Some(tags.into()), true, true, true),
+            Some(format!("{tags}{}", ui::NOINDEX))
         );
     }
 

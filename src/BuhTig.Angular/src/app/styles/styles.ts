@@ -41,6 +41,29 @@ export class DashboardStyles {}
 })
 export class HomeStyles {}
 
+/**
+ * The styles of a Developer DNA's page and of a shared card's: those of pages, with the widgets,
+ * stat cards, charts and personality of dashboards, the choices of Share, and their own.
+ */
+@Component({
+  selector: 'app-dna-styles',
+  template: '',
+  styleUrls: [
+    './pages.css',
+    './notice.css',
+    './dashboard.css',
+    './stats.css',
+    './charts.css',
+    './sidebar.css',
+    './highlights.css',
+    './personality.css',
+    './share.css',
+    './dna.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
+})
+export class DnaStyles {}
+
 /** The styles of Settings, its dialog, and the pages of prose. */
 @Component({
   selector: 'app-page-styles',

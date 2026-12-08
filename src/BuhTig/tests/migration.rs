@@ -82,7 +82,8 @@ fn first_start_creates_the_schema_and_a_restart_changes_nothing() {
             "SELECT string_agg(table_name, ' ' ORDER BY table_name) \
              FROM information_schema.tables WHERE table_schema = 'public'"
         ),
-        "cache_entries credentials history_entries pins schema_versions sessions users"
+        "cache_entries credentials dna_cards history_entries pins schema_versions sessions \
+         users"
     );
 
     let (_running, log) = start(&db.config);
@@ -481,6 +482,9 @@ fn the_database_enforces_uniqueness_and_relationships() {
             VALUES (1, 'repository', 'owner/repo', now());
         INSERT INTO pins (user_id, resource_kind, resource_name, position)
             VALUES (1, 'repository', 'owner/repo', 0), (2, 'repository', 'owner/repo', 0);
+        INSERT INTO dna_cards (user_id, slug, frame, theme, snapshot, created_at, updated_at)
+            VALUES (1, 'AAAAAAAAAAAAAAAAAAAAAA', 'classic', 'light', '{}', now(), now()),
+                   (2, 'BBBBBBBBBBBBBBBBBBBBBB', 'holo', 'dark', '{}', now(), now());
         "#,
     );
 
@@ -514,6 +518,24 @@ fn the_database_enforces_uniqueness_and_relationships() {
              VALUES (99, 'repository', 'owner/repo', 0)",
             "violates foreign key constraint",
         ),
+        (
+            "INSERT INTO dna_cards (user_id, slug, frame, theme, snapshot, created_at, \
+             updated_at) VALUES (1, 'CCCCCCCCCCCCCCCCCCCCCC', 'retro', 'light', '{}', now(), \
+             now())",
+            "duplicate key value violates unique constraint",
+        ),
+        (
+            "INSERT INTO dna_cards (user_id, slug, frame, theme, snapshot, created_at, \
+             updated_at) VALUES (99, 'BBBBBBBBBBBBBBBBBBBBBB', 'retro', 'light', '{}', now(), \
+             now())",
+            "duplicate key value violates unique constraint",
+        ),
+        (
+            "INSERT INTO dna_cards (user_id, slug, frame, theme, snapshot, created_at, \
+             updated_at) VALUES (99, 'DDDDDDDDDDDDDDDDDDDDDD', 'retro', 'light', '{}', now(), \
+             now())",
+            "violates foreign key constraint",
+        ),
     ] {
         let error = db.cluster.try_psql(&db.database, sql).unwrap_err();
         assert!(error.contains(problem), "{sql}: {error}");
@@ -525,8 +547,9 @@ fn the_database_enforces_uniqueness_and_relationships() {
             "SELECT (SELECT count(*) FROM sessions) || ' ' || (SELECT count(*) FROM credentials)
                 || ' ' || (SELECT string_agg(scope, ' ') FROM cache_entries)
                 || ' ' || (SELECT count(*) FROM history_entries)
-                || ' ' || (SELECT string_agg(user_id::text, ' ') FROM pins)"
+                || ' ' || (SELECT string_agg(user_id::text, ' ') FROM pins)
+                || ' ' || (SELECT string_agg(user_id::text, ' ') FROM dna_cards)"
         ),
-        "0 0 shared 0 2"
+        "0 0 shared 0 2 2"
     );
 }

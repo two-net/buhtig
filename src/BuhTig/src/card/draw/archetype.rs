@@ -11,14 +11,14 @@ use std::fmt::Write;
 
 use super::{At, Drawing, LARGE, PORTRAIT, PORTRAIT_HEIGHT, Sizes, Svg, fit, wrap};
 use crate::card::archetype::{
-    ALSO, Emblem, FOR_FUN, OrganizationPersonality, PERSONALITY, RepositoryPersonality, Told,
+    ALSO, Emblem, OrganizationPersonality, PERSONALITY, RepositoryPersonality, Told,
 };
 use crate::card::render::{HEIGHT, REGULAR, SEMIBOLD};
 use crate::card::theme::Palette;
 use crate::card::{AS_OF, Card, Layout};
 
 /// Where an archetype card's name and footer sit.
-const LARGE_AT: At = At {
+pub(super) const LARGE_AT: At = At {
     title: 176.0,
     description: 0.0,
     figure: 0.0,
@@ -37,44 +37,44 @@ const PORTRAIT_AT: At = At {
 };
 
 /// Where each part of the archetype sits, and its sizes, in a layout.
-struct Place {
+pub(super) struct Place {
     /// Whether its text is centered, as in portrait, rather than at the left, beside the
     /// emblem.
-    centered: bool,
+    pub(super) centered: bool,
     /// How wide its text may be.
-    text_width: f32,
+    pub(super) text_width: f32,
     /// The baseline and size of its number and that it is for fun, and of that, if on a line
     /// of its own.
-    number: (f32, f32),
-    for_fun: Option<(f32, f32)>,
+    pub(super) number: (f32, f32),
+    pub(super) for_fun: Option<(f32, f32)>,
     /// The baseline of the archetype, and the sizes it is set at, the largest that fits.
-    name: f32,
-    names: &'static [f32],
+    pub(super) name: f32,
+    pub(super) names: &'static [f32],
     /// The first baseline of the figure, its size, how far apart its lines are, and how many.
-    line: (f32, f32, f32, usize),
+    pub(super) line: (f32, f32, f32, usize),
     /// The baseline and size of the others that hold.
-    also: (f32, f32),
+    pub(super) also: (f32, f32),
     /// The middle of the emblem's ring, its radius, and how wide its stroke is.
-    emblem: (f32, f32, f32, f32),
-    scores: Scores,
+    pub(super) emblem: (f32, f32, f32, f32),
+    pub(super) scores: Scores,
 }
 
 /// Where the scores sit: side by side, or one below the other.
-struct Scores {
+pub(super) struct Scores {
     /// The first score's label's baseline.
-    top: f32,
+    pub(super) top: f32,
     /// How far apart the scores are, in a column, or `None` if they are side by side.
-    row: Option<f32>,
-    label: f32,
-    percent: f32,
+    pub(super) row: Option<f32>,
+    pub(super) label: f32,
+    pub(super) percent: f32,
     /// How far below the label's baseline the bar is, and how tall.
-    bar: (f32, f32),
+    pub(super) bar: (f32, f32),
     /// How far below the label's baseline the figure is, its size, and how far apart its
     /// lines are.
-    figure: (f32, f32, f32),
+    pub(super) figure: (f32, f32, f32),
 }
 
-const LARGE_PLACE: Place = Place {
+pub(super) const LARGE_PLACE: Place = Place {
     centered: false,
     text_width: 700.0,
     number: (226.0, 22.0),
@@ -115,7 +115,7 @@ const PORTRAIT_PLACE: Place = Place {
 };
 
 /// The room between scores side by side.
-const SCORE_GAP: f32 = 32.0;
+pub(super) const SCORE_GAP: f32 = 32.0;
 
 /// The source of the card `card` of the repository's `personality`, in `palette` and `layout`.
 pub(super) fn repository(
@@ -156,7 +156,7 @@ pub(super) fn organization(
 fn place(layout: Layout) -> &'static Place {
     match layout {
         Layout::Portrait => &PORTRAIT_PLACE,
-        Layout::Large | Layout::Compact => &LARGE_PLACE,
+        Layout::Large | Layout::Compact | Layout::Trading => &LARGE_PLACE,
     }
 }
 
@@ -164,7 +164,7 @@ fn place(layout: Layout) -> &'static Place {
 fn svg(palette: Palette, layout: Layout) -> Svg {
     let (sizes, at, layout): (&'static Sizes, At, Layout) = match layout {
         Layout::Portrait => (&PORTRAIT, PORTRAIT_AT, Layout::Portrait),
-        Layout::Large | Layout::Compact => (&LARGE, LARGE_AT, Layout::Large),
+        Layout::Large | Layout::Compact | Layout::Trading => (&LARGE, LARGE_AT, Layout::Large),
     };
     Svg {
         out: String::with_capacity(12 * 1024),
@@ -180,7 +180,7 @@ fn svg(palette: Palette, layout: Layout) -> Svg {
 impl Svg {
     /// The archetype, with its number, its figure, the others that hold, its emblem and its
     /// scores, as `place` puts them.
-    fn archetype(&mut self, told: &Told, place: &Place) {
+    pub(super) fn archetype(&mut self, told: &Told, place: &Place) {
         let Palette {
             fg, muted, accent, ..
         } = self.palette;
@@ -195,12 +195,12 @@ impl Svg {
         let (y, size) = place.number;
         let number = match place.for_fun {
             Some(_) => told.number.clone(),
-            None => format!("{} · {FOR_FUN}", told.number),
+            None => format!("{} · {}", told.number, told.for_fun),
         };
         let shown = fit(&REGULAR, &number, size, width);
         self.text(x, y, size, 400, muted, anchor, &shown);
         if let Some((y, size)) = place.for_fun {
-            let shown = fit(&REGULAR, FOR_FUN, size, width);
+            let shown = fit(&REGULAR, told.for_fun, size, width);
             self.text(x, y, size, 400, muted, anchor, &shown);
         }
 
@@ -303,6 +303,7 @@ impl Svg {
 /// (`src/app/personality/emblem.ts`).
 fn paths(emblem: Emblem) -> &'static [&'static str] {
     match emblem {
+        Emblem::Architect => emblems::ARCHITECT,
         Emblem::Hero => emblems::HERO,
         Emblem::Anchor => emblems::ANCHOR,
         Emblem::Moon => emblems::MOON,
@@ -326,6 +327,11 @@ fn paths(emblem: Emblem) -> &'static [&'static str] {
 /// The archetypes' emblems, BuhTig's own (CON-10), as the UI draws them
 /// (`src/app/personality/emblem.ts`), on a grid of 24.
 mod emblems {
+    pub const ARCHITECT: &[&str] = &[
+        "M3.5 9.5L12 4l8.5 5.5z",
+        "M6.5 9.5v8M10.2 9.5v8M13.8 9.5v8M17.5 9.5v8",
+        "M4.5 17.5h15M3 20.5h18",
+    ];
     pub const HERO: &[&str] = &[
         "M9.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0",
         "M2.5 17.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0",

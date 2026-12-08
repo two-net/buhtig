@@ -1,5 +1,5 @@
 //! The cryptography BuhTig does itself (SRS §6.4): random IDs for sessions and sign-ins
-//! (NFR-SEC-01, FR-AUTH-03), the hashes that the database keeps of session IDs (DR-02),
+//! (NFR-SEC-01, FR-AUTH-03), and for the links of shared cards (FR-SHARE-22), the hashes that the database keeps of session IDs (DR-02),
 //! and the encryption of the GitHub credentials it stores, with `security.encryption_key`
 //! (DR-03). All of it is ring's, which TLS already uses.
 
@@ -20,6 +20,22 @@ pub fn random_id() -> String {
     let mut bytes = [0; 32];
     fill(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// 128 random bits from the operating system, in base64url: 22 characters, for a link that
+/// no one can guess, such as a shared card's (FR-SHARE-22).
+pub fn random_slug() -> String {
+    let mut bytes = [0; 16];
+    fill(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Whether `slug` could be one that [`random_slug`] gave.
+pub fn is_slug(slug: &str) -> bool {
+    slug.len() == 22
+        && slug
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn fill(bytes: &mut [u8]) {
@@ -90,6 +106,18 @@ mod tests {
         let id = random_id();
         assert_eq!(URL_SAFE_NO_PAD.decode(&id).unwrap().len(), 32);
         assert_ne!(id, random_id());
+    }
+
+    #[test]
+    fn random_slugs_carry_128_bits() {
+        let slug = random_slug();
+        assert_eq!(slug.len(), 22);
+        assert_eq!(URL_SAFE_NO_PAD.decode(&slug).unwrap().len(), 16);
+        assert_ne!(slug, random_slug());
+        assert!(is_slug(&slug));
+        assert!(!is_slug(&random_id()));
+        assert!(!is_slug("aaaaaaaaaaaaaaaaaaaaa."));
+        assert!(!is_slug(""));
     }
 
     #[test]

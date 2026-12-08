@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { Avatar } from '../avatar/avatar';
 import { Icon } from '../icon/icon';
+import { DEVELOPER_DNA } from '../messages';
 import { Session, signInUrl } from '../session/session';
 import { TOKEN_STATES } from './messages';
 
@@ -32,6 +33,7 @@ export class Account {
 
   private readonly session = inject(Session);
   protected readonly user = this.session.user;
+  protected readonly DEVELOPER_DNA = DEVELOPER_DNA;
   protected readonly open = signal(false);
 
   /** The page's URL, as of the last navigation. */

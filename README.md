@@ -181,6 +181,21 @@ part, in words, beside a labelled genome of its languages, weeks and contributor
 the picture as SVG or PNG, drawn in your browser, as a README banner, a social banner, a phone or
 desktop wallpaper, or a 16 × 24 inch poster.
 
+Signed in, you have a Developer DNA at `/-/me/dna`, which the account menu, the command palette
+and the home page lead to: an archetype from a set of 13, such as The Night Owl or The Machine,
+with a few scores, from your own activity in the last 52 weeks, for fun, not an assessment of
+skill. Fixed rules on the server choose it, and each archetype and score names the figure it
+comes from. Beside it are your contributions per week, your commits by language and a punch
+card of when you pushed, in your time zone. It is only ever your own: no one can ask for
+anyone else's. It is of your public activity, read with your sign-in, unless you have a
+personal access token and choose to include private contributions, which needs its `read:user`
+scope. What it reads is cached as yours alone. Its card comes in four frames, Classic, Holo,
+Retro and Blueprint, in BuhTig's themes, large or as a trading card, to download, or to share
+at a link that no one can guess, `/-/dna/{id}`, with a "Make your own" link of its own. A shared
+card keeps only what it shows, names none of your repositories, asks search engines not to
+list it, and lasts until you stop sharing it or delete your data. Private instances share no
+card.
+
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
 their figures in pairs, with the difference between them, both commit activities on one chart
@@ -342,7 +357,8 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   personal access token, and BuhTig asks GitHub nothing for them. The Privacy page says so.
 - **Deleting data:** in Settings, once they confirm, signed-in users can delete everything
   BuhTig keeps of theirs: their account, sessions, credentials, the data cached with their
-  token, their history and their pins. This signs them out on every browser. BuhTig stays
+  token or for their Developer DNA, their history, their pins and the DNA card they share.
+  This signs them out on every browser. BuhTig stays
   among their authorized OAuth apps on GitHub until they revoke it there, which Settings
   links to, since BuhTig changes nothing on GitHub.
 - **Access:** in public mode, the default, anyone may open the home page and the
@@ -377,7 +393,8 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 - **Cache:** BuhTig keeps the GitHub data it shows in the database, and serves it for
   `cache.ttl` before it asks GitHub again. While GitHub is unreachable or rate-limited,
   dashboards show the latest data they have, with its age. Data fetched with a user's
-  personal access token is shown only to that user. When an organization requires single
+  personal access token is shown only to that user, and so is what a Developer DNA reads,
+  the one thing BuhTig asks of GitHub's GraphQL API, by query alone. When an organization requires single
   sign-on, or doesn't accept a user's token, the dashboard says so and how to fix it.
 - **Visitors:** each visitor may make `limits.visitor_fetches_per_hour` dashboard loads an
   hour that need data from GitHub. Loads served from the cache don't count. While less

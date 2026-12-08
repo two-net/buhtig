@@ -26,7 +26,7 @@ import {
   hiddenCount,
   pushedLast,
 } from '../organization/messages';
-import { ticks } from '../repository/activity';
+import { ticks } from '../chart/ticks';
 import { bytesLabel, commitsLabel, languagesDescription, weekOf } from '../repository/messages';
 import { Resource } from '../search/parse';
 import { Loader, both, emptyWhen, load } from '../widget/load';

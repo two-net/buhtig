@@ -21,7 +21,7 @@ import {
   TOKEN_TEXTS,
 } from './signed-in-messages';
 import { TRY_DEMO } from './messages';
-import { LOOK_BACK } from './signed-in-messages';
+import { DNA_TEASER, LOOK_BACK, SEE_DNA } from './signed-in-messages';
 
 @Component({
   imports: [SignedInHome],
@@ -328,6 +328,16 @@ describe('SignedInHome', () => {
       await fixture.whenStable();
       expect(element().querySelector('section[aria-labelledby="review-heading"]')).toBeNull();
     });
+  });
+
+  it("leads to the user's own Developer DNA (FR-DNA-01)", async () => {
+    await session(null);
+    await shortcuts([], []);
+    const dna = card('dna-heading');
+    expect(dna.querySelector('h2')!.textContent?.trim()).toBe('Developer DNA');
+    expect(dna.querySelector('p')!.textContent?.trim()).toBe(DNA_TEASER);
+    const link = dna.querySelector('a')!;
+    expect([link.textContent?.trim(), link.getAttribute('href')]).toEqual([SEE_DNA, '/-/me/dna']);
   });
 
   it('says what a personal access token would add, by the state of the one saved (FR-PAT-01)', async () => {

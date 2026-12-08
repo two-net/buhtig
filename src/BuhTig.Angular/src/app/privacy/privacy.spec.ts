@@ -59,6 +59,11 @@ describe('Privacy', () => {
         'stop, stay on the page until you leave it. The image of each of its slides is drawn in ' +
         'your browser, and goes nowhere unless you download it and send it.',
     );
+    // FR-DNA-04: whether a Developer DNA includes private contributions.
+    expect(text).toContain(
+      'If you choose to include private contributions in your Developer DNA, BuhTig notes that ' +
+        "in your browser's local storage",
+    );
     // FR-SHARE-14: the user's own colors for cards and badges.
     expect(text).toContain(
       "If you choose colors of your own for a summary card in a dashboard's or a comparison's " +
@@ -73,6 +78,18 @@ describe('Privacy', () => {
     const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');
     expect(shown.querySelector('main a[href="/-/demo"]')?.textContent).toBe('demo');
     expect(text).toContain('None of it comes from GitHub, and none of it goes to BuhTig');
+  });
+
+  it('says what a Developer DNA keeps, and what its shared card shows (FR-DNA-06, FR-SHARE-22)', async () => {
+    const shown = await page();
+    const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');
+    expect(text).toContain('Your Developer DNA. If you open your Developer DNA');
+    expect(text).toContain('Only you are shown it.');
+    expect(text).toContain(
+      'Your shared DNA card. If you share the card of your Developer DNA, what it shows',
+    );
+    expect(text).toContain('It names none of your repositories.');
+    expect(text).toContain('until you stop sharing it or delete your data');
   });
 
   it('says where to delete it all, and where to revoke access on GitHub (FR-PERS-04)', async () => {

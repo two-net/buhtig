@@ -253,6 +253,7 @@ pub(super) fn score_figure(score: &Score) -> String {
 /// name does not (NFR-UX-05).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Emblem {
+    Architect,
     Hero,
     Anchor,
     Moon,
@@ -326,6 +327,8 @@ pub(super) struct OrganizationPersonality {
 pub(super) struct Told {
     pub(super) name: &'static str,
     pub(super) number: String,
+    /// That it is for fun, and what it is not.
+    pub(super) for_fun: &'static str,
     pub(super) line: Option<String>,
     pub(super) emblem: Emblem,
     /// The names of the other archetypes that hold.
@@ -344,6 +347,7 @@ impl RepositoryPersonality {
         Told {
             name: repository_name(archetype),
             number: number(archetype.number(), REPOSITORY_ARCHETYPES),
+            for_fun: FOR_FUN,
             line: drawable(&repository_line(archetype)),
             emblem: Emblem::of_repository(archetype),
             also: also.iter().map(repository_name).collect(),
@@ -362,6 +366,7 @@ impl OrganizationPersonality {
         Told {
             name: organization_name(archetype),
             number: number(archetype.number(), ORGANIZATION_ARCHETYPES),
+            for_fun: FOR_FUN,
             line: drawable(&organization_line(archetype)),
             emblem: Emblem::of_organization(archetype),
             also: also.iter().map(organization_name).collect(),
@@ -647,7 +652,7 @@ pub(super) fn organization_alt(personality: &OrganizationPersonality) -> String 
 }
 
 /// `names` as a list in words, such as "A, B and C".
-fn listed(names: &[&str]) -> String {
+pub(super) fn listed(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [only] => (*only).to_owned(),

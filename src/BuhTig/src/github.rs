@@ -1,18 +1,22 @@
-//! BuhTig's client for GitHub's REST API (IF-01, SRS §4.9).
+//! BuhTig's client for GitHub's REST and GraphQL APIs (IF-01, SRS §4.9).
 //!
 //! Only the server calls GitHub, so credentials never reach a browser (FR-DATA-01). The
-//! client sends nothing but GET requests, so BuhTig cannot change anything on GitHub
-//! (CON-08), and it sends them only to `https://api.github.com` (CON-09, IF-05): callers
-//! name a [`Path`] rather than a URL, and the client follows a redirect or a next-page
-//! link only if it stays there. So a credential never goes anywhere else.
+//! client reads and never writes, so BuhTig cannot change anything on GitHub (CON-08),
+//! and it sends requests only to `https://api.github.com` (CON-09, IF-05): callers name a
+//! [`Path`] rather than a URL, and the client follows a redirect or a next-page link only
+//! if it stays there. So a credential never goes anywhere else.
 //!
-//! Sign-in is the one exception (IF-02). OAuth's web flow sends the browser to GitHub's
-//! [`Client::authorize_url`], and the code it brings back is then exchanged for the
-//! user's token with a POST to `https://github.com/login/oauth/access_token`
+//! Its REST requests are GETs. GraphQL takes every query as a POST to one URL
+//! ([`Client::graphql`]); the client sends only the [`Query`]s written into BuhTig, which
+//! are checked as it is built to be queries, never mutations, and only with a user's
+//! token, since GitHub takes no OAuth app credentials there. Visitors' requests carry
+//! those (FR-DATA-02), so everything a dashboard shows comes from REST, and GraphQL only
+//! reads a signed-in user's own activity for their Developer DNA (§4.24).
+//!
+//! Sign-in is the one other exception (IF-02). OAuth's web flow sends the browser to
+//! GitHub's [`Client::authorize_url`], and the code it brings back is then exchanged for
+//! the user's token with a POST to `https://github.com/login/oauth/access_token`
 //! ([`Client::exchange`]), which reads the token and changes nothing on GitHub either.
-//!
-//! It uses REST rather than GraphQL because visitors' requests carry BuhTig's OAuth app
-//! credentials (FR-DATA-02), which GitHub accepts for public data on REST only.
 //!
 //! Requests go out through a [`Transport`]. BuhTig's own is [`https::Https`]; tests put
 //! [`stub::Stub`] in its place, so that they never depend on GitHub (NFR-MNT-03) while
@@ -56,6 +60,9 @@ const AUTHORIZE: &str = "https://github.com/login/oauth/authorize";
 
 /// Where BuhTig exchanges the code that sign-in gives for the user's token.
 const ACCESS_TOKEN: &str = "https://github.com/login/oauth/access_token";
+
+/// Where GraphQL queries go, all of them as POSTs.
+const GRAPHQL: &str = "https://api.github.com/graphql";
 
 /// The REST API version BuhTig is written against.
 const API_VERSION: &str = "2022-11-28";
@@ -131,6 +138,65 @@ impl fmt::Display for Path {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0[url::Position::BeforePath..])
     }
+}
+
+/// A GraphQL query that BuhTig sends, written into BuhTig as a constant.
+///
+/// [`Query::new`] is `const`, so that a query that is not one fails to build: its text
+/// must start with `query`, and name no `mutation` or `subscription`, which a second
+/// operation in the same document would need. So GraphQL reads, as REST does (CON-08).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Query {
+    /// A short name for logs and cache keys.
+    name: &'static str,
+    text: &'static str,
+}
+
+impl Query {
+    pub const fn new(name: &'static str, text: &'static str) -> Query {
+        assert!(
+            starts_with(text.as_bytes(), b"query"),
+            "a GraphQL query starts with `query`"
+        );
+        assert!(
+            !contains(text.as_bytes(), b"mutation") && !contains(text.as_bytes(), b"subscription"),
+            "BuhTig sends GitHub queries alone (CON-08)"
+        );
+        Query { name, text }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+}
+
+const fn starts_with(text: &[u8], start: &[u8]) -> bool {
+    if text.len() < start.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < start.len() {
+        if text[i] != start[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+const fn contains(text: &[u8], word: &[u8]) -> bool {
+    let mut start = 0;
+    while start + word.len() <= text.len() {
+        let mut i = 0;
+        while i < word.len() && text[start + i] == word[i] {
+            i += 1;
+        }
+        if i == word.len() {
+            return true;
+        }
+        start += 1;
+    }
+    false
 }
 
 /// Whose access a request uses (FR-DATA-02).
@@ -574,6 +640,75 @@ impl Client {
         })
     }
 
+    /// The `data` of a GraphQL `query`, asked with `variables` and a user's token: GitHub
+    /// takes no OAuth app credentials there, so a visitor's request is
+    /// [`Error::Invalid`], never sent. It is one POST, which follows no redirect, and is
+    /// never conditional, so the reply has no validator.
+    ///
+    /// GitHub answers 200 with `errors` beside the `data` that it could give, as when an
+    /// organization keeps some of a user's contributions from BuhTig. That `data` is the
+    /// reply, with `"partial": true` added to it. A rate limit among the `errors` is
+    /// [`Error::RateLimited`], and an answer without `data` is [`Error::Invalid`].
+    pub async fn graphql(
+        &self,
+        credential: &Credential,
+        query: Query,
+        variables: &Value,
+    ) -> Result<Reply<Value>, Error> {
+        if matches!(credential, Credential::Visitor) {
+            return Err(Error::Invalid("GraphQL takes a user's token".to_owned()));
+        }
+        let url = Url::parse(GRAPHQL).expect("GRAPHQL is a URL");
+        let key = self.key(credential);
+        self.check(key, bucket(&url))?;
+        let body = serde_json::json!({ "query": query.text, "variables": variables });
+        let body = Bytes::from(serde_json::to_vec(&body).expect("JSON serializes"));
+        let (parts, body) = self
+            .send_once(credential, &url, None, false, Some(body))
+            .await?
+            .into_parts();
+        let now = ChronoUtc::now();
+        self.record(key, &url, &parts.headers, now);
+        if parts.status != StatusCode::OK {
+            return Err(self.failure(key, parts.status, &parts.headers, &body, now));
+        }
+        let answer: Value = serde_json::from_slice(&body)
+            .map_err(|_| Error::Invalid("the body is not JSON".to_owned()))?;
+        let errors = answer
+            .get("errors")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let kind = |error: &Value| error.get("type").and_then(Value::as_str).map(str::to_owned);
+        if errors
+            .iter()
+            .any(|error| kind(error).as_deref() == Some("RATE_LIMITED"))
+        {
+            return Err(Error::RateLimited {
+                until: self.limited(key, &parts.headers, now),
+            });
+        }
+        let Some(Value::Object(mut data)) = answer.get("data").cloned() else {
+            return Err(Error::Invalid("a GraphQL answer without data".to_owned()));
+        };
+        if !errors.is_empty() {
+            // GitHub's messages may name what the user cannot see; their types do not.
+            let kinds: Vec<String> = errors.iter().filter_map(kind).collect();
+            warn!(
+                query = query.name,
+                errors = errors.len(),
+                kinds = ?kinds,
+                "GitHub left parts out of a GraphQL answer"
+            );
+            data.insert("partial".to_owned(), Value::Bool(true));
+        }
+        Ok(Reply::Fresh {
+            data: Value::Object(data),
+            etag: None,
+            redirected: false,
+        })
+    }
+
     /// The latest reading of the rate limit that visitors' requests share, which GitHub
     /// counts per OAuth app (FR-DATA-11). `None` until a request has been made, and once
     /// that reading has reset: the full limit is then available.
@@ -648,7 +783,9 @@ impl Client {
     ) -> Result<Response<Bytes>, Error> {
         let with_app =
             matches!(credential, Credential::Visitor) && !self.app_rejected.load(Ordering::Relaxed);
-        let response = self.send_once(credential, url, etag, with_app).await?;
+        let response = self
+            .send_once(credential, url, etag, with_app, None)
+            .await?;
         if with_app && response.status() == StatusCode::UNAUTHORIZED {
             if !self.app_rejected.swap(true, Ordering::Relaxed) {
                 error!(
@@ -657,7 +794,7 @@ impl Client {
                      without them, at GitHub's lower rate limit for anonymous requests"
                 );
             }
-            return self.send_once(credential, url, etag, false).await;
+            return self.send_once(credential, url, etag, false, None).await;
         }
         Ok(response)
     }
@@ -668,8 +805,9 @@ impl Client {
         url: &Url,
         etag: Option<&str>,
         with_app: bool,
+        query: Option<Bytes>,
     ) -> Result<Response<Bytes>, Error> {
-        let request = self.request(credential, url, etag, with_app)?;
+        let request = self.request(credential, url, etag, with_app, query)?;
         let start = Instant::now();
         let result = self.transport.send(request).await;
         match &result {
@@ -685,15 +823,24 @@ impl Client {
         result
     }
 
-    /// A GET, which is all [`Request::new`] makes, to `url` with `credential`.
+    /// A request to `url` with `credential`: a GET, which is all [`Request::new`] makes,
+    /// or with a GraphQL `query`, which only [`Client::graphql`] gives, a POST of it.
     fn request(
         &self,
         credential: &Credential,
         url: &Url,
         etag: Option<&str>,
         with_app: bool,
+        query: Option<Bytes>,
     ) -> Result<Request<Bytes>, Error> {
-        let mut request = Request::new(Bytes::new());
+        let posts = query.is_some();
+        let mut request = Request::new(query.unwrap_or_default());
+        if posts {
+            *request.method_mut() = Method::POST;
+            request
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        }
         *request.uri_mut() = url
             .as_str()
             .parse()
@@ -866,6 +1013,7 @@ fn account(limits: &mut HashMap<Key, Account>, key: Key, now: DateTimeUtc) -> &m
 /// The bucket GitHub counts a request in, before an answer says.
 fn bucket(url: &Url) -> &'static str {
     match url.path() {
+        "/graphql" => "graphql",
         "/search/code" => "code_search",
         path if path.starts_with("/search/") => "search",
         _ => "core",
@@ -981,10 +1129,11 @@ pub mod stub {
 
     /// Answers each request from a function of it, and keeps every request it gets. It
     /// fails the test if a request is not a GET, unless it is sign-in's exchange of a code
-    /// for a token.
+    /// for a token, or a GraphQL query, which it checks is one.
     pub struct Stub {
         answer: Box<Responder>,
         requests: Mutex<Vec<(String, HeaderMap)>>,
+        queries: Mutex<Vec<Value>>,
     }
 
     impl Stub {
@@ -994,7 +1143,13 @@ pub mod stub {
             Arc::new(Stub {
                 answer: Box::new(answer),
                 requests: Mutex::new(Vec::new()),
+                queries: Mutex::new(Vec::new()),
             })
+        }
+
+        /// The body of every GraphQL request so far: its `query` and `variables`.
+        pub fn queries(&self) -> Vec<Value> {
+            self.queries.lock().unwrap().clone()
         }
 
         /// The URL and headers of every request so far.
@@ -1011,6 +1166,14 @@ pub mod stub {
         fn send(&self, request: Request<Bytes>) -> Sending<'_> {
             if request.uri() == ACCESS_TOKEN {
                 assert_eq!(request.method(), "POST", "a code is exchanged with a POST");
+            } else if request.uri() == GRAPHQL {
+                assert_eq!(request.method(), "POST", "GraphQL takes a POST");
+                let body: Value =
+                    serde_json::from_slice(request.body()).expect("a GraphQL body is JSON");
+                let query = body["query"].as_str().expect("a GraphQL body has a query");
+                assert!(query.starts_with("query"), "BuhTig only queries GitHub");
+                assert!(!query.contains("mutation"), "BuhTig never mutates");
+                self.queries.lock().unwrap().push(body);
             } else {
                 assert_eq!(request.method(), "GET", "BuhTig only reads from GitHub");
                 assert!(request.body().is_empty(), "a GET has no body");
@@ -1132,6 +1295,123 @@ mod tests {
             assert!(headers[AUTHORIZATION].is_sensitive());
             assert!(!headers.contains_key(IF_NONE_MATCH));
         }
+    }
+
+    const VIEWER: Query = Query::new("viewer", "query { viewer { login } }");
+
+    #[tokio::test]
+    async fn graphql_queries_are_posts_to_api_github_com_with_a_users_token() {
+        let stub = Stub::new(|_| answer(200, &[], r#"{"data":{"viewer":{"login":"mona"}}}"#));
+        let client = client(&stub);
+        let variables = serde_json::json!({ "from": "2025-12-07T00:00:00Z" });
+        assert_eq!(
+            client.graphql(&token("gho_mona"), VIEWER, &variables).await,
+            Ok(Reply::Fresh {
+                data: serde_json::json!({ "viewer": { "login": "mona" } }),
+                etag: None,
+                redirected: false,
+            })
+        );
+        // GitHub takes no app credentials for GraphQL, so a visitor's query is never sent.
+        assert!(matches!(
+            client
+                .graphql(&Credential::Visitor, VIEWER, &variables)
+                .await,
+            Err(Error::Invalid(_))
+        ));
+
+        let requests = stub.requests();
+        assert_eq!(stub.urls(), ["https://api.github.com/graphql"]);
+        let headers = &requests[0].1;
+        assert_eq!(header(headers, AUTHORIZATION), Some("Bearer gho_mona"));
+        assert!(headers[AUTHORIZATION].is_sensitive());
+        assert_eq!(header(headers, CONTENT_TYPE), Some("application/json"));
+        assert_eq!(header(headers, USER_AGENT), Some(AGENT));
+        assert_eq!(
+            stub.queries(),
+            [serde_json::json!({ "query": "query { viewer { login } }", "variables": variables })]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "never mutates")]
+    fn the_stub_refuses_anything_but_queries() {
+        let stub = Stub::new(|_| answer(200, &[], "{}"));
+        let mut request = Request::new(Bytes::from_static(
+            br#"{"query":"query { a } mutation { b }"}"#,
+        ));
+        *request.method_mut() = Method::POST;
+        *request.uri_mut() = GRAPHQL.parse().unwrap();
+        drop(stub.send(request));
+    }
+
+    #[test]
+    fn graphql_rate_limits_are_counted_apart() {
+        let url = |path: &str| Url::parse(&format!("{API}{path}")).unwrap();
+        assert_eq!(bucket(&url("/graphql")), "graphql");
+        assert_eq!(bucket(&url("/user")), "core");
+    }
+
+    #[tokio::test]
+    async fn graphql_answers_with_errors_keep_what_they_have() {
+        let (reset, until) = reset_in_an_hour();
+        let stub = Stub::new(move |request| match authorization(request) {
+            Some("Bearer partial") => answer(
+                200,
+                &[],
+                r#"{"data":{"viewer":{"login":"mona","organization":null}},
+                    "errors":[{"type":"FORBIDDEN","message":"secret-org has an IP allow list"}]}"#,
+            ),
+            Some("Bearer none") => answer(200, &[], r#"{"data":null,"errors":[{"type":"X"}]}"#),
+            Some("Bearer limited") => answer(
+                200,
+                &[
+                    ("x-ratelimit-limit", "5000"),
+                    ("x-ratelimit-remaining", "0"),
+                    ("x-ratelimit-reset", &reset),
+                    ("x-ratelimit-resource", "graphql"),
+                ],
+                r#"{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#,
+            ),
+            _ => answer(401, &[], r#"{"message":"Bad credentials"}"#),
+        });
+        let client = client(&stub);
+        let none = Value::Null;
+        let (log, guard) = capture_log();
+        let reply = client.graphql(&token("partial"), VIEWER, &none).await;
+        drop(guard);
+        let log = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+        assert_eq!(
+            reply,
+            Ok(Reply::Fresh {
+                data: serde_json::json!({
+                    "viewer": { "login": "mona", "organization": null },
+                    "partial": true,
+                }),
+                etag: None,
+                redirected: false,
+            })
+        );
+        assert!(log.contains("FORBIDDEN"), "{log}");
+        assert!(!log.contains("secret-org"), "{log}");
+        assert!(matches!(
+            client.graphql(&token("none"), VIEWER, &none).await,
+            Err(Error::Invalid(_))
+        ));
+        assert_eq!(
+            client.graphql(&token("limited"), VIEWER, &none).await,
+            Err(Error::RateLimited { until })
+        );
+        // The bucket now holds the token back, without a request.
+        assert_eq!(
+            client.graphql(&token("limited"), VIEWER, &none).await,
+            Err(Error::RateLimited { until })
+        );
+        assert_eq!(
+            client.graphql(&token("revoked"), VIEWER, &none).await,
+            Err(Error::BadCredentials)
+        );
+        assert_eq!(stub.requests().len(), 4);
     }
 
     fn callback() -> Url {

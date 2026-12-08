@@ -53,6 +53,12 @@
       data.
     </p>
     <p>
+      If you choose to include private contributions in your Developer DNA, BuhTig notes that in
+      your browser's local storage, so that your DNA includes them next time too. BuhTig sees the
+      choice only in what your browser asks it for. The note goes when you turn it off, or clear
+      this site's data.
+    </p>
+    <p>
       Share's links to post on X, Bluesky and LinkedIn are plain links: nothing loads from those
       sites until you follow one, and then you post with them as you would anywhere. Share's button
       for your system's share sheet hands the link, a line of the dashboard's public figures, and
@@ -112,6 +118,25 @@
         <strong>Your pins.</strong> Up to 12 dashboards you pinned, in your order. They stay until
         you unpin them.
       </li>
+      <li>
+        <strong>Your Developer DNA.</strong> If you open
+        <a routerLink="/-/me/dna">your Developer DNA</a>, the GitHub data of your own activity in
+        the last 52 weeks that BuhTig read for it: your contributions, the repositories they went
+        to, and when you pushed. It reads your public activity with the access GitHub gave BuhTig
+        when you signed in, and your private contributions with your token, only if you choose to
+        include them. Only you are shown it. BuhTig deletes what your token read when you remove or
+        replace the token, the rest when you delete your data, and otherwise 30 days after it last
+        read it from GitHub. Your browser, not BuhTig, keeps whether you include private
+        contributions.
+      </li>
+      <li>
+        <strong>Your shared DNA card.</strong> If you share the card of your Developer DNA, what it
+        shows: your login, your archetype, its scores and the figures they come from, whether it
+        includes private contributions, and as of when, with its frame and theme. Anyone with its
+        link can see it, though search engines are asked not to list it, and the link cannot be
+        guessed. It names none of your repositories. BuhTig keeps it until you stop sharing it or
+        delete your data.
+      </li>
     </ul>
     <p>Whoever runs this BuhTig may set other periods for sessions and for GitHub data.</p>
 
@@ -152,7 +177,8 @@
     <p>
       If you've signed in, you can delete everything BuhTig keeps about you at once: go to
       <a routerLink="/-/settings">Settings</a> and choose “Delete all my data”. You can also clear
-      your history, unpin dashboards and remove your token there.
+      your history, unpin dashboards and remove your token there, and stop sharing your Developer
+      DNA's card on <a routerLink="/-/me/dna">its page</a>.
     </p>
     <p>
       Deleting your data doesn't remove BuhTig from the apps you've authorized on GitHub. You can

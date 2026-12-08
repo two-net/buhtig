@@ -15,15 +15,17 @@ pub struct Model {
     pub scope: String,
     #[sea_orm(unique_key = "scope")]
     pub resource_key: String,
-    /// The user whose PAT fetched the data, or none for the shared cache. Indexed, as is
-    /// `credential_id`, for the cascades that delete a user's data with them (FR-PAT-05).
+    /// The user whose PAT fetched the data, or whose own activity it is (§4.24), or none
+    /// for the shared cache. Indexed, as is `credential_id`, for the cascades that delete a
+    /// user's data with them (FR-PAT-05, DR-04).
     #[sea_orm(indexed)]
     pub user_id: Option<i64>,
     #[sea_orm(belongs_to, from = "user_id", to = "id", on_delete = "Cascade")]
     pub user: BelongsTo<Option<super::user::Entity>>,
-    /// The PAT that fetched the data, or none for the shared cache. Removing or replacing
-    /// the PAT deletes its row, and so its data with it (FR-PAT-05). Data that a fetch with
-    /// it brings back afterwards cannot be stored.
+    /// The PAT that fetched the data, or none for the shared cache, and for a user's own
+    /// activity that their sign-in credential fetched (§4.24). Removing or replacing the PAT
+    /// deletes its row, and so its data with it (FR-PAT-05). Data that a fetch with it
+    /// brings back afterwards cannot be stored.
     #[sea_orm(indexed)]
     pub credential_id: Option<i64>,
     #[sea_orm(belongs_to, from = "credential_id", to = "id", on_delete = "Cascade")]
@@ -51,7 +53,7 @@ impl ActiveModelBehavior for ActiveModel {}
 pub enum Scope {
     /// Public data fetched without a PAT, which anyone may see.
     Shared,
-    /// Data fetched with this user's PAT, which only they may see.
+    /// Data fetched with this user's PAT, or their own activity, which only they may see.
     User(i64),
 }
 

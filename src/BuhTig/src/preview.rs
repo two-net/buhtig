@@ -19,9 +19,13 @@
 //! previewed as their dashboard is, but with their own card as their image while it exists,
 //! which is only while the shared cache holds all that it shows fresh: once someone has
 //! opened them lately (FR-SHARE-16). Until then, their image is the dashboard's card.
+//!
+//! A shared Developer DNA card's page, at `/-/dna/{slug}`, is previewed by what the card
+//! shows, which its user chose to share, with the card as its image (FR-SHARE-22).
 
 use std::sync::Arc;
 
+use sea_orm::DatabaseConnection;
 use serde_json::Value;
 use tracing::error;
 use url::Url;
@@ -29,6 +33,7 @@ use url::Url;
 use crate::accounts::is_account_name;
 use crate::cache::Cache;
 use crate::card;
+use crate::dna;
 use crate::github;
 use crate::navigation::{self, Comparison, Dashboard};
 use crate::repositories::is_repository_name;
@@ -58,6 +63,8 @@ const ORGANIZATIONS: [&str; 2] = [
 
 pub struct Previews {
     cache: Arc<Cache>,
+    /// Where shared Developer DNA cards are kept.
+    db: DatabaseConnection,
     /// Where BuhTig is reached, which a preview's URL starts with.
     public_url: Url,
 }
@@ -96,8 +103,12 @@ struct Described {
 }
 
 impl Previews {
-    pub fn new(cache: Arc<Cache>, public_url: Url) -> Previews {
-        Previews { cache, public_url }
+    pub fn new(cache: Arc<Cache>, db: DatabaseConnection, public_url: Url) -> Previews {
+        Previews {
+            cache,
+            db,
+            public_url,
+        }
     }
 
     /// The preview of the dashboard's tab at `path`, or of the comparison at `path`, or
@@ -109,6 +120,9 @@ impl Previews {
     /// The names are GitHub's, from what it returned, so a repository that was renamed or
     /// transferred is previewed under its new name (FR-NAV-05).
     pub async fn of(&self, path: &str) -> Option<Preview> {
+        if let Some(slug) = path.strip_prefix("/-/dna/") {
+            return self.dna(slug).await;
+        }
         if let Some(comparison) = navigation::comparison_at(path) {
             return self.comparison(&comparison).await;
         }
@@ -172,6 +186,23 @@ impl Previews {
             title: format!("{first} vs {second}"),
             url: self.public_url.join(&path).ok()?,
             image: Some(image),
+        })
+    }
+
+    /// The preview of the page of the Developer DNA card shared at `slug`, if one is, with
+    /// the card as its image (FR-SHARE-22).
+    async fn dna(&self, slug: &str) -> Option<Preview> {
+        let shared = dna::shared_card(&self.db, slug).await?;
+        let (title, description, alt) = card::dna_preview(&shared);
+        let path = format!("/-/dna/{slug}");
+        Some(Preview {
+            title,
+            description: summary(&description),
+            url: self.public_url.join(&path).ok()?,
+            image: Some(Image {
+                url: card::image_url(&self.public_url, &path)?,
+                alt,
+            }),
         })
     }
 
@@ -435,7 +466,7 @@ mod tests {
         .unwrap();
         db::migrate(&db).await.unwrap();
         let cache = Arc::new(Cache::new(
-            db,
+            db.clone(),
             Arc::new(client(stub)),
             &CacheConfig {
                 ttl,
@@ -447,7 +478,7 @@ mod tests {
             },
         ));
         let public_url = Url::parse("https://buhtig.example.com").unwrap();
-        (Previews::new(cache.clone(), public_url), cache)
+        (Previews::new(cache.clone(), db, public_url), cache)
     }
 
     /// Reads what a visitor's dashboard at `dashboard` reads of `segments`, into the shared
@@ -791,6 +822,79 @@ mod tests {
 
     /// FR-COMP-09, FR-SHARE-15: with their card as their image, at the names the cache holds
     /// both sides under.
+    #[tokio::test]
+    async fn shared_dna_cards_are_previewed_by_what_they_show() {
+        use sea_orm::{ActiveModelTrait, Set};
+
+        use crate::entity::{dna_card, user};
+
+        let stub = github();
+        let (previews, _) = previews(&stub, Duration::from_secs(60)).await;
+        let now = Utc::now();
+        let mona = user::ActiveModel {
+            github_id: Set(1),
+            login: Set("mona".to_owned()),
+            avatar_url: Set("https://avatars.githubusercontent.com/u/1".to_owned()),
+            created_at: Set(now),
+            last_sign_in_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&previews.db)
+        .await
+        .unwrap();
+        let slug = "AAAAAAAAAAAAAAAAAAAAAA";
+        dna_card::ActiveModel {
+            user_id: Set(mona.id),
+            slug: Set(slug.to_owned()),
+            frame: Set("holo".to_owned()),
+            theme: Set("dark".to_owned()),
+            snapshot: Set(serde_json::json!({
+                "v": 1,
+                "login": "mona",
+                "dna": {
+                    "archetype": {"kind": "machine", "weeks": 50, "of": 52},
+                    "also": [],
+                    "scores": [],
+                },
+                "private": false,
+                "as_of": "2026-12-09T12:00:00.000Z",
+            })),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&previews.db)
+        .await
+        .unwrap();
+
+        let preview = previews.of(&format!("/-/dna/{slug}")).await.unwrap();
+        assert_eq!(preview.title, "Developer DNA of mona");
+        assert_eq!(
+            preview.description,
+            "The Machine, No. 9 of 13. Contributions in 50 of the last 52 weeks. For fun, not \
+             an assessment of skill."
+        );
+        assert_eq!(
+            preview.url.as_str(),
+            format!("https://buhtig.example.com/-/dna/{slug}")
+        );
+        let image = preview.image.unwrap();
+        assert_eq!(
+            image.url.as_str(),
+            format!("https://buhtig.example.com/-/card/-/dna/{slug}?format=png")
+        );
+        assert!(
+            image
+                .alt
+                .starts_with("Developer DNA card of mona on GitHub")
+        );
+        // Nothing is shared at another slug, nor at what is no slug, which is never read.
+        assert_eq!(previews.of("/-/dna/BBBBBBBBBBBBBBBBBBBBBB").await, None);
+        assert_eq!(previews.of(&format!("/-/dna/{slug}/more")).await, None);
+        assert_eq!(previews.of("/-/dna/").await, None);
+        assert!(stub.requests().is_empty());
+    }
+
     #[tokio::test]
     async fn comparisons_are_previewed_by_their_names_with_their_card() {
         let stub = github();

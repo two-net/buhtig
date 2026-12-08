@@ -17,12 +17,14 @@
 //! A comparison's card is drawn by [`compare`], with the same parts, the card of a
 //! dashboard's Highlights by [`highlights`], large or in portrait, 1080 by 1920 pixels, and a
 //! milestone card by [`milestone`], and an archetype card by [`archetype`], large or in
-//! portrait.
+//! portrait, and a Developer DNA card by [`dna`], large or as a trading card, 750 by 1050
+//! pixels.
 //!
 //! Text from GitHub is escaped (NFR-SEC-03), and cut to the room it has.
 
 mod archetype;
 mod compare;
+mod dna;
 mod highlights;
 mod milestone;
 
@@ -181,6 +183,29 @@ const PORTRAIT: Sizes = Sizes {
 /// How tall a card in portrait is.
 const PORTRAIT_HEIGHT: f32 = 1920.0;
 
+/// A Developer DNA card in a trading card's proportions (FR-SHARE-22), as tall as
+/// [`TRADING_HEIGHT`].
+const TRADING: Sizes = Sizes {
+    width: 750.0,
+    margin: 48.0,
+    titles: &[40.0, 34.0, 28.0],
+    description: 22.0,
+    description_lines: 2,
+    description_line: 30.0,
+    value: 32.0,
+    figure_label: 16.0,
+    icon: 26.0,
+    figure_gap: 40.0,
+    figure_min: 110.0,
+    label: 16.0,
+    chart: 40.0,
+    pill: 18.0,
+    footer: 18.0,
+};
+
+/// How tall a trading card is.
+const TRADING_HEIGHT: f32 = 1050.0;
+
 /// Where each part of a card sits: the baselines of its text, and the tops of the rest, and
 /// how tall the card is.
 struct At {
@@ -299,14 +324,16 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         Subject::OrganizationPersonality(personality) => {
             return archetype::organization(card, personality, palette, layout);
         }
+        // Large or as a trading card, and still, as its query asks.
+        Subject::Dna(dna) => return dna::source(card, dna, palette, layout),
     };
     // A dashboard's card comes in no portrait, which its query cannot ask for.
     let layout = match layout {
-        Layout::Portrait => Layout::Large,
+        Layout::Portrait | Layout::Trading => Layout::Large,
         layout => layout,
     };
     let (sizes, at) = match layout {
-        Layout::Large | Layout::Portrait => (&LARGE, LARGE_AT),
+        Layout::Large | Layout::Portrait | Layout::Trading => (&LARGE, LARGE_AT),
         Layout::Compact => {
             let below = content.below.as_ref().map(|below| match below {
                 Below::Chart(..) => COMPACT.chart,
@@ -741,6 +768,20 @@ impl Svg {
                 );
                 let muted = self.palette.muted;
                 self.text(width - margin, 128.0, 34.0, 400, muted, "end", kind);
+                self.sizes.inner()
+            }
+            // As on a large card, smaller, for a narrower card.
+            Layout::Trading => {
+                let size = 40.0;
+                mark(&mut self.out, margin, 42.0, size, accent, bg);
+                let _ = write!(
+                    self.out,
+                    "<text x=\"{}\" y=\"74\" font-family=\"'{DISPLAY}'\" font-size=\"30\" \
+                     font-weight=\"800\" fill=\"{fg}\">BuhTig</text>",
+                    margin + size + 12.0,
+                );
+                let muted = self.palette.muted;
+                self.text(width - margin, 72.0, 20.0, 400, muted, "end", kind);
                 self.sizes.inner()
             }
             // Small, at the top right, beside the name.

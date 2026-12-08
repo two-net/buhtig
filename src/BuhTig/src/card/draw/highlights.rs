@@ -108,7 +108,7 @@ fn grid(layout: Layout) -> Grid {
             list_apart: 420.0,
             list_size: 32.0,
         },
-        Layout::Large | Layout::Compact => Grid {
+        Layout::Large | Layout::Compact | Layout::Trading => Grid {
             sizes: &LARGE,
             at: At {
                 title: 156.0,
@@ -409,7 +409,7 @@ fn svg(palette: Palette, grid: &Grid, layout: Layout) -> Svg {
         },
         layout: match layout {
             Layout::Portrait => Layout::Portrait,
-            Layout::Large | Layout::Compact => Layout::Large,
+            Layout::Large | Layout::Compact | Layout::Trading => Layout::Large,
         },
         motion: None,
         marked: true,

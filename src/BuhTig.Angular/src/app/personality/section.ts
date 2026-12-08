@@ -33,7 +33,8 @@ export function ready<T>(state: Load<T>): T | undefined {
  * the others that hold, and each score as a meter with its percent and its figure in words, never
  * by length or color alone (NFR-UX-05). Its words are interpolated, so that a language's name from
  * GitHub is escaped (NFR-SEC-03). It shows a skeleton until `told` is known, and fades in as it
- * enters, only where motion is welcome (§4.10).
+ * enters, only where motion is welcome (§4.10). A Developer DNA's page shows it too (FR-DNA-05),
+ * under its own heading, and with its own word that it is for fun.
  */
 @Component({
   selector: 'app-personality',
@@ -46,7 +47,7 @@ export function ready<T>(state: Load<T>): T | undefined {
       [appEnterReady]="told() !== undefined"
     >
       <h2 id="personality-heading">
-        {{ PERSONALITY }} <span class="label">{{ FOR_FUN_LABEL }}</span>
+        {{ heading() }} <span class="label">{{ FOR_FUN_LABEL }}</span>
       </h2>
       @if (told(); as told) {
         <div class="persona">
@@ -84,7 +85,7 @@ export function ready<T>(state: Load<T>): T | undefined {
             }
           </ul>
         }
-        <p class="muted small persona-fun">{{ FOR_FUN }}</p>
+        <p class="muted small persona-fun">{{ note() }}</p>
       } @else {
         <div aria-hidden="true">
           <span class="skel line lg"></span>
@@ -98,10 +99,12 @@ export function ready<T>(state: Load<T>): T | undefined {
 export class PersonalitySection {
   /** The personality to tell, unless its figures are still loading. */
   readonly told = input<Told | undefined>(undefined);
+  /** Its heading. */
+  readonly heading = input(PERSONALITY);
+  /** That it is for fun, below it, and of what it is no measure. */
+  readonly note = input(FOR_FUN);
 
   protected readonly alsoText = alsoText;
   protected readonly meterText = meterText;
-  protected readonly PERSONALITY = PERSONALITY;
-  protected readonly FOR_FUN = FOR_FUN;
   protected readonly FOR_FUN_LABEL = FOR_FUN_LABEL;
 }

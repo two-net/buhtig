@@ -264,7 +264,7 @@ export function archetypePostLine(name: string, told: Told): string {
 }
 
 /** `names` as a list in words, such as "A, B and C", as the card's title lists them. */
-function listed(names: string[]): string {
+export function listed(names: string[]): string {
   return names.length > 1
     ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
     : names.join('');

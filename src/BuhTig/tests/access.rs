@@ -84,6 +84,9 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         "/-/api/accounts/acme",
         "/-/api/surprise",
         "/-/api/shortcuts",
+        "/-/api/me/dna",
+        "/-/api/me/dna/card?format=png",
+        "/-/api/dna/AAAAAAAAAAAAAAAAAAAAAA",
     ] {
         let response = running.get(path);
         assert_status(&response, 401);
@@ -97,6 +100,8 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         "PUT /-/api/pins",
         "DELETE /-/api/history",
         "DELETE /-/api/user",
+        "PUT /-/api/me/dna/share",
+        "DELETE /-/api/me/dna/share",
     ] {
         let response = send(&running, request);
         assert_status(&response, 401);
@@ -168,6 +173,7 @@ fn public_mode_lets_visitors_view_dashboards() {
         "DELETE /-/api/organizations/acme/pin",
         "DELETE /-/api/history",
         "DELETE /-/api/user",
+        "DELETE /-/api/me/dna/share",
     ] {
         let response = send(&running, request);
         assert_status(&response, 401);
@@ -176,4 +182,10 @@ fn public_mode_lets_visitors_view_dashboards() {
     let shortcuts = running.get("/-/api/shortcuts");
     assert_status(&shortcuts, 401);
     assert_eq!(body(&shortcuts), "");
+    // A Developer DNA is only ever a signed-in user's own (FR-DNA-01).
+    for path in ["/-/api/me/dna", "/-/api/me/dna/card"] {
+        let response = running.get(path);
+        assert_status(&response, 401);
+        assert_eq!(body(&response), "", "{path}");
+    }
 }

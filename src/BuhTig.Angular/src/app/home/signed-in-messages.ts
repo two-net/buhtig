@@ -23,6 +23,11 @@ export const TOKEN_TEXTS = {
   none: 'Add a personal access token to include private repositories you can read.',
 } as const;
 
+/** FR-DNA-01: what the signed-in home page says of the user's Developer DNA. */
+export const DNA_TEASER =
+  'Your archetype and a few scores, from your own activity in the last 52 weeks. For fun.';
+export const SEE_DNA = 'See your DNA';
+
 export const KEYBOARD = 'Keyboard shortcuts';
 
 /** FR-HIGH-15: in December, what the card of years in review says, above their links. */

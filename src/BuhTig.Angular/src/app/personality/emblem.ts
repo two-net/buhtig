@@ -6,6 +6,12 @@ import { Component, computed, input } from '@angular/core';
  * are apart from BuhTig's icons, which every page loads, as only the dashboards show them.
  */
 const EMBLEMS = {
+  /** A Developer DNA's alone (Table 4-10). */
+  architect: [
+    'M3.5 9.5L12 4l8.5 5.5z',
+    'M6.5 9.5v8M10.2 9.5v8M13.8 9.5v8M17.5 9.5v8',
+    'M4.5 17.5h15M3 20.5h18',
+  ],
   hero: [
     'M9.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
     'M2.5 17.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',

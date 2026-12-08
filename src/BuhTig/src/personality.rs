@@ -274,7 +274,9 @@ impl OrganizationArchetype {
     }
 }
 
-type Rule<F, A> = fn(&F, DateTimeUtc) -> Option<A>;
+/// A rule of Table 4-6, or of Table 4-10 for a Developer DNA (§4.24): the archetype it tells of
+/// `F`, as of the time it is given, if it holds.
+pub(crate) type Rule<F, A> = fn(&F, DateTimeUtc) -> Option<A>;
 
 /// A rule of an organization's, for figures of any lifetime.
 type OrganizationRule =
@@ -566,7 +568,7 @@ fn enough_issues(issues: &Issues) -> bool {
 }
 
 /// How many whole years before `now` a resource was `created`, if 5 or more.
-fn years(created: DateTimeUtc, now: DateTimeUtc) -> Option<u64> {
+pub(crate) fn years(created: DateTimeUtc, now: DateTimeUtc) -> Option<u64> {
     let days = (now - created).num_days();
     (days >= GUARDIAN_YEARS * YEAR_DAYS).then_some((days / YEAR_DAYS) as u64)
 }

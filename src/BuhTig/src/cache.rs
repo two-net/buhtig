@@ -11,6 +11,12 @@
 //! no one is served data that another user's PAT fetched (FR-ACC-06). Each private entry
 //! names the PAT that fetched it, and goes when the PAT does (FR-PAT-05).
 //!
+//! A user's own activity, which their Developer DNA reads (§4.24), is theirs alone even
+//! when it is public: it is read through [`Cache::own_graphql`] and [`Cache::own_list_of`]
+//! into their private cache, with the credential that the caller picks ([`Using`]). What
+//! their sign-in credential fetched there names no PAT, and goes only with the user
+//! (DR-04).
+//!
 //! Whatever the scope, the email addresses that GitHub gives in its data, such as commit
 //! authors', are neither stored nor served (DR-01).
 //!
@@ -43,7 +49,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::config::{CacheConfig, LimitsConfig, Secret};
 use crate::entity::cache_entry::{self, Scope};
-use crate::github::{self, Credential, List, Path, Reply};
+use crate::github::{self, Credential, List, Path, Query, Reply};
 use crate::milestones::{self, Figure, Passed};
 use crate::visitors::{Held, Visitor, Visitors};
 use crate::{accounts, repositories, session, tokens};
@@ -124,6 +130,39 @@ impl Viewer {
             Viewer::Visitor(_) | Viewer::Embed | Viewer::SignedIn { .. } => None,
         }
     }
+
+    /// The viewer that reads the signed-in user's own data `using` that credential, and
+    /// the scope it goes to, which is always theirs: `None` for anyone else, or for a PAT
+    /// that the user does not have.
+    fn own(&self, using: Using) -> Option<(Viewer, Scope)> {
+        let viewer = match (self, using) {
+            (Viewer::SignedIn { .. }, Using::SignIn) | (Viewer::TokenUser { .. }, Using::Pat) => {
+                self.clone()
+            }
+            (
+                Viewer::TokenUser {
+                    user_id, sign_in, ..
+                },
+                Using::SignIn,
+            ) => Viewer::SignedIn {
+                user_id: *user_id,
+                sign_in: sign_in.clone(),
+            },
+            _ => return None,
+        };
+        let scope = Scope::User(viewer.user_id()?);
+        Some((viewer, scope))
+    }
+}
+
+/// Which of a signed-in user's credentials reads their own data (§4.24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Using {
+    /// Their sign-in credential, which asks GitHub for no scope (FR-AUTH-02), and so sees
+    /// what anyone sees of them: their public activity alone. So even for a token user.
+    SignIn,
+    /// Their PAT, which may see their private activity too, as they opted in.
+    Pat,
 }
 
 /// What the cache had for a request.
@@ -243,6 +282,13 @@ enum Fetch<'a> {
         path: &'a Path,
         shape: Shape,
     },
+    /// The `data` of a GraphQL query, of which only what `shape` keeps is stored and
+    /// served. Only for a user's own data, in their own scope ([`Cache::own_graphql`]).
+    Graphql {
+        query: Query,
+        variables: &'a Value,
+        shape: Shape,
+    },
 }
 
 /// What is kept of a resource whose answer is much larger than what is shown of it, such as
@@ -267,10 +313,18 @@ impl Fetch<'_> {
     /// after it if only those members of each item are kept, or
     /// `/orgs/org/public_members count` for how many items a list has, or
     /// `/repos/owner/repo/stats/contributors shape=weeks-52` for what a [`Shape`] keeps of a
-    /// resource. A path has no spaces, since they are percent-encoded, so the kinds of key
-    /// cannot meet.
+    /// resource, or `graphql dna shape=dna-public-1` for what one keeps of a GraphQL query.
+    /// A path has no spaces, since they are percent-encoded, and starts with `/`, so the
+    /// kinds of key cannot meet.
+    ///
+    /// A GraphQL query's variables are left out of its key, so that an entry stays one as
+    /// they move with the day, as the period of the last 52 weeks does: its shape tells
+    /// whatever else they would.
     fn key(&self) -> String {
         match self {
+            Fetch::Graphql { query, shape, .. } => {
+                format!("graphql {} shape={}", query.name(), shape.name)
+            }
             Fetch::One(path) => path.to_string(),
             Fetch::Optional(path) => format!("{path} optional"),
             Fetch::Count(path) => format!("{path} count"),
@@ -292,6 +346,7 @@ impl Fetch<'_> {
     fn holds(&self, data: &Value) -> bool {
         match self {
             Fetch::One(_) | Fetch::Shaped { .. } => true,
+            Fetch::Graphql { .. } => data.is_object(),
             Fetch::Optional(_) => data.get("found").is_some_and(Value::is_boolean),
             Fetch::List { .. } => {
                 data.get("items").is_some_and(Value::is_array)
@@ -309,7 +364,9 @@ impl Fetch<'_> {
             Fetch::One(path) => (milestones::Read::One, path),
             Fetch::List { path, .. } => (milestones::Read::List, path),
             Fetch::Count(path) => (milestones::Read::Count, path),
-            Fetch::Optional(_) | Fetch::Shaped { .. } => return Vec::new(),
+            Fetch::Optional(_) | Fetch::Shaped { .. } | Fetch::Graphql { .. } => {
+                return Vec::new();
+            }
         };
         milestones::figures(read, &path.segments(), data)
     }
@@ -336,6 +393,11 @@ impl Fetch<'_> {
                 .get_list(credential, path, *limit, etag)
                 .await?
                 .map(list_value)),
+            // Never conditional, so it has no use for `etag`. Boxed, as the largest of these,
+            // so that every other fetch need not make room for it on the stack.
+            Fetch::Graphql {
+                query, variables, ..
+            } => Box::pin(github.graphql(credential, *query, variables)).await,
             // Never conditional, so it has no use for `etag`.
             Fetch::Count(path) => Ok(github
                 .count(credential, path)
@@ -347,7 +409,7 @@ impl Fetch<'_> {
     /// Leaves only the members of each item of a list that it keeps, if it names them, or
     /// what its [`Shape`] keeps.
     fn trim(&self, data: &mut Value) {
-        if let Fetch::Shaped { shape, .. } = self {
+        if let Fetch::Shaped { shape, .. } | Fetch::Graphql { shape, .. } = self {
             *data = (shape.keep)(data.take());
             return;
         }
@@ -471,8 +533,8 @@ impl Cache {
     /// (FR-NAV-01), which [`Cache::refresh`] takes.
     ///
     /// Only for data that is the same for everyone who may see it. Data about the
-    /// viewer, such as `/user`, must not be read through the cache: a signed-in user's
-    /// would be shared.
+    /// viewer, such as `/user`, must not be read through it: a signed-in user's would be
+    /// shared. [`Cache::own_graphql`] and [`Cache::own_list_of`] read such data instead.
     pub async fn get(
         &self,
         viewer: &Viewer,
@@ -557,6 +619,59 @@ impl Cache {
             &ChronoUtc::now,
         )
         .await
+    }
+
+    /// The data that `query` gives with `variables`, of which only what `shape` keeps is
+    /// stored and served, for the signed-in user alone, `using` the credential named, in
+    /// their private cache, as [`Cache::get`] reads (§4.24): `None` for a visitor, or for
+    /// [`Using::Pat`] without a valid PAT. `page` is the page that reads it.
+    ///
+    /// Unlike [`Cache::get`], it never answers with the sign-in credential for a PAT that
+    /// GitHub rejects (FR-PAT-07): the user asked for what their PAT sees, so the rejection
+    /// is the answer, and the PAT is marked invalid.
+    pub async fn own_graphql(
+        &self,
+        viewer: &Viewer,
+        using: Using,
+        page: &str,
+        query: Query,
+        variables: &Value,
+        shape: Shape,
+    ) -> Option<Result<Outcome<Value>, Error>> {
+        let (own, scope) = viewer.own(using)?;
+        let fetch = Fetch::Graphql {
+            query,
+            variables,
+            shape,
+        };
+        Some(
+            self.lookup_as(&own, scope, page, fetch, &ChronoUtc::now)
+                .await,
+        )
+    }
+
+    /// Up to `limit` items of a list about the signed-in user, with only the members
+    /// `fields` of each, as [`Cache::own_graphql`] reads, and as [`Cache::get_list_of`]
+    /// stores a list.
+    pub async fn own_list_of(
+        &self,
+        viewer: &Viewer,
+        using: Using,
+        page: &str,
+        path: &Path,
+        limit: usize,
+        fields: &[&str],
+    ) -> Option<Result<Outcome<List>, Error>> {
+        let (own, scope) = viewer.own(using)?;
+        let fetch = Fetch::List {
+            path,
+            limit,
+            fields,
+        };
+        let outcome = self
+            .lookup_as(&own, scope, page, fetch, &ChronoUtc::now)
+            .await;
+        Some(outcome.and_then(as_list))
     }
 
     /// Makes the next requests for a dashboard's data ask GitHub, conditionally, however
@@ -897,28 +1012,7 @@ impl Cache {
             limit,
             fields,
         };
-        match self.lookup(viewer, dashboard, fetch, clock).await? {
-            Outcome::Computing => Ok(Outcome::Computing),
-            Outcome::Data(Cached {
-                data,
-                fetched_at,
-                stale,
-                passed,
-            }) => {
-                // `lookup` only returns data that `fetch.holds`.
-                let data = value_list(data).ok_or_else(|| {
-                    Error::GitHub(github::Error::Invalid(
-                        "a cached list is not one".to_owned(),
-                    ))
-                })?;
-                Ok(Outcome::Data(Cached {
-                    data,
-                    fetched_at,
-                    stale,
-                    passed,
-                }))
-            }
-        }
+        as_list(self.lookup(viewer, dashboard, fetch, clock).await?)
     }
 
     async fn count(
@@ -989,7 +1083,9 @@ impl Cache {
         fetch: Fetch<'_>,
         clock: &Clock,
     ) -> Result<Outcome<Value>, Error> {
-        let result = self.lookup_as(viewer, dashboard, fetch, clock).await;
+        let result = self
+            .lookup_as(viewer, viewer.scope(), dashboard, fetch, clock)
+            .await;
         match (result, viewer) {
             (
                 Err(Error::GitHub(github::Error::BadCredentials)),
@@ -1001,22 +1097,23 @@ impl Cache {
                     user_id: *user_id,
                     sign_in: sign_in.clone(),
                 };
-                self.lookup_as(&signed_in, dashboard, fetch, clock).await
+                self.lookup_as(&signed_in, signed_in.scope(), dashboard, fetch, clock)
+                    .await
             }
             (result, _) => result,
         }
     }
 
-    /// The data for `fetch`: from the cache while it is fresh, else from GitHub if the
-    /// viewer may ask it, else what the cache has, however old.
+    /// The data for `fetch` in `scope`, the viewer's own: from the cache while it is fresh,
+    /// else from GitHub if the viewer may ask it, else what the cache has, however old.
     async fn lookup_as(
         &self,
         viewer: &Viewer,
+        scope: Scope,
         dashboard: &str,
         fetch: Fetch<'_>,
         clock: &Clock,
     ) -> Result<Outcome<Value>, Error> {
-        let scope = viewer.scope();
         let key = fetch.key();
         loop {
             if let Some(entry) = self.fresh(scope, &key, fetch, dashboard, clock).await? {
@@ -1061,7 +1158,9 @@ impl Cache {
                                     None => Err(Error::Held(held)),
                                 };
                             }
-                            self.fetch(viewer, fetch, &key, stored, clock).await
+                            // Boxed, as the largest part of a lookup, so that what awaits a
+                            // lookup need not make room for it on the stack.
+                            Box::pin(self.fetch(viewer, scope, fetch, &key, stored, clock)).await
                         }
                     };
                     return lead.land(landing).map_err(Error::GitHub);
@@ -1129,16 +1228,16 @@ impl Cache {
     }
 
     /// Asks GitHub for `fetch` with the viewer's credential, conditionally on what is
-    /// `stored`, and caches the answer.
+    /// `stored`, and caches the answer in `scope`.
     async fn fetch(
         &self,
         viewer: &Viewer,
+        scope: Scope,
         fetch: Fetch<'_>,
         key: &str,
         stored: Option<cache_entry::Model>,
         clock: &Clock,
     ) -> Landing {
-        let scope = viewer.scope();
         // As late as can be, so that a refresh just before counts (FR-DATA-07).
         let now = clock();
         let etag = stored.as_ref().and_then(|entry| entry.etag.as_deref());
@@ -1429,6 +1528,23 @@ fn read_as<T>(cached: Cached<Value>, read: fn(Value) -> Option<T>) -> Option<Cac
         stale: cached.stale,
         passed: cached.passed,
     })
+}
+
+/// A list as [`Fetch::List`] stores it.
+fn as_list(outcome: Outcome<Value>) -> Result<Outcome<List>, Error> {
+    match outcome {
+        Outcome::Computing => Ok(Outcome::Computing),
+        Outcome::Data(cached) => {
+            // `lookup_as` only returns data that `fetch.holds`.
+            read_as(cached, value_list)
+                .map(Outcome::Data)
+                .ok_or_else(|| {
+                    Error::GitHub(github::Error::Invalid(
+                        "a cached list is not one".to_owned(),
+                    ))
+                })
+        }
+    }
 }
 
 /// The key of a dashboard's refresh mark. GitHub's names ignore case.

@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Header } from '../header/header';
 import { CharacterKeys } from '../keys/character-keys';
 import { KeyList } from '../keys/key-list';
@@ -12,7 +13,7 @@ import { PageStyles } from '../styles/styles';
  */
 @Component({
   selector: 'app-about',
-  imports: [Header, KeyList, PageStyles],
+  imports: [Header, KeyList, PageStyles, RouterLink],
   templateUrl: './about.html',
 })
 export class About {

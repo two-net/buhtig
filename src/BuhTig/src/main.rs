@@ -7,6 +7,7 @@ mod config;
 mod cookies;
 mod crypto;
 mod db;
+mod dna;
 mod entity;
 mod github;
 mod health;
@@ -60,6 +61,7 @@ use crate::card::badge::Badges;
 use crate::card::refresh::Refresher;
 use crate::config::{AccessMode, Config, LogLevel};
 use crate::crypto::Sealer;
+use crate::dna::Dna;
 use crate::health::Health;
 use crate::preview::Previews;
 use crate::session::Sessions;
@@ -226,7 +228,8 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
     // FR-NAV-06. In private mode, visitors see no dashboard (FR-ACC-03), nor a preview,
     // nor a card (FR-SHARE-03).
     let public = config.access.mode == AccessMode::Public;
-    let previews = public.then(|| Previews::new(cache.clone(), config.server.public_url.clone()));
+    let previews =
+        public.then(|| Previews::new(cache.clone(), db.clone(), config.server.public_url.clone()));
     // Cards and badges read what they show alike, and ask GitHub for each resource at most
     // once per `cache.ttl` together, unless the operator turns that off (FR-SHARE-10).
     let refresher = public.then(|| {
@@ -261,6 +264,13 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
     ));
     let tokens = Arc::new(Tokens::new(db.clone(), sealer, github.clone()));
     let shortcuts = Arc::new(Shortcuts::new(db.clone()));
+    // Its user's own, in private mode too, where no one can share it (FR-DNA-08).
+    let dna = Arc::new(Dna::new(
+        cache.clone(),
+        db.clone(),
+        config.server.public_url.clone(),
+        public,
+    ));
     let auth = Arc::new(Auth::new(
         sessions.clone(),
         github,
@@ -278,6 +288,7 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         auth,
         tokens,
         shortcuts,
+        dna,
         config.ui.animations,
         config.sharing.embeds,
     )

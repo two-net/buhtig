@@ -1,10 +1,11 @@
 import { Component, computed, inject, input } from '@angular/core';
-import { Column, ColumnChart, Tick } from '../chart/columns';
+import { Column, ColumnChart } from '../chart/columns';
+import { ticks } from '../chart/ticks';
 import { ChartTable } from '../chart/table';
 import { RepositoryData } from '../dashboard/data';
 import { Week } from '../dashboard/resources';
 import { Clock } from '../format/clock';
-import { exactNumber, monthLabel, weekDate } from '../format/format';
+import { exactNumber, weekDate } from '../format/format';
 import { Icon, IconName } from '../icon/icon';
 import {
   CALLOUTS,
@@ -161,18 +162,4 @@ export function callouts(
     shown.push({ icon: 'history', text: longestStreakText(longest) });
   }
   return shown;
-}
-
-/**
- * The months under a chart of `weeks`, where each starts, all but each quarter's first minor, as
- * an organization's Highlights show them too.
- */
-export function ticks(weeks: Week[]): Tick[] {
-  return weeks.flatMap((week, index) => {
-    const before = weeks[index - 1];
-    const month = week.start.getUTCMonth();
-    return before !== undefined && before.start.getUTCMonth() !== month
-      ? [{ at: index, label: monthLabel(week.start), minor: month % 3 !== 0 }]
-      : [];
-  });
 }

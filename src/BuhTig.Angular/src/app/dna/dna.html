@@ -1,0 +1,163 @@
+<app-dna-styles />
+<app-header />
+<app-tip />
+<main id="main" class="page" tabindex="-1">
+  @if (user() === null) {
+    <app-center icon="sparkle" [heading]="SIGN_IN_TO_SEE" [text]="SIGN_IN_FIRST">
+      <div class="row">
+        <a class="btn primary" [href]="signIn">Sign in with GitHub</a>
+      </div>
+    </app-center>
+  } @else if (user()) {
+    <div class="container dna">
+      <div class="dna-head">
+        <div class="grow">
+          <h1>
+            {{ DNA }} <span class="label">{{ FOR_FUN_LABEL }}</span>
+          </h1>
+          <p class="help">{{ INTRO }}</p>
+        </div>
+        @if (privateWork.offered()) {
+          <div class="dna-private">
+            <label class="dna-check">
+              <input
+                type="checkbox"
+                [checked]="privateWork.on()"
+                (change)="togglePrivate($event)"
+              />
+              {{ PRIVATE_WORK }}
+            </label>
+            <p class="help">{{ PRIVATE_HELP }}</p>
+            @if (privateWork.on()) {
+              <p class="help dna-warn"><app-icon name="lock" />{{ PRIVATE_WARNING }}</p>
+            }
+          </div>
+        }
+      </div>
+
+      @if (failed(); as failed) {
+        <div class="notice warn" role="alert">
+          <app-icon name="alert" />
+          <div class="grow">{{ failed }}</div>
+          <button type="button" class="btn sm" (click)="retry()">
+            <app-icon name="refresh" />{{ TRY_AGAIN }}
+          </button>
+        </div>
+      } @else {
+        @if (reading(); as reading) {
+          @if (staleAge(); as age) {
+            <div class="notice warn" role="status">
+              <app-icon name="cloudoff" />
+              <div class="grow">{{ staleData(age) }}</div>
+            </div>
+          }
+          @if (reading.restricted > 0) {
+            <div class="notice" role="status">
+              <app-icon name="lock" />
+              <div class="grow">{{ restrictedText(reading.restricted, reading.private) }}</div>
+            </div>
+          }
+          @if (reading.partial) {
+            <div class="notice warn" role="status">
+              <app-icon name="alert" />
+              <div class="grow">{{ PARTIAL }}</div>
+            </div>
+          }
+        } @else {
+          <p class="sr" role="status">{{ LOADING }}</p>
+        }
+
+        <div class="dna-grid">
+          <div class="dna-side">
+            <app-personality [told]="told()" [heading]="ARCHETYPE" [note]="FOR_FUN" />
+            @if (reading()) {
+              <p class="muted small">{{ asOf() }}</p>
+            }
+          </div>
+
+          <div class="dna-main">
+            <section class="w dna-totals" aria-labelledby="dna-totals-heading">
+              <div class="w-head">
+                <h2 id="dna-totals-heading">{{ TOTALS }}</h2>
+              </div>
+              @if (reading()) {
+                <dl class="stats">
+                  @for (total of totals(); track total.label) {
+                    <div class="stat">
+                      <dt>{{ total.label }}</dt>
+                      <dd>
+                        <span class="val">{{ total.value }}</span>
+                      </dd>
+                    </div>
+                  }
+                </dl>
+              } @else {
+                <div class="w-body" aria-hidden="true">
+                  <span class="skel line lg"></span>
+                </div>
+              }
+            </section>
+
+            <app-widget
+              [heading]="CONTRIBUTIONS_PER_WEEK"
+              [empty]="NO_CONTRIBUTIONS"
+              emptyIcon="calendar"
+              [summary]="weeksSummary()"
+              [table]="weeksTable()"
+            >
+              <ng-template [appLoaded]="weeks" let-reading>
+                <app-column-chart
+                  [columns]="columns()"
+                  [ticks]="ticks()"
+                  [unit]="contributionsUnit"
+                  [summary]="weeksSummary() ?? ''"
+                />
+              </ng-template>
+            </app-widget>
+
+            <div class="dna-pair">
+              <app-widget
+                [heading]="LANGUAGES"
+                [empty]="NO_LANGUAGES"
+                emptyIcon="code"
+                skeleton="stack"
+                [summary]="languagesSummary()"
+                [table]="languagesTable()"
+              >
+                <ng-template [appLoaded]="languages" let-reading>
+                  <p class="hl-note"><app-icon name="code" />{{ LANGUAGES_NOTE }}</p>
+                  <app-split-bar
+                    [segments]="segments()"
+                    [unit]="commitsUnit"
+                    [summary]="languagesSummary() ?? ''"
+                  />
+                </ng-template>
+              </app-widget>
+
+              <app-widget
+                [heading]="WHEN_YOU_PUSH"
+                [empty]="noHours()"
+                emptyIcon="clock"
+                [summary]="hoursSummary()"
+                [table]="hoursTable()"
+              >
+                <ng-template [appLoaded]="hours" let-reading>
+                  <p class="hl-note"><app-icon name="clock" />{{ pushesNote(zone()) }}</p>
+                  <app-punch-card
+                    [values]="reading.hours ?? []"
+                    [unit]="pushesUnit"
+                    [summary]="hoursSummary() ?? ''"
+                  />
+                </ng-template>
+              </app-widget>
+            </div>
+
+            @if (reading(); as reading) {
+              <app-dna-picker [reading]="reading" [ask]="ask()" />
+            }
+          </div>
+        </div>
+      }
+    </div>
+  }
+</main>

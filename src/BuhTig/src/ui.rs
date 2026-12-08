@@ -48,6 +48,10 @@ pub const STILL: &str = "<meta name=\"buhtig-animations\" content=\"off\">\n";
 /// up to date (FR-SHARE-10).
 pub const NO_EMBEDS: &str = "<meta name=\"buhtig-embeds\" content=\"off\">\n";
 
+/// What the page of a shared Developer DNA card carries in its `<head>`, so that no search
+/// engine indexes it, though anyone with its link may open it (FR-SHARE-22).
+pub const NOINDEX: &str = "<meta name=\"robots\" content=\"noindex\">\n";
+
 /// The compressed copies of a file that the build may write, by the coding each is in,
 /// the one that compresses best first: `main-E5OAMLPD.js.br` and `main-E5OAMLPD.js.gz`
 /// beside `main-E5OAMLPD.js` (see `scripts/compress.mjs` in the UI).
@@ -508,6 +512,18 @@ mod tests {
         assert_eq!(
             dashboard_preload::<Built>(&["repository", "settings"]),
             dashboard_preload::<Built>(&["repository"])
+        );
+    }
+
+    /// §4.24: the Developer DNA's page preloads its code, as a dashboard does.
+    #[test]
+    fn the_dna_page_preloads_its_code() {
+        assert_eq!(
+            dashboard_preload::<Built>(&["dna"]).as_deref(),
+            Some(
+                "<link rel=\"modulepreload\" href=\"/dna-Dn4_Ab3c.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n"
+            )
         );
     }
 

@@ -39,6 +39,10 @@ const APP: &str = "Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=";
 /// another account's public repository, to compare with Octo's. `octo/public` has open pull
 /// requests, commit activity and a punch card, and no release. `kin/party` and the
 /// organization Fest both turned 4 two days ago. Anything else is not found.
+///
+/// Mona and Hubot each have 52 weeks of contributions, and pushed lately, for their Developer
+/// DNA (§4.24): their own commits to a public repository of theirs, and Hubot's to
+/// `octo/secret` too, which GitHub gives whoever asks, though it is private, as it might.
 fn github() -> Arc<Stub> {
     Stub::new(|request: &Request<_>| {
         let pat = request
@@ -51,7 +55,24 @@ fn github() -> Arc<Stub> {
             &["public"]
         };
         let query = request.uri().query().unwrap_or_default();
+        let user = match request.headers().get(AUTHORIZATION) {
+            Some(value) if value == format!("Bearer {MONAS_SIGN_IN}").as_str() => "mona",
+            _ => "hubot",
+        };
         match request.uri().path() {
+            "/graphql" => {
+                let body: Value = serde_json::from_slice(request.body()).unwrap();
+                let private = body["variables"]["privacy"].is_null();
+                answer(200, &[], &json!({"data": dna(user, private)}).to_string())
+            }
+            "/users/mona/events/public" | "/users/hubot/events/public" | "/users/hubot/events" => {
+                let pushed = (ChronoUtc::now() - TimeDelta::hours(30)).to_rfc3339();
+                let events = json!([
+                    {"type": "PushEvent", "created_at": pushed, "payload": {"ref": "main"}},
+                    {"type": "WatchEvent", "created_at": pushed},
+                ]);
+                answer(200, &[], &events.to_string())
+            }
             "/search/issues" if query.contains("repo%3Aocto%2Fpublic+is%3Apr") => {
                 answer(200, &[], r#"{"total_count": 2, "items": []}"#)
             }
@@ -101,6 +122,45 @@ fn github() -> Arc<Stub> {
                 _ => answer(404, &[], r#"{"message": "Not Found"}"#),
             },
         }
+    })
+}
+
+/// What GitHub answers the Developer DNA's query of `login`, with private work too if
+/// `private`: 52 weeks with a contribution each, and 30 commits to a repository of their own,
+/// and to `octo/secret` 70 more, which is private.
+fn dna(login: &str, private: bool) -> Value {
+    let week = json!({"contributionDays": [
+        {"weekday": 0, "contributionCount": 0},
+        {"weekday": 1, "contributionCount": 1},
+    ]});
+    let repository = |name: &str, owner: &str, secret: bool| {
+        json!({
+            "nameWithOwner": format!("{owner}/{name}"),
+            "isPrivate": secret,
+            "owner": {"login": owner},
+            "primaryLanguage": {"name": "Rust"},
+        })
+    };
+    json!({
+        "viewer": {
+            "login": login,
+            "contributionsCollection": {
+                "restrictedContributionsCount": if private { 0 } else { 70 },
+                "contributionCalendar": {"weeks": vec![week; 52]},
+                "commitContributionsByRepository": [
+                    {"contributions": {"totalCount": 30},
+                     "repository": repository("tool", login, false)},
+                    {"contributions": {"totalCount": 70},
+                     "repository": repository("secret", "octo", true)},
+                ],
+                "issueContributionsByRepository": [],
+                "pullRequestContributionsByRepository": [],
+                "pullRequestReviewContributionsByRepository": [],
+                "pullRequestContributions": {"nodes": []},
+            },
+            "repositories": {"nodes": []},
+            "starred": {"nodes": []},
+        },
     })
 }
 
@@ -418,7 +478,7 @@ fn body_for(method: &Method) -> Option<Value> {
 }
 
 /// What only signed-in users may ask for or do (FR-ACC-02), whatever the mode.
-const SIGNED_IN_ONLY: [(Method, &str); 8] = [
+const SIGNED_IN_ONLY: [(Method, &str); 12] = [
     (Method::GET, "/-/api/shortcuts"),
     (Method::DELETE, "/-/api/history"),
     (Method::PUT, "/-/api/pins"),
@@ -427,6 +487,10 @@ const SIGNED_IN_ONLY: [(Method, &str); 8] = [
     (Method::POST, "/-/api/repositories/octo/public/refresh"),
     (Method::POST, "/-/api/repositories/octo/public/view"),
     (Method::PUT, "/-/api/organizations/octo/pin"),
+    (Method::GET, "/-/api/me/dna"),
+    (Method::GET, "/-/api/me/dna/card"),
+    (Method::PUT, "/-/api/me/dna/share"),
+    (Method::DELETE, "/-/api/me/dna/share"),
 ];
 
 /// FR-ACC-02, FR-ACC-04 and FR-DATA-02: in public mode, visitors see public dashboards,
@@ -1474,6 +1538,318 @@ async fn token_users_see_what_their_pat_reaches_in_either_mode() {
             [format!("Bearer {HUBOTS_PAT}")],
             "{mode}"
         );
+    }
+}
+
+/// FR-DNA-01, FR-DNA-02 and FR-DNA-04: a signed-in user's Developer DNA is their own, of
+/// their public work, read with the credential they signed in with and kept in their own
+/// cache, unless a token user asks for their private work too, which their PAT reads, and
+/// which goes with it (FR-PAT-05).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_developer_dna_is_its_users_own() {
+    let served = serve("public").await;
+    let mona = served.mona().await;
+
+    let dna = served.get(&mona, "/-/api/me/dna?offset=120").await;
+    assert_eq!(dna.status, 200, "{dna:?}");
+    let dna = dna.json();
+    assert_eq!(dna["login"], "mona");
+    assert_eq!(dna["dna"]["archetype"]["kind"], "machine");
+    assert_eq!(dna["dna"]["of"], 13);
+    assert_eq!(dna["totals"]["commits"], 30);
+    assert_eq!(dna["totals"]["pushes"], 1);
+    assert_eq!(dna["weeks"].as_array().unwrap().len(), 52);
+    assert_eq!(dna["languages"], json!([{"name": "Rust", "commits": 30}]));
+    assert_eq!(dna["private"], false);
+    assert_eq!(dna["restricted"], 70);
+    assert_eq!(dna["offset"], 120);
+    assert_eq!(dna["sharing"], true);
+    assert_eq!(dna["shared"], Value::Null);
+    // Nothing private, though GitHub gave it.
+    assert!(!dna.to_string().contains("secret"), "{dna}");
+    let monas = format!("Bearer {MONAS_SIGN_IN}");
+    assert_eq!(served.credentials_for("/graphql"), [monas.as_str()]);
+    assert_eq!(
+        served.credentials_for("/users/mona/events/public"),
+        [monas.as_str()]
+    );
+    // Read again from the cache, in another time zone.
+    let again = served.get(&mona, "/-/api/me/dna?offset=-300").await;
+    assert_eq!(again.json()["offset"], -300);
+    assert_eq!(served.credentials_for("/graphql").len(), 1);
+    // Mona's own, apart from the shared cache, with no PAT.
+    assert_eq!(
+        served.psql(
+            "SELECT resource_key, user_id IS NOT NULL, credential_id IS NULL \
+             FROM cache_entries WHERE resource_key LIKE 'graphql%' \
+             OR resource_key LIKE '/users/%' ORDER BY resource_key"
+        ),
+        "/users/mona/events/public limit=300 fields=type,created_at|t|t\n\
+         graphql dna shape=dna-public-1|t|t"
+    );
+
+    for (asked, status) in [
+        ("offset=841", 400),
+        ("offset=noon", 400),
+        ("private=yes", 400),
+        // Mona has no PAT to read private work with.
+        ("private=1", 409),
+    ] {
+        let answer = served.get(&mona, &format!("/-/api/me/dna?{asked}")).await;
+        assert_eq!(answer.status, status, "{asked}: {answer:?}");
+    }
+    let none = served.get(&mona, "/-/api/me/dna?private=1").await;
+    assert_eq!(none.json(), json!({"token": "none"}));
+
+    // Hubot's public DNA is read with what he signed in with, though he has a PAT.
+    let hubot = served.hubot().await;
+    let public = served.get(&hubot, "/-/api/me/dna").await;
+    assert_eq!(public.status, 200, "{public:?}");
+    assert_eq!(public.json()["totals"]["commits"], 30);
+    assert_eq!(
+        served.credentials_for("/graphql")[1],
+        format!("Bearer {HUBOTS_SIGN_IN}")
+    );
+    let private = served.get(&hubot, "/-/api/me/dna?private=1").await;
+    assert_eq!(private.status, 200, "{private:?}");
+    let private = private.json();
+    assert_eq!(private["private"], true);
+    assert_eq!(private["totals"]["commits"], 100);
+    assert_eq!(private["restricted"], 0);
+    let pat = format!("Bearer {HUBOTS_PAT}");
+    assert_eq!(served.credentials_for("/graphql")[2], pat);
+    assert_eq!(served.credentials_for("/users/hubot/events"), [pat]);
+    let keys = "SELECT resource_key, credential_id IS NULL FROM cache_entries \
+                WHERE resource_key LIKE 'graphql%' AND user_id = \
+                (SELECT id FROM users WHERE login = 'hubot') ORDER BY resource_key";
+    assert_eq!(
+        served.psql(keys),
+        "graphql dna shape=dna-private-1|f\ngraphql dna shape=dna-public-1|t"
+    );
+    // The card of either, for Hubot alone.
+    let card = served
+        .get(
+            &hubot,
+            "/-/api/me/dna/card?private=1&frame=retro&theme=dark&layout=card",
+        )
+        .await;
+    assert_eq!(card.status, 200, "{card:?}");
+    // Its text is drawn, and said in its alternative text.
+    assert!(
+        card.body.contains("Developer DNA card of hubot on GitHub"),
+        "{card:?}"
+    );
+    assert!(card.body.contains("Includes private contributions."));
+    let wrong = served.get(&hubot, "/-/api/me/dna/card?theme=00ff00").await;
+    assert_eq!(wrong.status, 400);
+
+    // Shared with his private work, as he chose.
+    let shared = served
+        .send(
+            &hubot,
+            Method::PUT,
+            "/-/api/me/dna/share",
+            Some(json!({"private": true})),
+        )
+        .await;
+    assert_eq!(shared.json()["private"], true, "{shared:?}");
+
+    // Without his PAT, his private DNA goes, and his public one stays, as does the card he
+    // shared, until he stops sharing it.
+    let removed = served
+        .send(&hubot, Method::DELETE, "/-/api/token", None)
+        .await;
+    assert_eq!(removed.status, 204, "{removed:?}");
+    assert_eq!(served.psql(keys), "graphql dna shape=dna-public-1|t");
+    assert_eq!(served.psql("SELECT count(*) FROM dna_cards"), "1");
+    let gone = served.get(&hubot, "/-/api/me/dna?private=1").await;
+    assert_eq!((gone.status, gone.json()), (409, json!({"token": "none"})));
+}
+
+/// FR-DNA-08, FR-SHARE-22 and FR-PERS-04: a shared Developer DNA card shows anyone with its
+/// link what it showed when it was shared, and nothing more, and no one is to index it. It
+/// keeps its link when shared again, and leads nowhere once its user stops sharing it or
+/// deletes their data.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_dna_card_lasts_until_its_user_stops_sharing_it() {
+    let served = serve("public").await;
+    let mona = served.mona().await;
+
+    let shared = served
+        .send(
+            &mona,
+            Method::PUT,
+            "/-/api/me/dna/share",
+            Some(json!({"frame": "holo", "theme": "dark", "offset": 60})),
+        )
+        .await;
+    assert_eq!(shared.status, 200, "{shared:?}");
+    let shared = shared.json();
+    let slug = shared["slug"].as_str().unwrap().to_owned();
+    assert_eq!(slug.len(), 22);
+    assert_eq!(
+        (shared["frame"].as_str(), shared["theme"].as_str()),
+        (Some("holo"), Some("dark"))
+    );
+    assert_eq!(
+        served.get(&mona, "/-/api/me/dna").await.json()["shared"]["slug"],
+        slug.as_str()
+    );
+
+    // What anyone sees, who has the link.
+    let page = served.image(&format!("/-/api/dna/{slug}")).await;
+    assert_eq!(page.status, 200, "{page:?}");
+    assert_eq!(page.headers["x-robots-tag"], "noindex");
+    let what: Value = serde_json::from_slice(&page.bytes).unwrap();
+    assert_eq!(what["login"], "mona");
+    assert_eq!(what["dna"]["archetype"]["kind"], "machine");
+    assert_eq!(what["frame"], "holo");
+    assert!(!what.to_string().contains("mona/tool"), "{what}");
+    let image = served
+        .image(&format!("/-/card/-/dna/{slug}?format=png&layout=card"))
+        .await;
+    assert_eq!(image.status, 200, "{image:?}");
+    assert_eq!(image.content_type.as_deref(), Some("image/png"));
+    assert_eq!(image.cache_control.as_deref(), Some("public, max-age=300"));
+    assert_eq!(image.headers["x-robots-tag"], "noindex");
+    for asked in [
+        "theme=light",
+        "frame=classic",
+        "layout=portrait",
+        "animate=1",
+    ] {
+        let image = served.image(&format!("/-/card/-/dna/{slug}?{asked}")).await;
+        assert_eq!(image.status, 400, "{asked}: {image:?}");
+    }
+    let page = served.get(&VISITOR, &format!("/-/dna/{slug}")).await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains(ui::NOINDEX), "{page:?}");
+    assert!(
+        page.body
+            .contains(r#"<meta property="og:title" content="Developer DNA of mona">"#),
+        "{page:?}"
+    );
+    assert!(
+        page.body
+            .contains(&format!("/-/card/-/dna/{slug}?format=png"))
+    );
+    // A link no one shared, and what is no link.
+    for path in ["/-/api/dna/AAAAAAAAAAAAAAAAAAAAAA", "/-/api/dna/nonsense"] {
+        assert_eq!(served.get(&VISITOR, path).await.status, 404, "{path}");
+    }
+    let page = served.get(&VISITOR, "/-/dna/nonsense").await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains(ui::NOINDEX));
+
+    // Shared again, in another frame, at the same link.
+    let again = served
+        .send(
+            &mona,
+            Method::PUT,
+            "/-/api/me/dna/share",
+            Some(json!({"frame": "retro"})),
+        )
+        .await;
+    assert_eq!(again.json()["slug"], slug.as_str());
+    let what: Value =
+        serde_json::from_slice(&served.image(&format!("/-/api/dna/{slug}")).await.bytes).unwrap();
+    assert_eq!(
+        (what["frame"].as_str(), what["theme"].as_str()),
+        (Some("retro"), Some("light"))
+    );
+    for wrong in [
+        json!({"frame": "gold"}),
+        json!({"theme": "00ff00"}),
+        json!({"offset": 9000}),
+    ] {
+        let refused = served
+            .send(
+                &mona,
+                Method::PUT,
+                "/-/api/me/dna/share",
+                Some(wrong.clone()),
+            )
+            .await;
+        assert_eq!(refused.status, 400, "{wrong}: {refused:?}");
+    }
+
+    // No longer shared.
+    let stopped = served
+        .send(&mona, Method::DELETE, "/-/api/me/dna/share", None)
+        .await;
+    assert_eq!(stopped.status, 204, "{stopped:?}");
+    assert_eq!(
+        served
+            .get(&VISITOR, &format!("/-/api/dna/{slug}"))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        served.image(&format!("/-/card/-/dna/{slug}")).await.status,
+        404
+    );
+    assert_eq!(
+        served.get(&mona, "/-/api/me/dna").await.json()["shared"],
+        Value::Null
+    );
+
+    // Shared anew, at a new link, which goes with the rest of Mona's data.
+    let anew = served
+        .send(&mona, Method::PUT, "/-/api/me/dna/share", Some(json!({})))
+        .await
+        .json();
+    let slug = anew["slug"].as_str().unwrap().to_owned();
+    assert_eq!(
+        served
+            .get(&VISITOR, &format!("/-/api/dna/{slug}"))
+            .await
+            .status,
+        200
+    );
+    let deleted = served
+        .send(&mona, Method::DELETE, "/-/api/user", Some(json!({})))
+        .await;
+    assert_eq!(deleted.status, 204, "{deleted:?}");
+    assert_eq!(
+        served
+            .get(&VISITOR, &format!("/-/api/dna/{slug}"))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(served.psql("SELECT count(*) FROM dna_cards"), "0");
+}
+
+/// FR-DNA-08: in private mode, a signed-in user has their DNA and its card, but shares
+/// nothing, and visitors see none.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_private_mode_no_dna_card_is_shared() {
+    let served = serve("private").await;
+    let mona = served.mona().await;
+    let dna = served.get(&mona, "/-/api/me/dna").await;
+    assert_eq!(dna.status, 200, "{dna:?}");
+    assert_eq!(dna.json()["sharing"], false);
+    let card = served.get(&mona, "/-/api/me/dna/card?format=png").await;
+    assert_eq!(card.status, 200, "{card:?}");
+    for method in [Method::PUT, Method::DELETE] {
+        let answer = served
+            .send(
+                &mona,
+                method.clone(),
+                "/-/api/me/dna/share",
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(answer.status, 404, "{method}: {answer:?}");
+    }
+    assert_eq!(served.psql("SELECT count(*) FROM dna_cards"), "0");
+    for path in [
+        "/-/api/dna/AAAAAAAAAAAAAAAAAAAAAA",
+        "/-/card/-/dna/AAAAAAAAAAAAAAAAAAAAAA",
+    ] {
+        assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
+        assert_ne!(served.get(&VISITOR, path).await.status, 200, "{path}");
     }
 }
 
