@@ -234,6 +234,7 @@ fn svg(palette: Palette) -> Svg {
         at: LARGE_AT,
         layout: Layout::Large,
         motion: None,
+        marked: false,
     }
 }
 

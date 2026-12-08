@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ANIMATED, AnimatedModule } from '../animated/offer';
 import { Clock } from '../format/clock';
 import { Commands } from '../keys/commands';
 import {
@@ -13,6 +14,7 @@ import { Milestone } from '../milestones/milestones';
 import { ARCHETYPE_CARD, NO_ARCHETYPE_CARD, Told, toldRepository } from '../personality/messages';
 import { Toasts } from '../toast/toasts';
 import {
+  ANIMATED_UNAVAILABLE,
   BADGE_FIGURE,
   BADGE_IN_THEME,
   BOTH_THEMES,
@@ -28,8 +30,10 @@ import {
   COPY_TEXT,
   DARK,
   DONE,
+  DOWNLOAD_GIF,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
+  GIF_FAILED,
   HEARTBEAT,
   LARGE,
   LIGHT,
@@ -37,12 +41,14 @@ import {
   LANDSCAPE,
   LINK_COPIED,
   LINK_COPY_FAILED,
+  MAKING_GIF,
   NO_BADGE,
   NO_CARD,
   NO_COMPARISON_CARD,
   NO_HIGHLIGHTS_CARD,
   PORTRAIT,
   POST_ON,
+  RECORDING_VIDEO,
   RELEASE,
   SHARE,
   SHARE_SHEET,
@@ -50,10 +56,13 @@ import {
   TEXT_COPIED,
   TEXT_COPY_FAILED,
   THEMES,
+  VIDEO_FAILED,
+  VIDEO_STOPPED,
   badgeAlt,
   cardAlt,
   comparisonCardAlt,
   comparisonLine,
+  downloadVideo,
   highlightsCardAlt,
   milestoneLine,
   plainLine,
@@ -1250,6 +1259,251 @@ describe('Share', () => {
         expect(button(SHARE_SHEET)).toBeUndefined();
         expect(fetched).not.toHaveBeenCalled();
       });
+    });
+  });
+  describe('as a video and a GIF (FR-SHARE-21)', () => {
+    /** A promise, and how to settle it. */
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (error: unknown) => void;
+      const promise = new Promise<T>((yes, no) => ([resolve, reject] = [yes, no]));
+      return { promise, resolve, reject };
+    }
+
+    let makeGif: ReturnType<typeof vi.fn<AnimatedModule['makeGif']>>;
+    let recordVideo: ReturnType<typeof vi.fn<AnimatedModule['recordVideo']>>;
+    let load: ReturnType<typeof vi.fn<() => Promise<AnimatedModule>>>;
+    /** What the browser was given to save, as `[name, blob]`. */
+    let saved: [string, string][];
+
+    /** A browser that draws paths and records video in `formats`. */
+    function browser(formats: string[] = ['video/mp4;codecs=avc1']): void {
+      vi.stubGlobal('Path2D', class {});
+      vi.stubGlobal(
+        'MediaRecorder',
+        class {
+          static isTypeSupported = (type: string) => formats.includes(type);
+        },
+      );
+      Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', {
+        value: () => undefined,
+        configurable: true,
+      });
+    }
+
+    /** Shares Acme/Widget anew, in a browser as it now is, the card shown. */
+    async function share(): Promise<void> {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [{ provide: ANIMATED, useValue: () => load() }],
+      });
+      await create();
+      await open();
+      await loaded('load');
+    }
+
+    beforeEach(() => {
+      makeGif = vi.fn(async () => new Blob(['gif'], { type: 'image/gif' }));
+      recordVideo = vi.fn(async () => new Blob(['video'], { type: 'video/mp4' }));
+      load = vi.fn(async () => ({ makeGif, recordVideo }) as unknown as AnimatedModule);
+      saved = [];
+      Object.defineProperty(URL, 'createObjectURL', {
+        value: (blob: Blob) => `blob:${blob.type}`,
+        configurable: true,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', { value: () => undefined, configurable: true });
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        if (this.href.startsWith('blob:')) saved.push([this.download, this.href]);
+      });
+      browser();
+    });
+
+    afterEach(() => {
+      delete (HTMLCanvasElement.prototype as { captureStream?: unknown }).captureStream;
+      document.head.querySelector('meta[name="buhtig-animations"]')?.remove();
+      vi.restoreAllMocks();
+    });
+
+    const status = () => element().querySelector('.share [role="status"]')?.textContent?.trim();
+    const recorder = () =>
+      element().querySelector<HTMLCanvasElement>('.share-card canvas.share-rec');
+
+    it('offers the summary card coming in, made in the browser, and saves it', async () => {
+      await share();
+      // Nothing of it loads until asked for.
+      expect(load).not.toHaveBeenCalled();
+      const made = deferred<Blob>();
+      makeGif.mockReturnValue(made.promise);
+      button(DOWNLOAD_GIF)!.click();
+      await fixture.whenStable();
+      const [url, kind, signal, page] = makeGif.mock.calls[0];
+      expect([url, kind, page]).toEqual([
+        '/-/card/acme/widget?theme=light&animate=1',
+        'summary',
+        document,
+      ]);
+      expect(signal.aborted).toBe(false);
+      // It says that it is making it, and makes one thing at a time.
+      expect(button(MAKING_GIF)?.hasAttribute('disabled')).toBe(true);
+      expect(button(MAKING_GIF)?.getAttribute('aria-busy')).toBe('true');
+      expect(button(downloadVideo('MP4'))?.hasAttribute('disabled')).toBe(true);
+      expect(status()).toBe(MAKING_GIF);
+      made.resolve(new Blob(['gif'], { type: 'image/gif' }));
+      await vi.waitFor(() => expect(saved).toEqual([['Acme-Widget-light.gif', 'blob:image/gif']]));
+      await fixture.whenStable();
+      expect(button(DOWNLOAD_GIF)?.hasAttribute('disabled')).toBe(false);
+      expect(status()).toBe('');
+    });
+
+    it('records the video in the card’s place, where motion is welcome', async () => {
+      await share();
+      expect(recorder()?.getAttribute('aria-hidden')).toBe('true');
+      expect(recorder()?.classList).not.toContain('on');
+      const made = deferred<Blob>();
+      recordVideo.mockReturnValue(made.promise);
+      button(downloadVideo('MP4'))!.click();
+      await vi.waitFor(() => expect(recordVideo).toHaveBeenCalled());
+      await fixture.whenStable();
+      const [url, kind, canvas, format] = recordVideo.mock.calls[0];
+      expect([url, kind, canvas, format]).toEqual([
+        '/-/card/acme/widget?theme=light&animate=1',
+        'summary',
+        recorder(),
+        { mime: 'video/mp4;codecs=avc1', extension: 'mp4', label: 'MP4' },
+      ]);
+      expect(recorder()?.classList).toContain('on');
+      expect(button(RECORDING_VIDEO)?.hasAttribute('disabled')).toBe(true);
+      made.resolve(new Blob(['video'], { type: 'video/mp4' }));
+      await vi.waitFor(() => expect(saved).toEqual([['Acme-Widget-light.mp4', 'blob:video/mp4']]));
+      await fixture.whenStable();
+      expect(recorder()?.classList).not.toContain('on');
+    });
+
+    it('records out of sight where motion is not welcome, and still offers both (FR-ANIM-10)', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+      }));
+      await share();
+      const made = deferred<Blob>();
+      recordVideo.mockReturnValue(made.promise);
+      expect(button(DOWNLOAD_GIF)).toBeDefined();
+      button(downloadVideo('MP4'))!.click();
+      await vi.waitFor(() => expect(recordVideo).toHaveBeenCalled());
+      await fixture.whenStable();
+      expect(recorder()?.classList).not.toContain('on');
+      made.resolve(new Blob(['video'], { type: 'video/mp4' }));
+    });
+
+    it('says which format the browser records the video in, WebM where it records no MP4', async () => {
+      browser(['video/webm;codecs=vp9', 'video/webm']);
+      await share();
+      button(downloadVideo('WebM'))!.click();
+      await vi.waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0][0]).toBe('Acme-Widget-light.webm');
+    });
+
+    it('offers Highlights coming in one figure at a time, from their still card', async () => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [{ provide: ANIMATED, useValue: () => load() }],
+      });
+      await create();
+      fixture.componentInstance.highlights.set(true);
+      await open();
+      await theme(PORTRAIT);
+      await loaded('load');
+      button(DOWNLOAD_GIF)!.click();
+      await vi.waitFor(() => expect(saved).toHaveLength(1));
+      expect(makeGif.mock.calls[0].slice(0, 2)).toEqual([
+        '/-/card/acme/widget/pulse?theme=light&layout=portrait',
+        'highlights',
+      ]);
+      expect(saved[0][0]).toBe('Acme-Widget-highlights-portrait-light.gif');
+    });
+
+    it('offers neither of a milestone’s, an archetype’s or a comparison’s card, which do not come in', async () => {
+      await share();
+      fixture.componentInstance.milestone.set(STARS_PASSED);
+      fixture.componentInstance.archetype.set(MACHINE);
+      await fixture.whenStable();
+      for (const choice of [MILESTONE_CARD, ARCHETYPE_CARD]) {
+        await theme(choice);
+        await loaded('load');
+        expect(button(DOWNLOAD_PNG)).toBeDefined();
+        expect([button(DOWNLOAD_GIF), button(downloadVideo('MP4'))]).toEqual([
+          undefined,
+          undefined,
+        ]);
+      }
+      await theme(DASHBOARD_CARD);
+      await loaded('load');
+      expect(button(DOWNLOAD_GIF)).toBeDefined();
+      fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+      await fixture.whenStable();
+      await loaded('load');
+      expect([button(DOWNLOAD_GIF), button(downloadVideo('MP4'))]).toEqual([undefined, undefined]);
+    });
+
+    it('offers neither where the instance keeps still (FR-ANIM-10)', async () => {
+      const meta = document.createElement('meta');
+      meta.name = 'buhtig-animations';
+      meta.content = 'off';
+      document.head.append(meta);
+      await share();
+      expect(button(DOWNLOAD_PNG)).toBeDefined();
+      expect([button(DOWNLOAD_GIF), button(downloadVideo('MP4'))]).toEqual([undefined, undefined]);
+    });
+
+    it('offers only what the browser can make', async () => {
+      vi.stubGlobal('MediaRecorder', undefined);
+      await share();
+      expect(button(DOWNLOAD_GIF)).toBeDefined();
+      expect(button(downloadVideo('MP4'))).toBeUndefined();
+      vi.stubGlobal('Path2D', undefined);
+      await share();
+      expect(button(DOWNLOAD_GIF)).toBeUndefined();
+    });
+
+    it('says why it could not, as when the page was hidden or the code failed to load (NFR-UX-06)', async () => {
+      await share();
+      makeGif.mockRejectedValue(new Error('The card is 404.'));
+      button(DOWNLOAD_GIF)!.click();
+      await vi.waitFor(() => expect(toasts()).toEqual([[GIF_FAILED, 'alert']]));
+      recordVideo.mockRejectedValue(Object.assign(new Error('Hidden'), { name: 'PageHidden' }));
+      button(downloadVideo('MP4'))!.click();
+      await vi.waitFor(() => expect(toasts()).toContainEqual([VIDEO_STOPPED, 'alert']));
+      recordVideo.mockRejectedValue(new Error('No codec'));
+      button(downloadVideo('MP4'))!.click();
+      await vi.waitFor(() => expect(toasts()).toContainEqual([VIDEO_FAILED, 'alert']));
+      load.mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+      button(DOWNLOAD_GIF)!.click();
+      await vi.waitFor(() => expect(toasts()).toContainEqual([ANIMATED_UNAVAILABLE, 'alert']));
+      expect(saved).toEqual([]);
+    });
+
+    it('stops, without a word, once the card’s look changes or the dialog closes', async () => {
+      await share();
+      makeGif.mockImplementation(
+        (_url, _kind, signal) =>
+          new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+      );
+      button(DOWNLOAD_GIF)!.click();
+      await vi.waitFor(() => expect(makeGif).toHaveBeenCalled());
+      await theme(DARK);
+      expect(makeGif.mock.calls[0][2].aborted).toBe(true);
+      await loaded('load');
+      await vi.waitFor(() => expect(button(DOWNLOAD_GIF)?.hasAttribute('disabled')).toBe(false));
+      button(DOWNLOAD_GIF)!.click();
+      await vi.waitFor(() => expect(makeGif).toHaveBeenCalledTimes(2));
+      expect(makeGif.mock.calls[1][0]).toBe('/-/card/acme/widget?theme=dark&animate=1');
+      button(DONE)!.click();
+      await fixture.whenStable();
+      expect(makeGif.mock.calls[1][2].aborted).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(toasts()).toEqual([]);
+      expect(saved).toEqual([]);
     });
   });
 });

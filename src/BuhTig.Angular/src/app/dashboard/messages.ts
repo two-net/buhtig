@@ -280,6 +280,23 @@ export const CARD_COPY_FAILED = "BuhTig couldn't copy the card. Download it inst
 export const DOWNLOAD_PNG = 'Download PNG';
 export const DOWNLOAD_SVG = 'Download SVG';
 
+/**
+ * FR-SHARE-21: the summary card, or Highlights', coming in, as a video in the format the browser
+ * records, which the button says, or as a GIF, made in the browser.
+ */
+export function downloadVideo(format: string): string {
+  return `Download video (${format})`;
+}
+export const DOWNLOAD_GIF = 'Download GIF';
+export const RECORDING_VIDEO = 'Recording video…';
+export const MAKING_GIF = 'Making GIF…';
+export const VIDEO_FAILED = "BuhTig couldn't make the video. Try again, or download the GIF.";
+export const GIF_FAILED = "BuhTig couldn't make the GIF. Try again, or download the PNG.";
+export const VIDEO_STOPPED =
+  'The video stopped when the page was hidden. Keep the page in view while it records.';
+export const ANIMATED_UNAVAILABLE =
+  "BuhTig couldn't load what makes videos and GIFs. Reload the page to try again.";
+
 /** FR-FING-08: when a fingerprint's code fails to load. */
 export const FINGERPRINT_FAILED = "The fingerprint couldn't open. Reload the page to try again.";
 

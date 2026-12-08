@@ -3485,6 +3485,172 @@ mod tests {
         assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
     }
 
+    /// FR-SHARE-16, FR-SHARE-21: a Highlights card marks each of its figures, and its commits
+    /// per week, for a browser to bring in one at a time, but does not move: it has no CSS,
+    /// and no policy of its own.
+    #[tokio::test]
+    async fn highlights_cards_mark_their_figures_but_do_not_move() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        for query in ["", "layout=portrait"] {
+            let (status, headers, svg) = highlights_card(&cards, "/acme/widget/pulse", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            let svg = String::from_utf8(svg.to_vec()).unwrap();
+            for id in ["bt-h0", "bt-h1", "bt-area", "bt-line"] {
+                assert!(svg.contains(&format!("<g id=\"{id}\"")), "{id}: {svg}");
+            }
+            assert!(!svg.contains("<style"), "{svg}");
+            assert!(!headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        }
+    }
+
+    /// FR-SHARE-21: the cards that a browser draws again, frame by frame, to make a video or a
+    /// GIF, keep to the little of SVG that it draws (`animated/scene.ts` in the UI): groups,
+    /// paths and a gradient, in the forms that usvg writes them. Should usvg write anything
+    /// else, this fails before a browser does.
+    #[tokio::test]
+    async fn cards_drawn_again_in_the_browser_keep_to_what_it_draws() {
+        use resvg::usvg::roxmltree::Document;
+
+        const ATTRIBUTES: [(&str, &[&str]); 8] = [
+            ("svg", &["width", "height", "viewBox", "role", "aria-label"]),
+            ("title", &[]),
+            ("style", &[]),
+            ("defs", &[]),
+            (
+                "linearGradient",
+                &[
+                    "id",
+                    "x1",
+                    "y1",
+                    "x2",
+                    "y2",
+                    "gradientUnits",
+                    "gradientTransform",
+                ],
+            ),
+            ("stop", &["offset", "stop-color", "stop-opacity"]),
+            ("g", &["id", "transform", "opacity"]),
+            (
+                "path",
+                &[
+                    "d",
+                    "fill",
+                    "fill-opacity",
+                    "stroke",
+                    "stroke-opacity",
+                    "stroke-width",
+                    "stroke-linecap",
+                    "stroke-linejoin",
+                    "stroke-miterlimit",
+                    "visibility",
+                ],
+            ),
+        ];
+        let check = |what: &str, svg: &[u8]| {
+            let svg = std::str::from_utf8(svg).unwrap();
+            let document = Document::parse(svg).unwrap_or_else(|error| panic!("{what}: {error}"));
+            let ids: Vec<&str> = document
+                .descendants()
+                .filter_map(|node| node.attribute("id"))
+                .collect();
+            for node in document.descendants().filter(|node| node.is_element()) {
+                let name = node.tag_name().name();
+                let Some((_, allowed)) = ATTRIBUTES.iter().find(|(element, _)| *element == name)
+                else {
+                    panic!("{what}: <{name}> is not drawn");
+                };
+                for attribute in node.attributes() {
+                    let (key, value) = (attribute.name(), attribute.value());
+                    assert!(
+                        allowed.contains(&key),
+                        "{what}: <{name} {key}> is not drawn"
+                    );
+                    match key {
+                        "transform" | "gradientTransform" => assert!(
+                            value.starts_with("matrix(") && value.ends_with(')'),
+                            "{what}: {key}=\"{value}\""
+                        ),
+                        "gradientUnits" => assert_eq!(value, "userSpaceOnUse", "{what}"),
+                        "d" => assert!(
+                            value.chars().all(|c| "MLQCZ0123456789.- ".contains(c)),
+                            "{what}: d=\"{value}\""
+                        ),
+                        "fill" | "stroke" => {
+                            let paint = value
+                                .strip_prefix("url(#")
+                                .and_then(|id| id.strip_suffix(')'));
+                            match paint {
+                                Some(id) => assert!(ids.contains(&id), "{what}: {value}"),
+                                None => assert!(
+                                    value == "none"
+                                        || (value.len() == 7
+                                            && value.starts_with('#')
+                                            && value[1..].chars().all(|c| c.is_ascii_hexdigit())),
+                                    "{what}: {key}=\"{value}\""
+                                ),
+                            }
+                        }
+                        "stop-color" => assert!(
+                            value.len() == 7 && value.starts_with('#'),
+                            "{what}: {value}"
+                        ),
+                        _ => {}
+                    }
+                }
+            }
+        };
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        view_organization(&cache, "acme").await;
+        let looks = [
+            "theme=light",
+            "theme=glass-dark",
+            "theme=glass",
+            "bg=0d1117&fg=e6edf3&accent=2f81f7",
+        ];
+        for look in looks {
+            for layout in ["", "&layout=compact"] {
+                let query = format!("{look}{layout}&animate=1");
+                let (status, _, svg) = card(&cards, "acme", "widget", &query).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                check(&format!("acme/widget?{query}"), &svg);
+                let response = organization(
+                    State(Some(cards.clone())),
+                    Path("acme".to_owned()),
+                    RawQuery(Some(query.clone())),
+                )
+                .await;
+                let (status, _, svg) = body(response).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                check(&format!("acme?{query}"), &svg);
+            }
+            for layout in ["", "&layout=portrait"] {
+                let query = format!("{look}{layout}");
+                let (status, _, svg) = highlights_card(&cards, "/acme/widget/pulse", &query).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                check(&format!("acme/widget/pulse?{query}"), &svg);
+            }
+        }
+        // An organization's Highlights, with their lists.
+        view_organization(&cache, "hooli").await;
+        view_compared(&cache, "hooli", &["Hooli/search", "Hooli/mail"]).await;
+        for query in [
+            "theme=glass",
+            "layout=portrait&bg=0d1117&fg=e6edf3&accent=2f81f7",
+        ] {
+            let (status, _, svg) = highlights_card(&cards, "/orgs/hooli/insights", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            let svg_text = String::from_utf8(svg.to_vec()).unwrap();
+            assert!(svg_text.contains("<g id=\"bt-h4\""), "{svg_text}");
+            check(&format!("orgs/hooli/insights?{query}"), &svg);
+        }
+    }
+
     #[tokio::test]
     async fn queries_that_ask_for_what_there_is_not_are_bad_requests() {
         let stub = github();

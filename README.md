@@ -72,6 +72,13 @@ drawn only from what BuhTig fetched for the Highlights within `cache.ttl`, and n
 so it is there only while someone has opened them lately, and is 404 otherwise. Share, on the
 Highlights, offers it to copy or download, but with no code for READMEs and no badge.
 
+Share also offers the summary card, and on Highlights their card, as a video and as a looping GIF
+for social posts, in the theme, colors and layout chosen: the summary card's numbers count up and
+its chart draws in, as with `?animate=1`, and Highlights come in one figure at a time. They are
+made in the browser from the card's SVG, a few seconds each, and the server draws nothing more.
+The video is MP4 where the browser records it, and WebM elsewhere, as its button says. Neither is
+offered when `ui.animations` is `false`.
+
 A public dashboard with a recent milestone has a milestone card too, for 30 days:
 `/-/card/-/milestone/{owner}/{repo}` or `/-/card/-/milestone/{org}`. It celebrates the latest
 of them large, such as "10 years", "100th release" or "1,000 stars", with its day and a little

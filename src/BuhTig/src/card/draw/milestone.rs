@@ -128,6 +128,7 @@ fn svg(palette: Palette) -> Svg {
         at: AT,
         layout: Layout::Large,
         motion: None,
+        marked: false,
     }
 }
 

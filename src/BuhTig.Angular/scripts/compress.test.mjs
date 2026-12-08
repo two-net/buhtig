@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { imports, isCompressible, main, references } from './compress.mjs';
+import { imports, isCompressible, isOnDemand, main, references } from './compress.mjs';
 
 test('a page references its scripts, styles, icon and preloads, and nothing elsewhere', () => {
   const html = `<!doctype html>
@@ -114,6 +114,46 @@ test('the home page counts what it loads at once and ahead of need', () => {
     // Smaller than any copy of it.
     readFileSync(join(folder, 'chunk-dashboard.js')).length;
   assert.equal(result.total, expected);
+});
+
+test('what loads only when asked for is weighed apart from the home page', () => {
+  build();
+  const files = {
+    // A click loads the chunk that makes videos and GIFs (FR-SHARE-21).
+    'chunk-dashboard.js':
+      'import{a}from"./chunk-widgets.js";export const D = "dashboard";' +
+      'const make=()=>import("./animated-AbCd_123.js");',
+    'animated-AbCd_123.js':
+      'import{a}from"./chunk-widgets.js";import{g}from"./chunk-gif.js";export const M = 1;',
+    'chunk-gif.js': `export const g = "${'NETSCAPE2.0 '.repeat(200)}";`,
+  };
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(folder, name), content);
+  const result = main(folder, 300_000, { quiet: true });
+  assert.deepEqual(result.lazy.sort(), ['chunk-dashboard.js', 'chunk-widgets.js']);
+  // What it shares with the dashboard counts once, with the dashboard.
+  assert.deepEqual(result.onDemand.sort(), ['animated-AbCd_123.js', 'chunk-gif.js']);
+  const weighed = new Set([...result.initial, ...result.lazy]);
+  assert.ok(!weighed.has('animated-AbCd_123.js') && !weighed.has('chunk-gif.js'));
+
+  // Imported at once, it loads with the home page, and counts.
+  writeFileSync(
+    join(folder, 'main.js'),
+    'import{a}from"./chunk-shared.js";import{M}from"./animated-AbCd_123.js";' +
+      `console.log("${'home page '.repeat(200)}");`,
+  );
+  const eager = main(folder, 300_000, { quiet: true });
+  assert.ok(eager.initial.includes('animated-AbCd_123.js'));
+  assert.ok(eager.initial.includes('chunk-gif.js'));
+  assert.deepEqual(eager.onDemand, []);
+});
+
+test('only the chunks of the modules named load on demand', () => {
+  assert.ok(isOnDemand('animated-AbCd_123.js'));
+  assert.ok(isOnDemand('media/animated-AbCd-123.js'));
+  assert.ok(!isOnDemand('animated.js'));
+  assert.ok(!isOnDemand('chunk-animated.js'));
+  assert.ok(!isOnDemand('review-AbCd1234.js'));
+  assert.ok(isOnDemand('review-AbCd1234.js', ['review']));
 });
 
 test('a home page over its budget fails', (context) => {

@@ -11,7 +11,9 @@
 // The home page's files are index.html, what it links to, and the scripts that those
 // import, together with the scripts that they import lazily: the home page loads the
 // dashboard's ahead of need, so that it opens at once. Their brotli copies, or the files
-// as they are if they have none, must come to no more than the budget.
+// as they are if they have none, must come to no more than the budget. Scripts that load
+// only when the user asks for what they do (ON_DEMAND) are never loaded ahead of need, and
+// are weighed apart.
 
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve } from 'node:path';
@@ -20,6 +22,22 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 /** NFR-PERF-02, in bytes, as Angular counts its budgets in kB of 1000 bytes. */
 export const BUDGET = 300_000;
+
+/**
+ * The modules whose chunks load only when the user asks for what they do, never ahead of
+ * need, by the names that esbuild gives their chunks: the code that makes videos and GIFs of
+ * cards (FR-SHARE-21), which a click loads. The home page's weight does not follow a lazy
+ * import of one, nor what that alone imports; one imported at once still counts.
+ */
+export const ON_DEMAND = ['animated'];
+
+/** Whether `path` is the chunk of a module in `names`, such as `animated-AbCd1234.js`. */
+export function isOnDemand(path, names = ON_DEMAND) {
+  const name = basename(path);
+  return names.some(
+    (module) => name.startsWith(`${module}-`) && /^[\w-]+-[\w-]{8}\.js$/.test(name),
+  );
+}
 
 /** The files worth compressing, by their extension. Images and fonts are compressed already. */
 const COMPRESSIBLE = ['.js', '.mjs', '.css', '.html', '.ico', '.svg', '.txt', '.json', '.map'];
@@ -112,7 +130,7 @@ function walk(folder, under = '') {
  * Compresses the build in `folder` and weighs its home page against `budget`. Returns what it
  * found, and prints it, unless `quiet`.
  */
-export function main(folder, budget = BUDGET, { quiet = false } = {}) {
+export function main(folder, budget = BUDGET, { quiet = false, onDemand = ON_DEMAND } = {}) {
   const log = quiet ? () => {} : console.log;
   const read = (path) => readFileSync(join(folder, path));
   let index;
@@ -156,31 +174,48 @@ export function main(folder, budget = BUDGET, { quiet = false } = {}) {
     `Compressed ${count} files: ${kB(raw)} kB, ${kB(br)} kB with brotli, ${kB(gzip)} kB with gzip.`,
   );
 
-  // The home page's files, those it loads at once and those it loads ahead of need.
+  // The home page's files, those it loads at once and those it loads ahead of need, and
+  // apart from them those that load only when asked for.
   const initial = new Set(['index.html']);
   const lazy = new Set();
-  const queue = references(index).map((path) => [path, initial]);
-  while (queue.length > 0) {
-    const [path, set] = queue.shift();
-    if (initial.has(path) || set.has(path) || !sizes.has(path)) continue;
-    set.add(path);
-    const text = read(path).toString();
-    const at = (relativePath) => posix.normalize(posix.join(posix.dirname(path), relativePath));
-    if (/\.m?js$/.test(path)) {
-      const { eager, lazy: later } = imports(text);
-      queue.push(...eager.map((file) => [at(file), set]), ...later.map((file) => [at(file), lazy]));
-    } else if (path.endsWith('.css')) {
-      queue.push(...urls(text).map((file) => [at(file), set]));
+  const asked = new Set();
+  const walkFrom = (queue) => {
+    while (queue.length > 0) {
+      const [path, set] = queue.shift();
+      if (initial.has(path) || lazy.has(path) || set.has(path) || !sizes.has(path)) continue;
+      set.add(path);
+      const text = read(path).toString();
+      const at = (relativePath) => posix.normalize(posix.join(posix.dirname(path), relativePath));
+      if (/\.m?js$/.test(path)) {
+        const { eager, lazy: later } = imports(text);
+        queue.push(...eager.map((file) => [at(file), set]));
+        for (const file of later.map(at)) {
+          // What loads only when asked for is weighed after the home page, apart.
+          if (set !== asked && isOnDemand(file, onDemand)) onDemandQueue.push([file, asked]);
+          else queue.push([file, set === asked ? asked : lazy]);
+        }
+      } else if (path.endsWith('.css')) {
+        queue.push(...urls(text).map((file) => [at(file), set]));
+      }
     }
-  }
+  };
+  const onDemandQueue = [];
+  walkFrom(references(index).map((path) => [path, initial]));
+  walkFrom(onDemandQueue);
   const weigh = (set) => [...set].reduce((total, path) => total + sizes.get(path), 0);
   const total = weigh(initial) + weigh(lazy);
   const ok = total <= budget;
   const summary =
     `Home page (NFR-PERF-02): ${kB(total)} kB of ${kB(budget)} kB with brotli, ` +
     `${kB(weigh(lazy))} kB of it loaded ahead of need.`;
+  for (const module of onDemand) {
+    if (![...sizes.keys()].some((path) => isOnDemand(path, [module]))) {
+      log(`No chunk of ${module}, which ON_DEMAND names: it may have been renamed.`);
+    }
+  }
   if (ok) {
     log(summary);
+    if (asked.size > 0) log(`Loaded only when asked for, apart: ${kB(weigh(asked))} kB.`);
   } else {
     console.error(
       `Home page transfer is ${kB(total)} kB with brotli, over its ${kB(budget)} kB budget ` +
@@ -194,7 +229,7 @@ export function main(folder, budget = BUDGET, { quiet = false } = {}) {
       );
     }
   }
-  return { ok, total, initial: [...initial], lazy: [...lazy] };
+  return { ok, total, initial: [...initial], lazy: [...lazy], onDemand: [...asked] };
 }
 
 function kB(bytes) {

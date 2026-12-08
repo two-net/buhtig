@@ -1,6 +1,8 @@
 import {
   Component,
   DOCUMENT,
+  DestroyRef,
+  ElementRef,
   computed,
   effect,
   inject,
@@ -8,7 +10,9 @@ import {
   linkedSignal,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
+import { ANIMATED, VideoFormat, canDraw, videoFormat } from '../animated/offer';
 import { comparisonHeading } from '../compare/messages';
 import { Dialog } from '../dialog/dialog';
 import { Clock } from '../format/clock';
@@ -23,6 +27,7 @@ import {
   milestoneText,
 } from '../milestones/messages';
 import { Milestone } from '../milestones/milestones';
+import { Motion } from '../motion/motion';
 import {
   ARCHETYPE_CARD,
   NO_ARCHETYPE_CARD,
@@ -55,10 +60,13 @@ import {
   COPY_LINK,
   COPY_TEXT,
   DARK,
+  ANIMATED_UNAVAILABLE,
   DONE,
+  DOWNLOAD_GIF,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
   EMBED_CODE,
+  GIF_FAILED,
   HEARTBEAT,
   HTML,
   LANDSCAPE,
@@ -67,6 +75,7 @@ import {
   LINK,
   LINK_COPIED,
   LINK_COPY_FAILED,
+  MAKING_GIF,
   MARKDOWN,
   NO_BADGE,
   NO_CARD,
@@ -75,6 +84,7 @@ import {
   PORTRAIT,
   POST,
   PULLS,
+  RECORDING_VIDEO,
   RELEASE,
   SHARE,
   SHARE_SHEET,
@@ -83,10 +93,13 @@ import {
   TEXT_COPIED,
   TEXT_COPY_FAILED,
   THEMES,
+  VIDEO_FAILED,
+  VIDEO_STOPPED,
   badgeAlt,
   cardAlt,
   comparisonCardAlt,
   comparisonLine,
+  downloadVideo,
   highlightsCardAlt,
   milestoneLine,
   plainLine,
@@ -155,6 +168,12 @@ type Chosen = 'dashboard' | 'milestone' | 'archetype';
 /** How long the card's look stays the same before its PNG is fetched for the share sheet. */
 const SHEET_FILE_DELAY_MS = 300;
 
+/** How long a video or a GIF made in the browser stays at its URL for the browser to save. */
+const KEEP_MS = 60_000;
+
+/** What is being made of the card in the browser (FR-SHARE-21). */
+type Making = 'video' | 'gif';
+
 let count = 0;
 
 /**
@@ -188,6 +207,11 @@ let count = 0;
  * Once a public dashboard's personality is known, it offers its archetype card too, to choose
  * instead (FR-SHARE-20): in landscape or in portrait, to copy and download alone, since the server
  * has it only while what it reads is fresh, and the badge stays.
+ *
+ * Of the summary card and of Highlights' card, it also offers a video and a GIF of the card coming
+ * in, made in the browser from the card's SVG (FR-SHARE-21), unless the instance keeps still. The
+ * video records in real time, and plays in the card's place as it does, but where motion is not
+ * welcome, when it records out of sight. Their code loads only when asked for.
  *
  * Of a public resource, it also offers to post the link with a line that tells of the card
  * offered (FR-SHARE-18): as text to copy, on X, Bluesky or LinkedIn by plain links, which load
@@ -329,6 +353,12 @@ let count = 0;
                   (load)="state.set('shown')"
                   (error)="state.set('missing')"
                 />
+                <canvas
+                  #recorder
+                  class="share-rec"
+                  [class.on]="recording()"
+                  aria-hidden="true"
+                ></canvas>
               </div>
               @if (state() === 'shown') {
                 <div class="share-acts" role="group" [attr.aria-labelledby]="id + '-card'">
@@ -343,7 +373,40 @@ let count = 0;
                   <a class="btn sm" [href]="urls.svg" [attr.download]="file('svg')">
                     <app-icon name="download" />{{ DOWNLOAD_SVG }}
                   </a>
+                  @if (animatable()) {
+                    @if (video; as video) {
+                      <button
+                        type="button"
+                        class="btn sm"
+                        [disabled]="making() !== undefined"
+                        [attr.aria-busy]="making() === 'video' || null"
+                        (click)="makeVideo(video)"
+                      >
+                        <app-icon name="download" />{{
+                          making() === 'video' ? RECORDING_VIDEO : downloadVideo(video.label)
+                        }}
+                      </button>
+                    }
+                    @if (canDraw) {
+                      <button
+                        type="button"
+                        class="btn sm"
+                        [disabled]="making() !== undefined"
+                        [attr.aria-busy]="making() === 'gif' || null"
+                        (click)="makeGif()"
+                      >
+                        <app-icon name="download" />{{
+                          making() === 'gif' ? MAKING_GIF : DOWNLOAD_GIF
+                        }}
+                      </button>
+                    }
+                  }
                 </div>
+                <p class="visually-hidden" role="status">
+                  {{
+                    making() === 'video' ? RECORDING_VIDEO : making() === 'gif' ? MAKING_GIF : ''
+                  }}
+                </p>
                 @if (cardCode(); as code) {
                   <div class="share-head">
                     <label class="share-label" [for]="id + '-card-embed'">{{ EMBED_CODE }}</label>
@@ -463,6 +526,8 @@ export class Share {
   private readonly document = inject(DOCUMENT);
   private readonly toasts = inject(Toasts);
   private readonly tabView = inject(TabView, { optional: true });
+  private readonly motion = inject(Motion);
+  private readonly loadAnimated = inject(ANIMATED);
 
   /**
    * What the dashboard is of, or what both sides of the comparison are, and its name as GitHub
@@ -851,6 +916,34 @@ export class Share {
   /** The card as a PNG for the share sheet, once fetched, if the browser shares files. */
   private readonly sheetFile = signal<File | undefined>(undefined);
 
+  /** The format the browser records the card's video in, if it records any (FR-SHARE-21). */
+  protected readonly video = videoFormat();
+
+  /** Whether the browser can draw the card's frames, as its GIF needs (FR-SHARE-21). */
+  protected readonly canDraw = canDraw();
+
+  /**
+   * Whether the card offered comes as a video and a GIF (FR-SHARE-21): the summary card, or on
+   * Highlights theirs, but not a milestone's, an archetype's or a comparison's, which have no
+   * entrance, nor any where the instance keeps still (FR-ANIM-10).
+   */
+  protected readonly animatable = computed(
+    () => this.motion.allowed && !this.compared() && this.offered() === 'dashboard',
+  );
+
+  /** What is being made of the card, if anything, and how to stop it. */
+  protected readonly making = signal<Making | undefined>(undefined);
+  private stopMaking?: AbortController;
+
+  /** Whether the card's video plays in its place as it records, as it does where motion is. */
+  protected readonly recording = signal(false);
+
+  /** The canvas that the video records, in the card's place. */
+  private readonly recordingCanvas = viewChild<ElementRef<HTMLCanvasElement>>('recorder');
+
+  /** What the browser was given to save, until it has saved it. */
+  private readonly saved = new Set<string>();
+
   protected readonly themes: { theme: Theme; label: string }[] = [
     ...STYLES.map((style) => ({ theme: style, label: THEMES[style] })),
     { theme: 'custom', label: THEMES.custom },
@@ -934,6 +1027,134 @@ export class Share {
         abort.abort();
       });
     });
+
+    // A video or a GIF being made stops once the card's look changes, or the dialog closes.
+    effect((onCleanup) => {
+      this.urls();
+      this.open();
+      onCleanup(() => this.stopMaking?.abort());
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.stopMaking?.abort();
+      this.saved.forEach((url) => URL.revokeObjectURL(url));
+    });
+  }
+
+  /**
+   * Where the card's SVG is, to make a video or a GIF of, and how it comes in: the summary card
+   * as with `?animate=1` (FR-SHARE-11), Highlights' still, one figure at a time.
+   */
+  private animatedSource(): { url: string; kind: 'summary' | 'highlights' } | undefined {
+    const urls = this.urls();
+    if (urls === undefined || !this.animatable()) {
+      return undefined;
+    }
+    return this.highlights()
+      ? { url: urls.svg, kind: 'highlights' }
+      : { url: `${urls.svg}&animate=1`, kind: 'summary' };
+  }
+
+  /** Makes a GIF of the card coming in, off screen, and saves it (FR-SHARE-21). */
+  protected async makeGif(): Promise<void> {
+    const source = this.animatedSource();
+    if (source === undefined || this.making() !== undefined) {
+      return;
+    }
+    const name = this.file('gif');
+    const stop = this.begin('gif');
+    try {
+      const animated = await this.animatedCode();
+      const gif = await animated.makeGif(source.url, source.kind, stop.signal, this.document);
+      stop.signal.throwIfAborted();
+      this.save(gif, name);
+    } catch (error) {
+      this.failed(stop, error, GIF_FAILED);
+    } finally {
+      this.end(stop);
+    }
+  }
+
+  /**
+   * Records a video of the card coming in, in `format`, and saves it (FR-SHARE-21). Where motion
+   * is welcome, it plays in the card's place as it records; else out of sight (FR-ANIM-10).
+   */
+  protected async makeVideo(format: VideoFormat): Promise<void> {
+    const source = this.animatedSource();
+    const canvas = this.recordingCanvas()?.nativeElement;
+    if (source === undefined || canvas === undefined || this.making() !== undefined) {
+      return;
+    }
+    const name = this.file(format.extension);
+    const stop = this.begin('video');
+    try {
+      const animated = await this.animatedCode();
+      this.recording.set(this.motion.full());
+      const video = await animated.recordVideo(
+        source.url,
+        source.kind,
+        canvas,
+        format,
+        stop.signal,
+      );
+      stop.signal.throwIfAborted();
+      this.save(video, name);
+    } catch (error) {
+      this.failed(stop, error, VIDEO_FAILED);
+    } finally {
+      this.end(stop);
+    }
+  }
+
+  private begin(making: Making): AbortController {
+    const stop = new AbortController();
+    this.stopMaking = stop;
+    this.making.set(making);
+    return stop;
+  }
+
+  private end(stop: AbortController): void {
+    if (this.stopMaking === stop) {
+      this.stopMaking = undefined;
+      this.making.set(undefined);
+      this.recording.set(false);
+    }
+  }
+
+  /** The code that makes videos and GIFs, which loads only now, or an error that says so. */
+  private async animatedCode() {
+    try {
+      return await this.loadAnimated();
+    } catch {
+      throw new Unloaded();
+    }
+  }
+
+  /** Says why what was being made was not, unless it was stopped on purpose. */
+  private failed(stop: AbortController, error: unknown, message: string): void {
+    if (stop.signal.aborted) {
+      return;
+    }
+    if (error instanceof Unloaded) {
+      this.toasts.show(ANIMATED_UNAVAILABLE, 'alert');
+    } else if (error instanceof Error && error.name === 'PageHidden') {
+      this.toasts.show(VIDEO_STOPPED, 'alert');
+    } else {
+      this.toasts.show(message, 'alert');
+    }
+  }
+
+  /** Gives `blob` to the browser to save as `name`, as a fingerprint's PNG is (FR-FING-06). */
+  private save(blob: Blob, name: string): void {
+    const url = URL.createObjectURL(blob);
+    this.saved.add(url);
+    const link = this.document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      this.saved.delete(url);
+    }, KEEP_MS);
   }
 
   /** Opens the dialog, which asks for the card and the badge anew. */
@@ -951,9 +1172,10 @@ export class Share {
    * `owner-repo-compact-contrast-dark.png` if compact, `owner-repo-custom.png` in the user's own
    * colors, `owner-repo-highlights-portrait-light.png` of Highlights in portrait,
    * `owner-repo-milestone-light.png` of a milestone, `owner-repo-archetype-portrait-light.png` of
-   * an archetype in portrait, or `owner-repo-vs-other-repo-light.png` of a comparison.
+   * an archetype in portrait, or `owner-repo-vs-other-repo-light.png` of a comparison; and so
+   * of its video, as `owner-repo-dark.mp4`, and its GIF (FR-SHARE-21).
    */
-  protected file(extension: 'png' | 'svg'): string {
+  protected file(extension: 'png' | 'svg' | 'gif' | 'mp4' | 'webm'): string {
     const layout = this.offeredLayout() === 'large' ? '' : `-${this.offeredLayout()}`;
     const theme = this.theme();
     const named = theme === 'custom' ? theme : themeName(theme, this.mode());
@@ -1073,6 +1295,10 @@ export class Share {
   protected readonly COPY_IMAGE = COPY_IMAGE;
   protected readonly DOWNLOAD_PNG = DOWNLOAD_PNG;
   protected readonly DOWNLOAD_SVG = DOWNLOAD_SVG;
+  protected readonly DOWNLOAD_GIF = DOWNLOAD_GIF;
+  protected readonly MAKING_GIF = MAKING_GIF;
+  protected readonly RECORDING_VIDEO = RECORDING_VIDEO;
+  protected readonly downloadVideo = downloadVideo;
   protected readonly BADGE = BADGE;
   protected readonly BADGE_FIGURE = BADGE_FIGURE;
   protected readonly BADGE_IN_THEME = BADGE_IN_THEME;
@@ -1081,6 +1307,11 @@ export class Share {
   protected readonly CODE_FORMAT = CODE_FORMAT;
   protected readonly COPY_CODE = COPY_CODE;
   protected readonly DONE = DONE;
+}
+
+/** That the code that makes videos and GIFs could not load, as after a new release. */
+class Unloaded extends Error {
+  override readonly name = 'Unloaded';
 }
 
 /** A URL's query of the `parameters` that are not empty, such as `?a=1&b=2`, or nothing. */

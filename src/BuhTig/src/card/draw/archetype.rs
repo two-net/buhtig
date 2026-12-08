@@ -173,6 +173,7 @@ fn svg(palette: Palette, layout: Layout) -> Svg {
         at,
         layout,
         motion: None,
+        marked: false,
     }
 }
 

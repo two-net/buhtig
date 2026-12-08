@@ -385,7 +385,7 @@ pub(super) fn organization(
     }
     svg.period(&grid, &year.period);
     svg.tiles(&grid, &tiles);
-    svg.lists(&grid, &lists);
+    svg.lists(&grid, &lists, tiles.len());
     svg.footer(&card.address, &AS_OF.replace("{day}", &card.day));
     svg.finish()
 }
@@ -412,6 +412,7 @@ fn svg(palette: Palette, grid: &Grid, layout: Layout) -> Svg {
             Layout::Large | Layout::Compact => Layout::Large,
         },
         motion: None,
+        marked: true,
     }
 }
 
@@ -446,11 +447,13 @@ impl Svg {
         );
     }
 
-    /// The `tiles` in rows of the grid's columns, each in the room of one.
+    /// The `tiles` in rows of the grid's columns, each in the room of one, and in a group of
+    /// its own, `bt-h0` and on, for a browser to bring in one at a time (FR-SHARE-21).
     fn tiles(&mut self, grid: &Grid, tiles: &[Tile]) {
         let Palette { fg, muted, .. } = self.palette;
         let width = grid.column();
         for (at, tile) in tiles.iter().enumerate() {
+            let marked = self.mark(&format!("bt-h{at}"));
             let (column, row) = (at % grid.columns, at / grid.columns);
             let x = self.sizes.margin + column as f32 * (width + grid.gap);
             let y = grid.row + row as f32 * grid.row_step;
@@ -479,13 +482,17 @@ impl Svg {
                 let then = fit(&REGULAR, then, grid.note, width);
                 self.text(x, y + below, grid.note, 400, muted, "start", &then);
             }
+            if marked {
+                self.out.push_str("</g>");
+            }
         }
     }
 
     /// An organization's `lists`, side by side or one below the other, each under its icon
     /// and heading: a repository to a row, its name at the left and its figure at the right,
-    /// or what the list says when it has none.
-    fn lists(&mut self, grid: &Grid, lists: &[Listed]) {
+    /// or what the list says when it has none. Each is in a group of its own, numbered on
+    /// from `first`, after the tiles, for a browser to bring in (FR-SHARE-21).
+    fn lists(&mut self, grid: &Grid, lists: &[Listed], first: usize) {
         let Palette { fg, muted, .. } = self.palette;
         let (margin, inner) = (self.sizes.margin, self.sizes.inner());
         let width = match grid.side_by_side {
@@ -498,22 +505,26 @@ impl Svg {
                 true => (margin + index as f32 * (width + grid.gap), grid.list),
                 false => (margin, grid.list + index as f32 * grid.list_apart),
             };
+            let marked = self.mark(&format!("bt-h{}", first + index));
             self.icon(list.icon, x, top - grid.icon * 0.86, grid.icon, muted);
             let indent = grid.icon * 1.4;
             let heading = fit(&REGULAR, list.heading, grid.label, width - indent);
             self.text(x + indent, top, grid.label, 400, muted, "start", &heading);
-            let first = top + grid.list_below;
+            let below = top + grid.list_below;
             if list.rows.is_empty() {
                 let empty = fit(&REGULAR, list.empty, size, width);
-                self.text(x, first, size, 400, muted, "start", &empty);
-                continue;
+                self.text(x, below, size, 400, muted, "start", &empty);
+            } else {
+                for (row, (name, figure)) in list.rows.iter().take(ROWS).enumerate() {
+                    let y = below + row as f32 * grid.list_step;
+                    let figure_width = REGULAR.width(figure, size);
+                    self.text(x + width, y, size, 400, muted, "end", figure);
+                    let name = fit(&SEMIBOLD, name, size, width - figure_width - size);
+                    self.text(x, y, size, 600, fg, "start", &name);
+                }
             }
-            for (row, (name, figure)) in list.rows.iter().take(ROWS).enumerate() {
-                let y = first + row as f32 * grid.list_step;
-                let figure_width = REGULAR.width(figure, size);
-                self.text(x + width, y, size, 400, muted, "end", figure);
-                let name = fit(&SEMIBOLD, name, size, width - figure_width - size);
-                self.text(x, y, size, 600, fg, "start", &name);
+            if marked {
+                self.out.push_str("</g>");
             }
         }
     }
@@ -620,6 +631,39 @@ mod tests {
         }
     }
 
+    /// The ids of the groups in `source`, in order.
+    fn marks(source: &str) -> Vec<&str> {
+        source
+            .split("<g id=\"")
+            .skip(1)
+            .map(|rest| &rest[..rest.find('"').unwrap()])
+            .collect()
+    }
+
+    /// FR-SHARE-21: each figure is in a group of its own, and the commits per week after
+    /// them, for a browser to bring in one at a time, though the card does not move: it has
+    /// no CSS.
+    #[test]
+    fn figures_are_marked_for_a_browser_to_bring_in() {
+        let year = year();
+        let card = card(Subject::RepositoryHighlights(Box::new(year.clone())));
+        for layout in [Layout::Large, Layout::Portrait] {
+            let drawing = repository(&card, &year, theme::light(), layout);
+            assert_eq!(
+                marks(&drawing.source),
+                [
+                    "bt-h0", "bt-h1", "bt-h2", "bt-h3", "bt-h4", "bt-h5", "bt-area", "bt-line"
+                ],
+                "{layout:?}"
+            );
+            assert_eq!(
+                drawing.source.matches("<g").count(),
+                drawing.source.matches("</g>").count()
+            );
+            assert!(drawing.style.is_none(), "{layout:?}");
+        }
+    }
+
     /// FR-HIGH-05: the peak hour's note, which says that it covers all time in each
     /// committer's local time, fits its tile whole in either layout.
     #[test]
@@ -664,6 +708,11 @@ mod tests {
         assert_eq!(labels, [COMMITS, BUSIEST_WEEK, LONGEST_RUN]);
         let source = source(some, Layout::Large);
         assert!(!source.contains(">Releases<") && !source.contains(">Peak hour<"));
+        // And they are marked on from the first, with no gap either (FR-SHARE-21).
+        assert_eq!(
+            marks(&source),
+            ["bt-h0", "bt-h1", "bt-h2", "bt-area", "bt-line"]
+        );
         // The longest streak takes the third column of the first row.
         let grid = grid(Layout::Large);
         let third = format!(
@@ -757,6 +806,12 @@ mod tests {
                 assert!(source.contains(said), "{said} in {source}");
             }
             assert!(!source.contains(">Commits per week<"), "{source}");
+            // Its tiles, then its lists, the empty one too, each closed (FR-SHARE-21).
+            assert_eq!(
+                marks(&source),
+                ["bt-h0", "bt-h1", "bt-h2", "bt-h3", "bt-h4"]
+            );
+            assert_eq!(source.matches("<g").count(), source.matches("</g>").count());
         }
         let alt = highlights::organization_alt(&year);
         assert!(alt.contains("repo-4 (996)"), "{alt}");

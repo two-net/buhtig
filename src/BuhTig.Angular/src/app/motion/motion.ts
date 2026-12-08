@@ -11,7 +11,11 @@ const STILL = 'meta[name="buhtig-animations"][content="off"]';
 @Injectable({ providedIn: 'root' })
 export class Motion {
   private readonly document = inject(DOCUMENT);
-  private readonly allowed = this.document.head.querySelector(STILL) === null;
+  /**
+   * Whether the operator lets BuhTig move at all, with `ui.animations`, whatever the browser asks:
+   * then cards come as videos and GIFs too, which are files, not motion on the page (FR-SHARE-21).
+   */
+  readonly allowed = this.document.head.querySelector(STILL) === null;
   private readonly reduced = signal(false);
 
   /** Whether animations play in full. */

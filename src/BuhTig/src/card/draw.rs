@@ -327,6 +327,7 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         at,
         layout,
         motion: animated.then(Motion::default),
+        marked: false,
     };
     let title_width = svg.header(content.kind);
     match &content.title {
@@ -598,6 +599,10 @@ struct Svg {
     at: At,
     layout: Layout,
     motion: Option<Motion>,
+    /// Whether the parts that a browser brings in, one at a time, when it makes a video or a
+    /// GIF of the card (FR-SHARE-21) are in groups with ids, though the card itself does not
+    /// move: those of a Highlights card.
+    marked: bool,
 }
 
 impl Svg {
@@ -693,6 +698,15 @@ impl Svg {
         let id = motion.fade(kind);
         let _ = write!(self.out, "<g id=\"{id}\">");
         true
+    }
+
+    /// Opens a group with `id` on a card whose parts are marked for a browser to bring in
+    /// (FR-SHARE-21), and says whether it did.
+    fn mark(&mut self, id: &str) -> bool {
+        if self.marked {
+            let _ = write!(self.out, "<g id=\"{id}\">");
+        }
+        self.marked
     }
 
     /// BuhTig's mark and wordmark, and on a large card, what the card is of: what is left
@@ -936,15 +950,16 @@ impl Svg {
         let series = self.palette.series;
         // Thicker on a taller chart, but no heavier than a portrait card's text.
         let stroke = (height * 0.06).clamp(2.0, 5.0);
-        let (area, drawn) = match &mut self.motion {
-            Some(motion) => {
-                motion.line = Some(length(&points));
-                (
-                    ("<g id=\"bt-area\">", "</g>"),
-                    ("<g id=\"bt-line\">", "</g>"),
-                )
-            }
-            None => (("", ""), ("", "")),
+        if let Some(motion) = &mut self.motion {
+            motion.line = Some(length(&points));
+        }
+        // In groups that the entrance draws in, or that a browser does (FR-SHARE-21).
+        let (area, drawn) = match self.motion.is_some() || self.marked {
+            true => (
+                ("<g id=\"bt-area\">", "</g>"),
+                ("<g id=\"bt-line\">", "</g>"),
+            ),
+            false => (("", ""), ("", "")),
         };
         let _ = write!(
             self.out,

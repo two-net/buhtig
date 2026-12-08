@@ -785,6 +785,10 @@ async fn public_highlights_have_cards() {
                 let (width, height) = size;
                 let size = format!("width=\"{width}\" height=\"{height}\"");
                 assert!(svg.contains(&size), "{path}: {svg}");
+                // Its figures are marked for a browser to bring in, one at a time, but the
+                // card does not move (FR-SHARE-21).
+                assert!(svg.contains("<g id=\"bt-h0\">"), "{path}: {svg}");
+                assert!(!svg.contains("<style"), "{path}: {svg}");
             }
         }
     }
