@@ -81,6 +81,13 @@
             @case ('people') {
               <app-organization-people />
             }
+            @case ('universe') {
+              @defer (on immediate) {
+                <app-organization-universe-tab />
+              } @placeholder {
+                <p class="muted">Loading Universe…</p>
+              }
+            }
             @default {
               <app-organization-overview />
             }

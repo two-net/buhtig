@@ -163,6 +163,13 @@ export class DemoResources implements Pick<Resources, keyof Resources> {
     }));
   }
 
+  /** Returns cached 26-week commit activity for sample repositories without extra requests. */
+  cachedOrganizationActivity(org: string, repo: string): number | undefined {
+    const found = this.repository(org, repo);
+    if (!found) return undefined;
+    return found.activity.weeks.slice(-26).reduce((sum, week) => sum + week.commits, 0);
+  }
+
   /** The demo has no accounts but its organization, whose dashboard asks no more of it. */
   accountType(): Observable<'user' | 'organization' | undefined> {
     return of(undefined);

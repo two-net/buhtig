@@ -29,7 +29,13 @@ export type RepositoryTab =
   | 'releases';
 
 /** The tabs of an organization's dashboard, and the year in review of its Highlights. */
-export type OrganizationTab = 'overview' | 'highlights' | 'review' | 'repositories' | 'people';
+export type OrganizationTab =
+  | 'overview'
+  | 'highlights'
+  | 'review'
+  | 'repositories'
+  | 'people'
+  | 'universe';
 
 /** Where each of a repository's tabs is, below `/{owner}/{repo}`, as on GitHub. */
 const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
@@ -52,6 +58,7 @@ const ORGANIZATION_PATHS: Record<Exclude<OrganizationTab, 'overview'>, string> =
   review: 'insights/review',
   repositories: 'repositories',
   people: 'people',
+  universe: 'universe',
 };
 
 /** A tab, as a dashboard's tab bar shows it. */
@@ -81,6 +88,7 @@ export const ORGANIZATION_TABS: TabInfo<OrganizationTab>[] = [
   { tab: 'highlights', label: 'Highlights', icon: 'sparkle', key: 'h' },
   { tab: 'repositories', label: 'Repositories', icon: 'repo', key: 'r' },
   { tab: 'people', label: 'People', icon: 'people', key: 'p' },
+  { tab: 'universe', label: 'Universe', icon: 'universe', key: 'u' },
 ];
 
 /** The path of a repository's `tab`, such as `/owner/repo/graphs/contributors`. */

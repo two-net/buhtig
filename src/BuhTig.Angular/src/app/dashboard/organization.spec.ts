@@ -248,6 +248,7 @@ describe('OrganizationDashboard', () => {
       ['Highlights', '/orgs/acme/insights', null, undefined],
       ['Repositories', '/orgs/acme/repositories', null, undefined],
       ['People', '/orgs/acme/people', null, undefined],
+      ['Universe', '/orgs/acme/universe', null, undefined],
     ]);
     expect(page().querySelector('.unav')!.getAttribute('aria-label')).toBe('Dashboard sections');
     await answerParts();
@@ -256,6 +257,7 @@ describe('OrganizationDashboard', () => {
       ['Highlights', '/orgs/acme/insights', null, undefined],
       ['Repositories', '/orgs/acme/repositories', null, '312'],
       ['People', '/orgs/acme/people', null, '40'],
+      ['Universe', '/orgs/acme/universe', null, undefined],
     ]);
   });
 
@@ -266,6 +268,7 @@ describe('OrganizationDashboard', () => {
       ['Highlights', null],
       ['Repositories', null],
       ['People', 'page'],
+      ['Universe', null],
     ]);
     expect(main().querySelector('app-organization-people')).not.toBeNull();
     expect(main().querySelector('app-organization-overview')).toBeNull();

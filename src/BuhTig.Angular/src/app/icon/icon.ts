@@ -100,6 +100,7 @@ const ICONS = {
     'M9 4C7 4 6.5 5 6.5 7v2c0 1.5-.8 3-2.5 3 1.7 0 2.5 1.5 2.5 3v2c0 2 .5 3 2.5 3',
     'M15 4c2 0 2.5 1 2.5 3v2c0 1.5.8 3 2.5 3-1.7 0-2.5 1.5-2.5 3v2c0 2-.5 3-2.5 3',
   ],
+  universe: ['M12 3.5L20 8v8l-8 4.5L4 16V8z', 'M12 12.5L20 8M12 12.5L4 8M12 12.5v8'],
 } satisfies Record<string, string[]>;
 
 export type IconName = keyof typeof ICONS;

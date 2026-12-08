@@ -64,6 +64,7 @@ describe('KeyList (FR-KEY-04)', () => {
           ['g h', 'Highlights'],
           ['g r', 'Repositories'],
           ['g p', 'People'],
+          ['g u', 'Universe'],
         ],
       ],
       [

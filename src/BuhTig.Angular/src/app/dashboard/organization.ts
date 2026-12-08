@@ -23,6 +23,7 @@ import { OrganizationHighlightsTab } from '../organization/highlights';
 import { OrganizationOverview } from '../organization/overview';
 import { OrganizationPeople } from '../organization/people';
 import { OrganizationRepositoriesTab } from '../organization/repositories';
+import { OrganizationUniverseTab } from '../organization/universe';
 import { Resource } from '../search/parse';
 import { Loader, load } from '../widget/load';
 import { OrganizationData, once, sameName } from './data';
@@ -63,6 +64,7 @@ import { UserAccount } from './user-account';
     OrganizationOverview,
     OrganizationPeople,
     OrganizationRepositoriesTab,
+    OrganizationUniverseTab,
     Tabs,
     TipHost,
     OrganizationReview,
@@ -128,6 +130,10 @@ export class OrganizationDashboard implements OrganizationData {
   readonly createdPerYear = this.part((org) => this.resources.createdPerYear(org));
   readonly members = this.part((org) => this.resources.members(org));
   readonly highlights = this.part((org) => this.resources.organizationHighlights(org));
+
+  cachedActivity(repo: string): number | undefined {
+    return this.resources.cachedOrganizationActivity(this.login(), repo);
+  }
 
   /** What the tabs count, and the colors of languages, loaded with the dashboard. */
   private readonly counted = {

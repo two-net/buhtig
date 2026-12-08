@@ -67,6 +67,11 @@ export abstract class OrganizationData {
   abstract readonly members: () => Loader<Members>;
   abstract readonly highlights: () => Loader<OrganizationHighlights>;
   /**
+   * Total 26-week commits for `repo` when already cached, or `undefined` if not yet read
+   * (FR-UNIV-05). Never initiates a network request.
+   */
+  cachedActivity?(repo: string): number | undefined;
+  /**
    * The color of each primary language on the dashboard, those of the most repositories in the
    * chart's colors, in order, and the others in the gray of "Other".
    */

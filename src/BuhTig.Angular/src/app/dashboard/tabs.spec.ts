@@ -170,6 +170,7 @@ describe("a dashboard's tabs", () => {
       'Highlights',
       'Repositories',
       'People',
+      'Universe',
     ]);
   });
 
@@ -191,6 +192,7 @@ describe("a dashboard's tabs", () => {
       '/orgs/acme/insights',
       '/orgs/acme/repositories',
       '/orgs/acme/people',
+      '/orgs/acme/universe',
     ]);
   });
 

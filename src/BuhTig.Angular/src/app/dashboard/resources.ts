@@ -720,12 +720,21 @@ export class Resources {
   private readonly http = inject(HttpClient);
 
   private readonly refreshCount = signal(0);
+  private readonly activityCache = new Map<string, number>();
 
   /**
    * How many times the viewer has refreshed a dashboard, so that what the dashboard shows is
    * asked for again each time (FR-DATA-07).
    */
   readonly refreshes = this.refreshCount.asReadonly();
+
+  /**
+   * Total 26-week commits for `org/repo` if already fetched by the repository list, or `undefined`
+   * when not yet cached (FR-UNIV-05). Makes no network requests.
+   */
+  cachedOrganizationActivity(org: string, repo: string): number | undefined {
+    return this.activityCache.get(`${org.toLowerCase()}/${repo.toLowerCase()}`);
+  }
 
   /**
    * What BuhTig knows of `resource`: what it is, or that GitHub says there is no such resource,
@@ -787,7 +796,10 @@ export class Resources {
    */
   refresh(resource: Resource): Observable<Refreshed> {
     return this.http.post(`${resourceUrl(resource)}/refresh`, null).pipe(
-      tap(() => this.refreshCount.update((count) => count + 1)),
+      tap(() => {
+        this.activityCache.clear();
+        this.refreshCount.update((count) => count + 1);
+      }),
       map((): Refreshed => ({ status: 'refreshed' })),
       catchError((error: unknown) =>
         of<Refreshed>(
@@ -1170,7 +1182,15 @@ export class Resources {
   organizationActivity(org: string, repo: string): Observable<CommitActivity> {
     return this.computed<CommitActivityAnswer>(
       `${organizationUrl(org)}/repositories/${encodeURIComponent(repo)}/commit-activity`,
-    ).pipe(map(activity));
+    ).pipe(
+      map(activity),
+      tap((result) => {
+        const commits26w = result.weeks
+          .slice(-26)
+          .reduce((sum, week) => sum + week.commits, 0);
+        this.activityCache.set(`${org.toLowerCase()}/${repo.toLowerCase()}`, commits26w);
+      }),
+    );
   }
 
   /**

@@ -62,6 +62,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/orgs/acme/teams", "/acme"),
         ("/orgs/acme/repositories/extra", "/acme"),
         ("/ORGS/acme/people", "/orgs/acme/people"),
+        ("/orgs/acme/Universe/", "/orgs/acme/universe"),
         ("/orgs/acme/Repositories/", "/orgs/acme/repositories"),
         // An organization's repositories keep the view of their list (FR-NAV-07).
         (
@@ -99,6 +100,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/orgs/acme/insights/review",
         "/orgs/acme/repositories",
         "/orgs/acme/people",
+        "/orgs/acme/universe",
         "/owner/repo?tab=x",
         "/owner/repo/issues?q=bug",
         "/orgs/acme/repositories?q=api&language=C%23&sort=stars&page=2",
