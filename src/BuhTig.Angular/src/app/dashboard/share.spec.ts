@@ -10,6 +10,7 @@ import {
   milestoneText,
 } from '../milestones/messages';
 import { Milestone } from '../milestones/milestones';
+import { ARCHETYPE_CARD, NO_ARCHETYPE_CARD, Told, toldRepository } from '../personality/messages';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE_FIGURE,
@@ -70,6 +71,7 @@ import { TabView } from './tab-view';
     [card]="card()"
     [highlights]="highlights()"
     [milestone]="milestone()"
+    [archetype]="archetype()"
     [line]="line()"
     (opened)="opens = opens + 1"
   />`,
@@ -80,6 +82,7 @@ class Host {
   readonly card = signal<string | undefined>('/acme/widget');
   readonly highlights = signal(false);
   readonly milestone = signal<Milestone | undefined>(undefined);
+  readonly archetype = signal<Told | undefined>(undefined);
   readonly line = signal<string | undefined>(undefined);
   /** How often Share has told that it opened. */
   opens = 0;
@@ -92,6 +95,9 @@ const STARS_PASSED: Milestone = {
   round: 1000,
   day: new Date('2026-12-02T00:00:00Z'),
 };
+
+/** Acme/Widget as The Machine, with commits in 50 of the last 52 weeks. */
+const MACHINE = toldRepository({ archetype: { kind: 'machine', weeks: 50 }, also: [], scores: [] });
 
 /** A dashboard whose tab keeps its view in the URL, as the Repositories tab does. */
 @Component({
@@ -603,6 +609,97 @@ describe('Share', () => {
     expect(image()).toBeNull();
   });
 
+  it('offers the card of its archetype instead, in landscape or portrait, without code (FR-SHARE-20)', async () => {
+    await open();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    // Once its personality is known.
+    fixture.componentInstance.archetype.set(MACHINE);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([DASHBOARD_CARD, ARCHETYPE_CARD]);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
+
+    await theme(ARCHETYPE_CARD);
+    const card = '/-/card/-/archetype/acme/widget';
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light`);
+    // Word for word what the server says of it in its title.
+    expect(image()?.alt).toBe(
+      'Personality card of the GitHub repository Acme/Widget, for fun, not a measure of ' +
+        'quality: The Machine, No. 7 of 11. Commits in 50 of the last 52 weeks.',
+    );
+    expect(options(CARD_LAYOUT)).toEqual([LANDSCAPE, PORTRAIT]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`${card}?theme=light&format=png`, 'Acme-Widget-archetype-light.png'],
+      [`${card}?theme=light`, 'Acme-Widget-archetype-light.svg'],
+    ]);
+    // The server has it only while what it reads is fresh; the badge stays.
+    expect(cardCode()).toBeNull();
+    expect(badge()).not.toBeNull();
+
+    await theme(PORTRAIT);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light&layout=portrait`);
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1080',
+      '1920',
+    ]);
+    await loaded('load');
+    expect(button(DOWNLOAD_PNG)?.getAttribute('download')).toBe(
+      'Acme-Widget-archetype-portrait-light.png',
+    );
+
+    // With a recent milestone, each of the three; the milestone's is large alone.
+    fixture.componentInstance.milestone.set(STARS_PASSED);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([DASHBOARD_CARD, MILESTONE_CARD, ARCHETYPE_CARD]);
+    await theme(MILESTONE_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/-/milestone/acme/widget?theme=light');
+    await theme(ARCHETYPE_CARD);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light&layout=portrait`);
+
+    // On the Highlights, their own card alone.
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()?.getAttribute('src')).toBe(
+      '/-/card/acme/widget/pulse?theme=light&layout=portrait',
+    );
+  });
+
+  it("offers the card of an organization's archetype, and says when the server has none (FR-SHARE-20)", async () => {
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    fixture.componentInstance.archetype.set(MACHINE);
+    await open();
+    await theme(ARCHETYPE_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/-/archetype/acme?theme=light');
+    expect(image()?.alt).toMatch(/^Personality card of the GitHub organization Acme, for fun/);
+    await loaded('error');
+    expect(dialog()?.textContent).toContain(NO_ARCHETYPE_CARD);
+    await theme(PORTRAIT);
+    expect(dialog()?.textContent).toContain(NO_ARCHETYPE_CARD);
+    // The dashboard's card is another, which the server may have.
+    await theme(DASHBOARD_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme?theme=light');
+  });
+
+  it('offers no archetype card where there is no card at all, nor on a comparison', async () => {
+    fixture.componentInstance.card.set(undefined);
+    fixture.componentInstance.archetype.set(MACHINE);
+    await open();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()).toBeNull();
+    fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+    fixture.componentInstance.card.set('/-/compare/acme/widget...other/gadget');
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([]);
+  });
+
   it('offers the code that shows the card elsewhere, where it keeps up to date (FR-SHARE-09)', async () => {
     const [origin, alt] = [location.origin, cardAlt('repository', 'Acme/Widget')];
     await open();
@@ -1025,6 +1122,17 @@ describe('Share', () => {
       await theme(MILESTONE_CARD);
       const milestone = milestoneText(STARS_PASSED, TestBed.inject(Clock).now());
       expect(post()?.value).toBe(`${milestoneLine('Acme/Widget', milestone)} ${link()}`);
+    });
+
+    it("posts an archetype's card with the archetype and its figure (FR-SHARE-20)", async () => {
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      fixture.componentInstance.archetype.set(MACHINE);
+      await open();
+      expect(post()?.value).toBe(`Acme/Widget: 3 stars ${link()}`);
+      await theme(ARCHETYPE_CARD);
+      expect(post()?.value).toBe(
+        `Acme/Widget is The Machine: commits in 50 of the last 52 weeks ${link()}`,
+      );
     });
 
     it('tells the dashboard each time it opens, so that it may load what its line tells', async () => {

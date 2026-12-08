@@ -144,6 +144,8 @@ export interface ListedRepository {
   /** Issues and pull requests together, as GitHub counts them. */
   openIssuesAndPullRequests: number;
   pushedAt: Date | undefined;
+  /** When it was created, which tells an organization's personality (§4.22). */
+  createdAt: Date | undefined;
   fork: boolean;
   archived: boolean;
   /** Only a token user sees private and internal ones (FR-ORG-09). */
@@ -532,6 +534,7 @@ interface OrganizationRepositoriesAnswer {
     forks: number;
     open_issues_and_pull_requests: number;
     pushed_at: string | null;
+    created_at?: string | null;
     fork: boolean;
     archived: boolean;
     visibility: string;
@@ -863,6 +866,7 @@ export class Resources {
                 forks: repository.forks,
                 openIssuesAndPullRequests: repository.open_issues_and_pull_requests,
                 pushedAt: date(repository.pushed_at),
+                createdAt: date(repository.created_at),
                 fork: repository.fork === true,
                 archived: repository.archived === true,
                 visibility:
@@ -1100,31 +1104,28 @@ export class Resources {
    * (FR-HIGH-05), which fails as `commitActivity` does.
    */
   hours(owner: string, repo: string): Observable<Hours> {
-    return this.part<HoursAnswer>(owner, repo, 'highlights/hours').pipe(
-      map((answer): Hours => {
-        // 7 days of 24 hours, whatever the answer has.
-        const hours = Array.from({ length: 7 }, (_, day) =>
-          Array.from({ length: 24 }, (_, hour) => {
-            const commits = answer.hours?.[day]?.[hour];
-            return typeof commits === 'number' && commits > 0 ? commits : 0;
-          }),
-        );
-        const peak = answer.peak;
-        const hour = answer.busiest_hour;
-        return {
-          hours,
-          commits: answer.commits,
-          peak:
-            peak && isDay(peak.day) && isHour(peak.hour)
-              ? { day: peak.day, hour: peak.hour, commits: peak.commits }
-              : undefined,
-          busiestDay: day(answer.busiest_day),
-          busiestHour:
-            hour && isHour(hour.hour) ? { hour: hour.hour, commits: hour.commits } : undefined,
-          tooLarge: answer.too_large === true,
-        };
-      }),
-    );
+    return this.part<HoursAnswer>(owner, repo, 'highlights/hours').pipe(map(hoursOf));
+  }
+
+  /**
+   * When the commits of the repository `owner/repo` were made, as `hours` tells it, but only if
+   * the viewer's cache holds it fresh, as once its Highlights fetched it, and otherwise
+   * `undefined`: the server asks GitHub for nothing (FR-ARCH-05). It fails as `commitActivity`
+   * does.
+   */
+  heldHours(owner: string, repo: string): Observable<Hours | undefined> {
+    return this.http
+      .get<HoursAnswer>(`${repositoryUrl(owner, repo)}/highlights/hours`, {
+        params: { held: '1' },
+        observe: 'response',
+      })
+      .pipe(
+        map((response) =>
+          response.status === HttpStatusCode.NoContent || response.body === null
+            ? undefined
+            : hoursOf(response.body),
+        ),
+      );
   }
 
   /**
@@ -1221,6 +1222,30 @@ export class Resources {
       }),
     );
   }
+}
+
+/** When a repository's commits were made, as the server's `answer` tells it (FR-HIGH-05). */
+function hoursOf(answer: HoursAnswer): Hours {
+  // 7 days of 24 hours, whatever the answer has.
+  const hours = Array.from({ length: 7 }, (_, day) =>
+    Array.from({ length: 24 }, (_, hour) => {
+      const commits = answer.hours?.[day]?.[hour];
+      return typeof commits === 'number' && commits > 0 ? commits : 0;
+    }),
+  );
+  const peak = answer.peak;
+  const hour = answer.busiest_hour;
+  return {
+    hours,
+    commits: answer.commits,
+    peak:
+      peak && isDay(peak.day) && isHour(peak.hour)
+        ? { day: peak.day, hour: peak.hour, commits: peak.commits }
+        : undefined,
+    busiestDay: day(answer.busiest_day),
+    busiestHour: hour && isHour(hour.hour) ? { hour: hour.hour, commits: hour.commits } : undefined,
+    tooLarge: answer.too_large === true,
+  };
 }
 
 /** The commit activity that the server describes as `answer`. */

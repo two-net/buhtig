@@ -9,6 +9,7 @@ import { exactDay, exactTime } from '../format/format';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { Enter } from '../motion/entrance';
+import { RepositoryPersonality } from '../personality/repository';
 import { milestoneOf } from '../streaks/streaks';
 import {
   LATEST,
@@ -26,11 +27,21 @@ import {
  * homepage and topics, license, figures, default branch, and when it was created and last pushed
  * to. Then its latest release, marked if it is a milestone (FR-STRK-04), and how many it has
  * (FR-REPO-08), its contributors' avatars and how many there are (FR-REPO-05), and its languages
- * as a split bar (FR-REPO-04), whose legend names each with its share (NFR-UX-05).
+ * as a split bar (FR-REPO-04), whose legend names each with its share (NFR-UX-05). Last, its
+ * personality, for fun (FR-ARCH-01).
  */
 @Component({
   selector: 'app-repository-sidebar',
-  imports: [Avatar, CompactNumber, Enter, Icon, RelativeTime, RouterLink, SplitBar],
+  imports: [
+    Avatar,
+    CompactNumber,
+    Enter,
+    Icon,
+    RelativeTime,
+    RepositoryPersonality,
+    RouterLink,
+    SplitBar,
+  ],
   templateUrl: './sidebar.html',
   styles: ':host { display: block; min-width: 0; }',
 })

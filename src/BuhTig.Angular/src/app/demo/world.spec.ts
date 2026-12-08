@@ -1,3 +1,5 @@
+import { organizationPersonality, repositoryPersonality } from '../personality/archetypes';
+import { toldOrganization, toldRepository } from '../personality/messages';
 import { currentStreak, isMilestone, recordWeek, weekStart } from '../streaks/streaks';
 import {
   SAMPLE_ORGANIZATION,
@@ -163,6 +165,48 @@ describe('the demo’s world (FR-DEMO-03)', () => {
         releases.releases.map((_, i) => releases.count - i),
       );
     }
+  });
+
+  it('shows several personalities, as each Overview tells them (FR-DEMO-05)', () => {
+    const personality = (repository: SampleRepository) =>
+      toldRepository(
+        repositoryPersonality(
+          {
+            archived: repository.header.archived,
+            createdAt: repository.header.createdAt,
+            pushedAt: repository.header.pushedAt,
+            activity: repository.activity,
+            // The demo holds its punch card, as if its Highlights had been opened.
+            hours: repository.hours,
+            languages: repository.languages,
+            contributors: repository.contributors,
+            issues: repository.issues,
+            releases: repository.highlights.releases,
+          },
+          NOW,
+        ),
+      ).name;
+    const named = Object.fromEntries(
+      repositories.map((repository) => [repository.listed.name, personality(repository)]),
+    );
+    expect(named).toMatchObject({
+      rocket: 'The Shipmaster',
+      ledger: 'The Machine',
+      spring: 'The Weekend Warrior',
+      benchmarks: 'The Night Owl',
+      website: 'The Polyglot',
+      toolbox: 'The Lone Wolf',
+    });
+    expect(new Set(Object.values(named)).size).toBeGreaterThanOrEqual(8);
+    const organization = organizationPersonality(
+      {
+        createdAt: world.organization.createdAt,
+        stats: world.stats,
+        repositories: world.repositories,
+      },
+      NOW,
+    );
+    expect(toldOrganization(organization).name).toBe('The Hive');
   });
 
   it('sums up the organization’s last 52 weeks from those of its repositories', () => {

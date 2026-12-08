@@ -740,6 +740,41 @@ impl Cache {
         Ok(value.and_then(|value| read_as(value, value_list)))
     }
 
+    /// How many items a list has, as [`Cache::fresh_shared`] reads it, and as
+    /// [`Cache::get_count`] stores it.
+    pub async fn fresh_shared_count(
+        &self,
+        dashboard: &str,
+        path: &Path,
+    ) -> Result<Option<Cached<u64>>, Error> {
+        let value = self
+            .shared_value(Fetch::Count(path), dashboard, &ChronoUtc::now)
+            .await?;
+        Ok(value.and_then(|value| read_as(value, |data| data.get("count")?.as_u64())))
+    }
+
+    /// One resource, for a dashboard, as the viewer's own scope holds it while it is fresh,
+    /// without asking GitHub: the shared cache, or a token user's private one (FR-DATA-04).
+    /// What another tab of the dashboard fetched, such as the punch card of Highlights, which
+    /// a repository's personality tells of only once they have (FR-ARCH-05). Nothing is
+    /// fetched, so no visitor's load counts, and `stale` is `None`.
+    pub async fn held(
+        &self,
+        viewer: &Viewer,
+        dashboard: &str,
+        path: &Path,
+    ) -> Result<Option<Cached<Value>>, Error> {
+        let fetch = Fetch::One(path);
+        let scope = viewer.scope();
+        let entry = self
+            .fresh(scope, &fetch.key(), fetch, dashboard, &ChronoUtc::now)
+            .await?;
+        // As a safeguard, as in `shared_value`.
+        Ok(entry
+            .filter(|entry| scope != Scope::Shared || !marks_private(&entry.data))
+            .map(|entry| cached(entry, None)))
+    }
+
     /// One resource as the shared cache holds it, however old, without asking GitHub: what
     /// a badge or a summary card shows of a resource that it may not refresh just now, and
     /// how it tells that the resource was opened on this BuhTig at all (FR-SHARE-03,

@@ -126,6 +126,15 @@ pub fn router(
             "/-/card/-/milestone/{owner}/{repo}",
             get(card::repository_milestone).with_state(cards.clone()),
         )
+        // Archetype cards (FR-SHARE-20), under `-` as milestone cards are.
+        .route(
+            "/-/card/-/archetype/{org}",
+            get(card::organization_archetype).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/-/archetype/{owner}/{repo}",
+            get(card::repository_archetype).with_state(cards.clone()),
+        )
         .route(
             "/-/card/-/compare/{*sides}",
             get(card::comparison).with_state(cards),

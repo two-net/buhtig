@@ -88,6 +88,8 @@ describe('RepositorySidebar', () => {
   const releases = signal<Load<Releases>>({ status: 'loading' });
   const contributors = signal<Load<Contributors>>({ status: 'loading' });
   const languages = signal<Load<Languages>>({ status: 'loading' });
+  // What its personality reads besides, which loads on, as it is told elsewhere.
+  const loading = () => ({ state: signal({ status: 'loading' as const }), retry: () => {} });
   let fixture: ComponentFixture<RepositorySidebar>;
 
   beforeEach(async () => {
@@ -114,6 +116,10 @@ describe('RepositorySidebar', () => {
             releases: loader(releases),
             contributors: loader(contributors),
             languages: loader(languages),
+            activity: loading,
+            issues: loading,
+            highlights: loading,
+            heldHours: loading,
           },
         },
       ],
@@ -160,6 +166,21 @@ describe('RepositorySidebar', () => {
   it('shows placeholders until the repository is known', () => {
     expect(section('about').querySelectorAll('.skel')).toHaveLength(3);
     expect(section('about').querySelector('.about, .side-list')).toBeNull();
+  });
+
+  it('tells its personality last, for fun (FR-ARCH-01)', async () => {
+    await ready();
+    const sections = [...element().querySelectorAll('section.side-sec')];
+    expect(sections.map((sec) => sec.getAttribute('aria-labelledby'))).toEqual([
+      'about-heading',
+      'releases-heading',
+      'contributors-heading',
+      'languages-heading',
+      'personality-heading',
+    ]);
+    // A skeleton while its figures load.
+    expect(words(section('personality').querySelector('h2'))).toBe('Personality For fun');
+    expect(section('personality').querySelectorAll('.skel')).toHaveLength(3);
   });
 
   it('says what the repository is about, with its homepage and topics (FR-REPO-01)', async () => {

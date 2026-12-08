@@ -7,6 +7,8 @@ import { OrganizationData } from '../dashboard/data';
 import { SHARE } from '../dashboard/messages';
 import { Organization, OrganizationHighlights, OrganizationStats } from '../dashboard/resources';
 import { Clock } from '../format/clock';
+import { CARD_CHOICE } from '../milestones/messages';
+import { ARCHETYPE_CARD } from '../personality/messages';
 import { Load } from '../widget/load';
 import { OrganizationHead } from './head';
 
@@ -71,6 +73,7 @@ describe('OrganizationHead, posting with Share (FR-SHARE-18)', () => {
             organization: signal(ACME),
             stats: () => loader(stats),
             members: () => loader(signal({ status: 'loading' })),
+            repositories: () => loader(signal({ status: 'ready', data: [] })),
             highlights: () => {
               askedHighlights++;
               return loader(highlights);
@@ -113,6 +116,22 @@ describe('OrganizationHead, posting with Share (FR-SHARE-18)', () => {
     stats.set({ status: 'ready', data: { ...STATS, private: 3 } });
     await share();
     expect(posted()).toBe('acme on BuhTig');
+  });
+
+  it('offers its archetype card of its public repositories alone (FR-SHARE-20)', async () => {
+    const choices = () =>
+      [...element().querySelectorAll(`[role="radiogroup"][aria-label="${CARD_CHOICE}"] label`)].map(
+        (option) => option.textContent?.trim(),
+      );
+    await share();
+    expect(choices()).toContain(ARCHETYPE_CARD);
+    // Not where a token user also sees private ones, which the card does not count.
+    stats.set({ status: 'ready', data: { ...STATS, private: 3 } });
+    await fixture.whenStable();
+    expect(choices()).toEqual([]);
+    stats.set({ status: 'ready', data: { ...STATS, truncated: true } });
+    await fixture.whenStable();
+    expect(choices()).toEqual([]);
   });
 
   it('posts its Highlights on them, once Share has asked for them', async () => {

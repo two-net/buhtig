@@ -16,10 +16,12 @@
 //!
 //! A comparison's card is drawn by [`compare`], with the same parts, the card of a
 //! dashboard's Highlights by [`highlights`], large or in portrait, 1080 by 1920 pixels, and a
-//! milestone card by [`milestone`].
+//! milestone card by [`milestone`], and an archetype card by [`archetype`], large or in
+//! portrait.
 //!
 //! Text from GitHub is escaped (NFR-SEC-03), and cut to the room it has.
 
+mod archetype;
 mod compare;
 mod highlights;
 mod milestone;
@@ -289,6 +291,13 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         }
         Subject::OrganizationMilestone(milestone) => {
             return milestone::organization(card, milestone, palette);
+        }
+        // Large or in portrait, and still, as its query asks.
+        Subject::RepositoryPersonality(personality) => {
+            return archetype::repository(card, personality, palette, layout);
+        }
+        Subject::OrganizationPersonality(personality) => {
+            return archetype::organization(card, personality, palette, layout);
         }
     };
     // A dashboard's card comes in no portrait, which its query cannot ask for.

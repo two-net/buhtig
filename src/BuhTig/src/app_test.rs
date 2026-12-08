@@ -944,6 +944,100 @@ async fn public_milestones_have_cards() {
     assert_eq!(served.stub.urls(), read);
 }
 
+/// FR-SHARE-20: in public mode, a public repository or organization whose dashboard was opened
+/// has an archetype card, large or in portrait, as an SVG or a PNG, in any of BuhTig's themes or
+/// in colors of one's own, from what the shared cache holds fresh, which asks GitHub nothing.
+/// A private one, and one that no one opened, have none.
+#[tokio::test(flavor = "multi_thread")]
+async fn public_archetypes_have_cards() {
+    let served = serve("public").await;
+    for path in [
+        "/-/card/-/archetype/octo/public",
+        "/-/card/-/archetype/octo",
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 404, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    assert!(served.stub.urls().is_empty());
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/octo/public/commit-activity",
+        "/-/api/repositories/octo/leaky",
+        "/-/api/repositories/octo/leaky/commit-activity",
+        "/-/api/organizations/octo",
+        "/-/api/organizations/octo/repositories",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let read = served.stub.urls();
+    for (path, content_type, size) in [
+        (
+            "/-/card/-/archetype/octo/public",
+            "image/svg+xml",
+            (1200, 630),
+        ),
+        (
+            "/-/card/-/archetype/octo/public?layout=portrait&format=png",
+            "image/png",
+            (1080, 1920),
+        ),
+        (
+            "/-/card/-/archetype/octo?theme=dark&format=png",
+            "image/png",
+            (1200, 630),
+        ),
+        (
+            "/-/card/-/archetype/octo?bg=0d1117&fg=e6edf3&accent=2f81f7&v=2",
+            "image/svg+xml",
+            (1200, 630),
+        ),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, 200, "{path}: {image:?}");
+        assert_eq!(image.content_type.as_deref(), Some(content_type), "{path}");
+        assert_eq!(
+            image.cache_control.as_deref(),
+            Some("public, max-age=300, stale-while-revalidate=86400"),
+            "{path}"
+        );
+        assert!(!image.headers.contains_key("set-cookie"), "{path}");
+        match content_type {
+            "image/png" => {
+                let png = resvg::tiny_skia::Pixmap::decode_png(&image.bytes).unwrap();
+                assert_eq!((png.width(), png.height()), size, "{path}");
+            }
+            _ => {
+                let svg = String::from_utf8(image.bytes).unwrap();
+                assert!(svg.starts_with("<svg role=\"img\""), "{path}");
+                assert!(
+                    svg.contains("<title>Personality card of the GitHub "),
+                    "{path}"
+                );
+                assert!(svg.contains("for fun, not a measure of quality"), "{path}");
+            }
+        }
+    }
+    for (path, status) in [
+        ("/-/card/-/archetype/octo/public?layout=compact", 400),
+        ("/-/card/-/archetype/octo/public?animate=1", 400),
+        ("/-/card/-/archetype/octo?show=stars", 400),
+        ("/-/card/-/archetype/octo?theme=sepia", 400),
+        ("/-/card/-/archetype/-octo/public", 400),
+        ("/-/card/-/archetype/-octo", 400),
+        // Private, or never opened.
+        ("/-/card/-/archetype/octo/leaky", 404),
+        ("/-/card/-/archetype/octo/secret", 404),
+        ("/-/card/-/archetype/kin/unopened", 404),
+        ("/-/card/-/archetype/hubot", 404),
+    ] {
+        let image = served.image(path).await;
+        assert_eq!(image.status, status, "{path}: {image:?}");
+        assert_eq!(image.cache_control.as_deref(), Some("no-store"), "{path}");
+    }
+    assert_eq!(served.stub.urls(), read);
+}
+
 /// FR-SHARE-15: in public mode, a comparison of two public repositories that were opened has
 /// a card, as an SVG or a PNG, in any of BuhTig's themes or in colors of one's own, large
 /// alone, which reads what its sides' own cards would. A comparison with a private side, or

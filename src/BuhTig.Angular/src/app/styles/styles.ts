@@ -6,8 +6,8 @@ import { Component, ViewEncapsulation } from '@angular/core';
 
 /**
  * The styles of dashboards: their layout, boxes, widgets, stat cards, charts and lists, the
- * dialogs that share them and compare them, their Highlights, comparisons, streaks, and Roast or
- * toast.
+ * dialogs that share them and compare them, their Highlights, comparisons, streaks, Roast or
+ * toast, and personalities.
  */
 @Component({
   selector: 'app-dashboard-styles',
@@ -26,6 +26,7 @@ import { Component, ViewEncapsulation } from '@angular/core';
     './lines.css',
     './streaks.css',
     './roast.css',
+    './personality.css',
   ],
   encapsulation: ViewEncapsulation.None,
 })

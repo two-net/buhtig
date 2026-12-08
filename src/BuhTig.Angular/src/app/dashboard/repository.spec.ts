@@ -140,18 +140,39 @@ describe('RepositoryDashboard', () => {
       releases: [{ tag: 'v2.1.0', name: null, published_at: null, prerelease: false, url: null }],
       count: 42,
     },
+    // What the Overview's personality reads of its Highlights besides (FR-ARCH-05): their sum,
+    // from what the Overview reads, and the punch card only if held, which it is not.
+    highlights: {
+      from: '2025-10-26',
+      to: '2026-10-18',
+      commits: 4,
+      active_weeks: 1,
+      busiest_week: null,
+      weekdays: null,
+      busiest_weekday: null,
+      longest_run: null,
+      releases: { count: 0, prereleases: 0, more: false, latest: null },
+    },
+    'hours?held=1': {},
   };
 
   /** Each part of the repository asked for since last asked, without answering. */
   const asked = () =>
     http
       .match(isPart)
-      .map((request) => request.request.url)
+      .map((request) => request.request.urlWithParams)
       .sort();
 
-  /** Answers each part of the repository asked for since, and says which. */
+  /**
+   * Answers each part of the repository asked for since, and says which: of its punch card asked
+   * for only if held, that none is (FR-ARCH-05).
+   */
   async function answerParts(): Promise<string[]> {
     const parts = http.match(isPart).map((request) => {
+      if (request.request.params.get('held') === '1') {
+        request.flush(null, { status: 204, statusText: 'No Content' });
+        return 'hours?held=1';
+      }
       const part = request.request.url.split('/').pop()!;
       request.flush(PARTS[part]);
       return part;
@@ -252,15 +273,19 @@ describe('RepositoryDashboard', () => {
 
   it("shows each tab's widgets, and asks only for what they show besides the counts", async () => {
     const tabsAt = {
+      // With its personality, which reads the sum of its Highlights, from what the Overview reads,
+      // and their punch card only if held (FR-ARCH-05).
       '/acme/widget': [
         'app-repository-overview',
         'commit-activity',
         'commits',
+        'highlights',
+        'highlights/hours?held=1',
         'issues',
         'languages',
       ],
       '/acme/widget/activity': ['app-repository-activity-tab', 'commit-activity', 'commits'],
-      // Highlights load only on their own tab (FR-HIGH-08).
+      // The widgets of Highlights load only on their own tab (FR-HIGH-08).
       '/acme/widget/pulse': [
         'app-repository-highlights-tab',
         'highlights',
@@ -321,6 +346,20 @@ describe('RepositoryDashboard', () => {
     http.expectNone('/-/api/repositories/acme/widget');
   });
 
+  it('tells its personality from the punch card its Highlights fetched, asking for it no more (FR-ARCH-05)', async () => {
+    await open('/acme/widget/pulse', '/-/api/repositories/acme/widget', WIDGET);
+    http.match(isPart).forEach((request) => request.flush({}));
+    await harness.fixture.whenStable();
+    await harness.navigateByUrl('/acme/widget');
+    await harness.fixture.whenStable();
+    // What the Overview shows besides, but neither the Highlights nor their punch card again.
+    expect(asked()).toEqual(
+      ['commit-activity', 'commits', 'issues', 'languages'].map(
+        (part) => `/-/api/repositories/acme/widget/${part}`,
+      ),
+    );
+  });
+
   it('opens the story from the home page, whose search box has no header to glide into', async () => {
     vi.spyOn(TestBed.inject(Glide), 'take').mockReturnValue(new DOMRect(10, 10, 300, 40));
     await open('/acme/widget/pulse/review', '/-/api/repositories/acme/widget', WIDGET);
@@ -328,7 +367,7 @@ describe('RepositoryDashboard', () => {
     expect(page().querySelector('app-header')).toBeNull();
   });
 
-  it("shows what keeps a story from being told as the dashboard would (FR-ACC-05)", async () => {
+  it('shows what keeps a story from being told as the dashboard would (FR-ACC-05)', async () => {
     await open('/acme/widget/pulse/review', '/-/api/repositories/acme/widget', null, 404);
     expect(page().querySelector('app-repository-review')).toBeNull();
     expect(page().querySelector('app-not-found-or-private')).not.toBeNull();

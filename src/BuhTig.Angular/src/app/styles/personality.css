@@ -1,0 +1,90 @@
+/*
+ * A dashboard's personality (§4.22), in its Overview's sidebar, for fun: its archetype with its
+ * emblem, and its scores as meters, each with its percent and its figure in words, never by
+ * length or color alone (NFR-UX-05). It fades in as it enters (§4.10).
+ */
+/* Below the sidebar's other sections, though first in its own element. */
+.side-sec.personality:first-child {
+  padding-top: 24px;
+  border-top: 1px solid var(--border-muted);
+}
+.personality h2 .label {
+  font-weight: 400;
+}
+.persona {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.persona p {
+  margin: 0;
+}
+.persona-emblem {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--fg-accent);
+  border-radius: 50%;
+  color: var(--fg-accent);
+  --icon: 26px;
+}
+.persona-name {
+  color: var(--fg-accent);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.persona-line {
+  margin: 12px 0 0;
+  line-height: 1.5;
+}
+.personality > p.muted {
+  margin: 6px 0 0;
+}
+.persona-scores {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.persona-scores p {
+  margin: 4px 0 0;
+}
+.persona-score {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.persona-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--border-muted);
+}
+.persona-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--fg-accent);
+}
+.personality > .persona-fun {
+  margin-top: 12px;
+}
+.entering .persona,
+.entering .persona-line,
+.entering .persona-scores {
+  animation: fade 0.3s 0.15s both;
+}
+@media (forced-colors: active) {
+  .persona-meter {
+    border: 1px solid CanvasText;
+  }
+  .persona-meter span {
+    background: Highlight;
+  }
+}

@@ -9,7 +9,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
@@ -80,6 +80,13 @@ const CONTRIBUTIONS: Shape = Shape {
 /// The search for a repository's open pull requests. Its stat cards and its issues and
 /// pull requests widget both count them, so the same search is cached once for both.
 const OPEN_PULLS: &str = "is:pr is:open";
+
+/// The searches for a repository's closed issues, its merged pull requests, and those closed
+/// without being merged, which its issues and pull requests widget counts (FR-REPO-06), and
+/// its archetype card reads (FR-SHARE-20).
+pub(crate) const CLOSED_ISSUES: &str = "is:issue is:closed";
+pub(crate) const MERGED_PULLS: &str = "is:pr is:merged";
+pub(crate) const CLOSED_PULLS: &str = "is:pr is:closed is:unmerged";
 
 /// `/-/api/repositories/{owner}/{repo}`: what the dashboard's header shows (FR-REPO-01),
 ///
@@ -660,16 +667,37 @@ pub async fn committers(
 /// `too_large` then says so, and there are none.
 ///
 /// Its statuses are those of [`commit_activity`].
+///
+/// With `?held=1`, it asks GitHub for no punch card: it answers with the one that the
+/// viewer's cache holds fresh, as once the Highlights have fetched it, or 204 while it holds
+/// none, so that a repository's personality tells of its nights only then (FR-ARCH-05).
 pub async fn hours(
     State(cache): State<Arc<Cache>>,
     viewer: Viewer,
     Path((owner, repo)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
 ) -> Response {
     let repository = match under(&cache, viewer, &owner, &repo).await {
         Ok(repository) => repository,
         Err(code) => return status(code),
     };
     let path = punch_card_path(&repository.name);
+    if asks_held(query.as_deref()) {
+        let held = cache
+            .held(&repository.viewer, &repository.dashboard, &path)
+            .await;
+        return match held {
+            Ok(Some(card)) => match punch_card(&card.data) {
+                Some(hours) => respond(hours),
+                None => status(StatusCode::BAD_GATEWAY),
+            },
+            Ok(None) => status(StatusCode::NO_CONTENT),
+            Err(error) => {
+                error!("cannot read a held punch card: {error}");
+                status(StatusCode::SERVICE_UNAVAILABLE)
+            }
+        };
+    }
     let card = cache
         .get(&repository.viewer, &repository.dashboard, &path)
         .await;
@@ -688,6 +716,12 @@ pub async fn hours(
         Some(hours) => respond(hours),
         None => status(StatusCode::BAD_GATEWAY),
     }
+}
+
+/// Whether a query asks for what the cache holds alone, with `held=1`.
+fn asks_held(query: Option<&str>) -> bool {
+    url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .any(|(key, value)| key == "held" && value == "1")
 }
 
 /// Whether GitHub refused to compute a statistic of a repository by author or by hour, as it
@@ -938,12 +972,9 @@ async fn issues_and_pulls(cache: &Cache, repository: &Under) -> Result<Value, St
         .query("direction", "desc");
     let (open_pulls, closed_issues, merged_pulls, closed_pulls, recent) = tokio::join!(
         count(cache, repository, OPEN_PULLS),
-        when(has_issues, count(cache, repository, "is:issue is:closed")),
-        when(has_pulls, count(cache, repository, "is:pr is:merged")),
-        when(
-            has_pulls,
-            count(cache, repository, "is:pr is:closed is:unmerged")
-        ),
+        when(has_issues, count(cache, repository, CLOSED_ISSUES)),
+        when(has_pulls, count(cache, repository, MERGED_PULLS)),
+        when(has_pulls, count(cache, repository, CLOSED_PULLS)),
         cache.get_list(&repository.viewer, &repository.dashboard, &updated, RECENT),
     );
     let open_pulls = open_pulls?;
@@ -992,7 +1023,7 @@ async fn when<T>(enabled: bool, future: impl Future<Output = T>) -> Option<T> {
 /// The search for the issues or pull requests of the repository `name`, as `owner/repo`,
 /// that `qualifiers` pick, such as `is:pr is:open`, for their count. GitHub's search counts
 /// pull requests apart from issues, in one request that returns at most one of them.
-fn search(name: &str, qualifiers: &str) -> github::Path {
+pub(crate) fn search(name: &str, qualifiers: &str) -> github::Path {
     github::Path::new(["search", "issues"])
         .expect("names are neither empty nor dots")
         .query("q", &format!("repo:{name} {qualifiers}"))
@@ -1029,7 +1060,7 @@ pub(crate) fn total(search: &Value) -> Option<u64> {
 
 /// Whether the repository has `feature`, such as `has_issues`, one that GitHub lets it turn
 /// off: unless GitHub says it is off.
-fn enabled(repository: &Value, feature: &str) -> bool {
+pub(crate) fn enabled(repository: &Value, feature: &str) -> bool {
     repository.get(feature) != Some(&Value::Bool(false))
 }
 
@@ -1420,7 +1451,7 @@ pub(crate) fn punch_card(card: &Value) -> Option<Value> {
 /// The languages' bytes as the chart shows them: the 8 with the most, most first and then
 /// by name, and the sum of the rest. `None` unless GitHub gave them by name, or nothing,
 /// as for an empty repository.
-fn shares(languages: &Value) -> Option<Value> {
+pub(crate) fn shares(languages: &Value) -> Option<Value> {
     let mut languages: Vec<(&str, u64)> = match languages {
         Value::Object(languages) => languages
             .iter()
@@ -1448,7 +1479,7 @@ fn shares(languages: &Value) -> Option<Value> {
 
 /// A contributor as the widget shows them, with their count of commits, unless GitHub
 /// left out their login or that count.
-fn contributor(contributor: &Value) -> Option<(u64, Value)> {
+pub(crate) fn contributor(contributor: &Value) -> Option<(u64, Value)> {
     let commits = contributor.get("contributions")?.as_u64()?;
     Some((
         commits,
@@ -2135,7 +2166,7 @@ mod tests {
             Api::Releases => releases(cache, visitor, names).await,
             Api::Highlights => highlights(cache, visitor, names).await,
             Api::Committers => committers(cache, visitor, names).await,
-            Api::Hours => hours(cache, visitor, names).await,
+            Api::Hours => hours(cache, visitor, names, RawQuery(None)).await,
         };
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let status = response.status();
@@ -3375,6 +3406,38 @@ mod tests {
             "{:?}",
             stub.urls()
         );
+    }
+
+    #[tokio::test]
+    async fn held_hours_are_what_the_cache_holds_alone() {
+        let stub = github();
+        let cache = cache(&stub, 30).await;
+        let held = async || {
+            let visitor = Viewer::Visitor(Visitor::of(
+                "203.0.113.1".parse().unwrap(),
+                &HeaderMap::new(),
+            ));
+            let names = Path(("acme".to_owned(), "widget".to_owned()));
+            let query = RawQuery(Some("held=1".to_owned()));
+            let response = hours(State(cache.clone()), visitor, names, query).await;
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, serde_json::from_slice::<Value>(&body).ok())
+        };
+        let punch_card = "https://api.github.com/repos/Acme/Widget/stats/punch_card".to_owned();
+
+        // Before the Highlights fetched it, nothing, and GitHub is not asked for it.
+        assert_eq!(held().await, (StatusCode::NO_CONTENT, None));
+        assert!(!stub.urls().contains(&punch_card), "{:?}", stub.urls());
+
+        let (status, hours) = ask(&cache, Api::Hours, "acme", "widget").await;
+        assert_eq!(status, StatusCode::OK);
+        let asked = stub.urls().len();
+        assert_eq!(held().await, (StatusCode::OK, Some(hours)));
+        assert_eq!(stub.urls().len(), asked);
     }
 
     #[test]

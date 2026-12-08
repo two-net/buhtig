@@ -7,6 +7,8 @@ import { RepositoryData } from '../dashboard/data';
 import { OPEN_ON_GITHUB, SHARE } from '../dashboard/messages';
 import { CommitActivity, Highlights, Repository, Stats } from '../dashboard/resources';
 import { Clock } from '../format/clock';
+import { CARD_CHOICE } from '../milestones/messages';
+import { ARCHETYPE_CARD } from '../personality/messages';
 import { Resource } from '../search/parse';
 import { Playful } from '../surprise/playful';
 import { Load } from '../widget/load';
@@ -216,6 +218,8 @@ describe('RepositoryHead, posting with Share (FR-SHARE-18)', () => {
   const stats = signal<Load<Stats>>({ status: 'loading' });
   const activity = signal<Load<CommitActivity>>({ status: 'loading' });
   const highlights = signal<Load<Highlights>>({ status: 'loading' });
+  /** What its personality reads besides. */
+  const issues = signal<Load<never>>({ status: 'loading' });
   /** How often the head asked the dashboard for each part, which loads it if no tab has. */
   const asked = { activity: 0, highlights: 0 };
 
@@ -223,6 +227,7 @@ describe('RepositoryHead, posting with Share (FR-SHARE-18)', () => {
     stats.set({ status: 'ready', data: { ...STATS, stars: 1234 } });
     activity.set({ status: 'loading' });
     highlights.set({ status: 'loading' });
+    issues.set({ status: 'loading' });
     Object.assign(asked, { activity: 0, highlights: 0 });
     const loader = <T>(state: Signal<Load<T>>) => ({ state, retry: () => {} });
     TestBed.configureTestingModule({
@@ -238,6 +243,9 @@ describe('RepositoryHead, posting with Share (FR-SHARE-18)', () => {
             stats: () => loader(stats),
             contributors: () => loader(signal({ status: 'empty' })),
             releases: () => loader(signal({ status: 'empty' })),
+            languages: () => loader(signal({ status: 'empty' })),
+            issues: () => loader(issues),
+            heldHours: () => loader(signal({ status: 'ready', data: undefined })),
             activity: () => {
               asked.activity++;
               return loader(activity);
@@ -295,6 +303,24 @@ describe('RepositoryHead, posting with Share (FR-SHARE-18)', () => {
     highlights.set({ status: 'ready', data: { commits: 567, activeWeeks: 40 } as Highlights });
     await fixture.whenStable();
     expect(posted()).toBe("Acme/Widget's last 52 weeks: 567 commits, in 40 of 52 weeks");
+  });
+
+  it('offers its archetype card once all that its personality reads has settled (FR-SHARE-20)', async () => {
+    const choices = () =>
+      [...element().querySelectorAll(`[role="radiogroup"][aria-label="${CARD_CHOICE}"] label`)].map(
+        (option) => option.textContent?.trim(),
+      );
+    await share();
+    // Its personality reads its commit activity, as the line does, and asks for it once.
+    expect(asked).toEqual({ activity: 1, highlights: 1 });
+    expect(choices()).toEqual([]);
+    activity.set({ status: 'ready', data: { weeks: [], total: 567 } });
+    highlights.set({ status: 'error', failure: 'github' });
+    await fixture.whenStable();
+    expect(choices()).toEqual([]);
+    issues.set({ status: 'error', failure: 'github' });
+    await fixture.whenStable();
+    expect(choices()).toContain(ARCHETYPE_CARD);
   });
 
   it('posts nothing of a private repository, nor asks for what it would tell', async () => {

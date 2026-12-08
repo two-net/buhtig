@@ -9,6 +9,11 @@ import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
 import { isAnniversary, latest } from '../milestones/milestones';
 import { organizationMilestonesOf } from '../milestones/of-dashboard';
+import {
+  OrganizationParts,
+  organizationParts,
+  shownOrganization,
+} from '../personality/organization';
 import { Resource, dashboardPath } from '../search/parse';
 import { Playful } from '../surprise/playful';
 import { SeasonArt } from '../surprise/season';
@@ -80,6 +85,7 @@ import { ON_GITHUB_SINCE, VERIFIED, membersLabelOf } from './messages';
         [roast]="roast()"
         [highlights]="highlights()"
         [milestone]="milestone()"
+        [archetype]="archetype()"
         [line]="line()"
         (refreshed)="refreshed.emit()"
         (shared)="shared()"
@@ -157,10 +163,39 @@ export class OrganizationHead {
     }),
   );
 
-  /** Loads what the line tells, as Share opens, unless a tab has already. */
+  /**
+   * What its personality reads, whose archetype card Share offers (FR-SHARE-20), once Share has
+   * opened. Its Overview loads them anyway, and other tabs its stat cards.
+   */
+  private readonly personalityParts = signal<OrganizationParts | undefined>(undefined);
+
+  /**
+   * Its personality, once all that it reads has loaded or failed, but only of its public
+   * repositories, all of them: a token user also sees private and internal ones, which the card,
+   * of the shared cache, does not (FR-ORG-09), and a list cut short is not all of them (FR-ORG-08).
+   */
+  protected readonly archetype = computed(() => {
+    const [parts, stats] = [this.personalityParts(), readyData(this.stats.state())];
+    if (
+      parts === undefined ||
+      stats === undefined ||
+      stats.private + stats.internal > 0 ||
+      stats.truncated
+    ) {
+      return undefined;
+    }
+    return shownOrganization(this.organization(), parts, this.clock.now())?.told;
+  });
+
+  /**
+   * Loads what the line tells, as Share opens, unless a tab has already, and what the personality
+   * reads, but not on the Highlights, where Share offers their own card instead.
+   */
   protected shared(): void {
     if (this.highlights()) {
       this.highlightsLoader.set(this.data.highlights());
+    } else {
+      this.personalityParts.set(organizationParts(this.data));
     }
   }
 

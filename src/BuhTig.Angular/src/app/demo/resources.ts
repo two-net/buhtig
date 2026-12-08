@@ -146,6 +146,11 @@ export class DemoResources implements Pick<Resources, keyof Resources> {
     return this.part(owner, repo, ({ hours }) => hours);
   }
 
+  /** The demo holds all its data, its punch cards too. */
+  heldHours(owner: string, repo: string): Observable<Hours | undefined> {
+    return this.hours(owner, repo);
+  }
+
   organizationHighlights(org: string): Observable<OrganizationHighlights> {
     return this.whole(org, ({ highlights }) => highlights);
   }

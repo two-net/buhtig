@@ -42,6 +42,7 @@ const WIDGET: ListedRepository = {
   forks: 30,
   openIssuesAndPullRequests: 1_204,
   pushedAt: new Date('2026-10-20T08:00:00Z'),
+  createdAt: undefined,
   fork: false,
   archived: false,
   visibility: 'public',

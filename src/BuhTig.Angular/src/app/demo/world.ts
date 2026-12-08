@@ -63,6 +63,15 @@ interface Spec {
   archived?: boolean;
   template?: boolean;
   fork?: boolean;
+  /**
+   * When its commits land, if not mostly on weekdays and in the daytime: mostly at weekends, or
+   * at night, which its personality tells (§4.22).
+   */
+  rhythm?: 'weekend' | 'night';
+  /** Whether its code is spread over its languages, rather than mostly in its primary one. */
+  even?: boolean;
+  /** Whether one contributor made nearly all of its commits. */
+  solo?: boolean;
 }
 
 // prettier-ignore
@@ -71,7 +80,7 @@ const CATALOGUE: Spec[] = [
   { name: 'catapult', description: 'Launches builds across many machines at once.', language: 'Rust', others: ['Shell', 'Dockerfile'], topics: ['rust', 'build', 'distributed'], stars: 5320, created: 1490, pushed: 0.6, pace: 'busy', releases: 37, license: 'Apache-2.0' },
   { name: 'magnet', description: 'Pulls logs from everywhere into one place.', language: 'Go', others: ['Shell', 'Makefile'], topics: ['go', 'logging', 'observability'], stars: 3100, created: 1810, pushed: 2, pace: 'busy', releases: 24, license: 'Apache-2.0' },
   { name: 'anvil', description: 'Heavy-duty load testing. Archived: use catapult instead.', language: 'Go', others: ['Shell'], topics: ['go', 'load-testing'], stars: 2210, created: 3020, pushed: 640, pace: 'none', releases: 18, license: 'MIT', archived: true },
-  { name: 'spring', description: 'Animation primitives for dashboards.', language: 'TypeScript', others: ['CSS'], topics: ['typescript', 'animation', 'ui'], stars: 1880, created: 1120, pushed: 5, pace: 'steady', releases: 21, license: 'MIT' },
+  { name: 'spring', description: 'Animation primitives for dashboards.', language: 'TypeScript', others: ['CSS'], topics: ['typescript', 'animation', 'ui'], stars: 1880, created: 1120, pushed: 5, pace: 'steady', releases: 21, license: 'MIT', rhythm: 'weekend' },
   { name: 'lantern', description: 'Lights up slow queries in your database.', language: 'Python', others: ['SQL', 'Shell'], topics: ['python', 'database', 'performance'], stars: 1420, created: 1300, pushed: 9, pace: 'steady', releases: 14, license: 'BSD-3-Clause' },
   { name: 'compass', description: 'Finds the shortest path through a dependency graph.', language: 'Rust', others: [], topics: ['rust', 'graphs', 'dependencies'], stars: 980, created: 990, pushed: 3, pace: 'busy', releases: 11, license: 'MIT' },
   { name: 'beacon', description: 'Health checks that page the right person.', language: 'Go', others: ['Dockerfile'], topics: ['go', 'monitoring'], stars: 760, created: 870, pushed: 18, pace: 'steady', releases: 9, license: 'Apache-2.0' },
@@ -85,9 +94,9 @@ const CATALOGUE: Spec[] = [
   { name: 'rocket-docs', description: 'The documentation site of rocket.', language: 'TypeScript', others: ['CSS', 'JavaScript'], topics: ['docs', 'rocket'], stars: 140, created: 1500, pushed: 4, pace: 'steady', releases: 0, license: 'CC-BY-4.0' },
   { name: 'old-cli', description: 'The command line tool before rocket had one. Archived.', language: 'Ruby', others: ['Shell'], topics: ['cli', 'ruby'], stars: 140, created: 2700, pushed: 1200, pace: 'none', releases: 12, license: 'MIT', archived: true },
   { name: 'parachute', description: 'Safe rollbacks for iOS releases.', language: 'Swift', others: [], topics: ['ios', 'swift', 'releases'], stars: 120, created: 420, pushed: 70, pace: 'quiet', releases: 4, license: 'MIT' },
-  { name: 'toolbox', description: 'Scripts the team runs every day.', language: 'Shell', others: ['Python'], topics: ['scripts', 'automation'], stars: 85, created: 1900, pushed: 33, pace: 'quiet', releases: 0 },
-  { name: 'benchmarks', description: 'Benchmarks of rocket and catapult, run each night.', language: 'Python', others: ['Shell'], topics: ['benchmarks', 'performance'], stars: 64, created: 800, pushed: 6, pace: 'steady', releases: 0, license: 'MIT' },
-  { name: 'website', description: 'The Acme website.', language: 'TypeScript', others: ['CSS', 'HTML'], topics: ['website'], stars: 52, created: 290, pushed: 8, pace: 'steady', releases: 0 },
+  { name: 'toolbox', description: 'Scripts the team runs every day.', language: 'Shell', others: ['Python'], topics: ['scripts', 'automation'], stars: 85, created: 1900, pushed: 33, pace: 'quiet', releases: 0, solo: true },
+  { name: 'benchmarks', description: 'Benchmarks of rocket and catapult, run each night.', language: 'Python', others: ['Shell'], topics: ['benchmarks', 'performance'], stars: 64, created: 800, pushed: 6, pace: 'steady', releases: 0, license: 'MIT', rhythm: 'night' },
+  { name: 'website', description: 'The Acme website.', language: 'TypeScript', others: ['CSS', 'HTML', 'JavaScript', 'Shell'], topics: ['website'], stars: 52, created: 290, pushed: 8, pace: 'steady', releases: 0, even: true },
   { name: 'blueprint', description: 'Architecture decisions, written down.', language: undefined, others: [], topics: ['docs', 'architecture'], stars: 31, created: 1250, pushed: 120, pace: 'quiet', releases: 0, license: 'CC-BY-4.0' },
   { name: 'yaml-stream', description: 'A fork of a YAML parser, which reads as it streams.', language: 'Rust', others: [], topics: ['rust', 'yaml', 'parser'], stars: 12, created: 330, pushed: 160, pace: 'quiet', releases: 0, license: 'MIT', fork: true },
   { name: 'sandbox', description: 'A place to try things out.', language: 'JavaScript', others: ['HTML'], topics: [], stars: 9, created: 95, pushed: 40, pace: 'quiet', releases: 0 },
@@ -111,6 +120,10 @@ const PULLS = ['Retry with backoff in the fetch client', 'Fix an off-by-one in p
 const DAY_WEIGHTS = [0.25, 1.2, 1.3, 1.3, 1.2, 1, 0.3];
 // prettier-ignore
 const HOUR_WEIGHTS = [0.1, 0.05, 0.03, 0.02, 0.02, 0.05, 0.2, 0.5, 1, 1.4, 1.6, 1.5, 1, 1.3, 1.6, 1.6, 1.4, 1.1, 0.7, 0.5, 0.5, 0.4, 0.3, 0.2];
+/** As often, of a repository whose rhythm is at weekends, or at night. */
+const WEEKEND_DAY_WEIGHTS = [1.6, 0.5, 0.5, 0.5, 0.5, 0.6, 1.8];
+// prettier-ignore
+const NIGHT_HOUR_WEIGHTS = [1.4, 1.2, 1, 0.8, 0.6, 0.4, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.3, 0.4, 0.6, 1, 1.3];
 
 /** All that the dashboards of one of the demo's repositories show of it. */
 export interface SampleRepository {
@@ -237,16 +250,19 @@ function makeRepository(spec: Spec, now: number, starts: number[], logins: strin
   const counts = weeksOf(spec, starts, createdAt, pushedAt, random('weeks'));
   const weeks: Week[] = counts.map((commits, i) => ({ start: new Date(starts[i]), commits }));
   const total = sum(counts);
-  const weekdays = spread(total, DAY_WEIGHTS, random('weekdays'));
+  const days = spec.rhythm === 'weekend' ? WEEKEND_DAY_WEIGHTS : DAY_WEIGHTS;
+  const weekdays = spread(total, days, random('weekdays'));
   const figures = random('figures');
   const forks = Math.round(spec.stars * (0.03 + figures() * 0.15));
   const watchers = Math.max(1, Math.round(spec.stars * (0.006 + figures() * 0.02)));
   const root = Math.sqrt(spec.stars + 1);
   const openIssues = Math.round(root * (spec.archived ? 0.1 : 0.2 + figures() * 0.5));
   const openPullRequests = Math.round(root * (spec.archived ? 0 : 0.03 + figures() * 0.12));
-  const closedIssues = Math.round(openIssues * (6 + figures() * 14) + root * 2);
+  // About three in four to nineteen in twenty issues closed, and as many pull requests merged of
+  // those closed, as of projects on GitHub: some more than nine in ten, which makes Bug Hunters.
+  const closedIssues = Math.round(openIssues * (2 + figures() * 10) + root * 0.5);
   const merged = Math.round(root * (3 + figures() * 9));
-  const unmerged = Math.round(merged * (0.08 + figures() * 0.2));
+  const unmerged = Math.round(merged * (0.08 + figures() * 0.4));
   const people = contributorsOf(spec, total, logins, random('people'));
   const releases = releasesOf(spec, createdAt, pushedAt, random('releases'));
   const name = `${SAMPLE_ORGANIZATION}/${spec.name}`;
@@ -269,6 +285,7 @@ function makeRepository(spec: Spec, now: number, starts: number[], logins: strin
       forks,
       openIssuesAndPullRequests: openIssues + openPullRequests,
       pushedAt: new Date(pushedAt),
+      createdAt: new Date(createdAt),
       fork: spec.fork === true,
       archived: spec.archived === true,
       visibility: 'public',
@@ -308,7 +325,7 @@ function makeRepository(spec: Spec, now: number, starts: number[], logins: strin
     releases: { releases: releases.slice(0, 5), count: releases.length },
     highlights: highlightsOf(weeks, total, weekdays, releases),
     committers: committersOf(people.logins, total, random('committers')),
-    hours: hoursOf(people.contributors.contributors, random('hours')),
+    hours: hoursOf(spec, people.contributors.contributors, random('hours')),
   } satisfies SampleRepository;
 }
 
@@ -358,11 +375,16 @@ function languagesOf(spec: Spec, random: () => number): Languages {
   }
   const total = Math.round(40_000 + Math.sqrt(spec.stars) * (20_000 + random() * 60_000));
   let left = total;
-  const languages = [spec.language, ...spec.others].map((name, i, all) => {
+  const names = [spec.language, ...spec.others];
+  // Spread evenly, each `1 / (i + 2)` of the whole, or else mostly in the primary language.
+  const even = names.map((_, i) => 1 / (i + 2));
+  const languages = names.map((name, i, all) => {
     const bytes =
       i === all.length - 1
         ? left
-        : Math.round(left * (i === 0 ? 0.6 + random() * 0.3 : 0.5 + random() * 0.3));
+        : spec.even
+          ? Math.round((total * even[i]) / sum(even))
+          : Math.round(left * (i === 0 ? 0.6 + random() * 0.3 : 0.5 + random() * 0.3));
     left -= bytes;
     return { name, bytes };
   });
@@ -379,15 +401,19 @@ function contributorsOf(
   logins: string[],
   random: () => number,
 ): { contributors: Contributors; logins: string[] } {
-  const count = Math.min(logins.length, Math.max(2, Math.round(Math.sqrt(spec.stars) / 2)));
+  // One contributor makes nearly all commits of a solo repository, and one other a few.
+  const count = spec.solo
+    ? 2
+    : Math.min(logins.length, Math.max(2, Math.round(Math.sqrt(spec.stars) / 2)));
   const chosen = shuffled(logins, random).slice(0, count);
   const all = Math.max(total, 20) * (2 + random() * 3);
+  const others = spec.solo ? 30 : 1;
   const contributors: Contributor[] = chosen
     .map((login, i) => ({
       login,
       avatarUrl: undefined,
       url: undefined,
-      commits: Math.max(1, Math.round(all / (i + 1.5) ** 1.3)),
+      commits: Math.max(1, Math.round(all / (i + 1.5) ** 1.3 / (i === 0 ? 1 : others))),
     }))
     .sort((a, b) => b.commits - a.commits || a.login.localeCompare(b.login));
   return {
@@ -538,10 +564,15 @@ function committersOf(logins: string[], total: number, random: () => number): Co
 }
 
 /** When the contributors' commits were made, by day of the week and hour of the day. */
-function hoursOf(contributors: Contributor[], random: () => number): Hours {
+function hoursOf(spec: Spec, contributors: Contributor[], random: () => number): Hours {
   const commits = sum(contributors.map(({ commits }) => commits));
-  const byDay = spread(commits, DAY_WEIGHTS, random);
-  const hours = byDay.map((count) => spread(count, HOUR_WEIGHTS, random));
+  const byDay = spread(
+    commits,
+    spec.rhythm === 'weekend' ? WEEKEND_DAY_WEIGHTS : DAY_WEIGHTS,
+    random,
+  );
+  const hourWeights = spec.rhythm === 'night' ? NIGHT_HOUR_WEIGHTS : HOUR_WEIGHTS;
+  const hours = byDay.map((count) => spread(count, hourWeights, random));
   let peak: Hours['peak'];
   hours.forEach((day, d) =>
     day.forEach((count, hour) => {
@@ -550,7 +581,7 @@ function hoursOf(contributors: Contributor[], random: () => number): Hours {
       }
     }),
   );
-  const byHour = HOUR_WEIGHTS.map((_, hour) => sum(hours.map((day) => day[hour])));
+  const byHour = hourWeights.map((_, hour) => sum(hours.map((day) => day[hour])));
   const day = byDay.indexOf(Math.max(...byDay));
   const hour = byHour.indexOf(Math.max(...byHour));
   return {

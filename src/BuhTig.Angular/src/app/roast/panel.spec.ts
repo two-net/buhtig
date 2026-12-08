@@ -278,6 +278,7 @@ describe('OrganizationRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
         forks: 0,
         openIssuesAndPullRequests: 0,
         pushedAt: undefined,
+        createdAt: undefined,
         fork: false,
         archived: false,
         visibility: 'public',

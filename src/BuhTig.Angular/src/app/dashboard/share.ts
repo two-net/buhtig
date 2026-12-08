@@ -23,6 +23,13 @@ import {
   milestoneText,
 } from '../milestones/messages';
 import { Milestone } from '../milestones/milestones';
+import {
+  ARCHETYPE_CARD,
+  NO_ARCHETYPE_CARD,
+  Told,
+  archetypeAlt,
+  archetypePostLine,
+} from '../personality/messages';
 import { Toasts } from '../toast/toasts';
 import { CardColors } from './card-colors';
 import { Colors, Mode, SEEDS, STYLES, Style, colorQuery, themeName } from './card-theme';
@@ -139,8 +146,11 @@ const NO_EMBEDS = 'meta[name="buhtig-embeds"][content="off"]';
 /** What is loaded of an image: it is loading, shown, or missing, as when the server has none. */
 type Loading = 'loading' | 'shown' | 'missing';
 
-/** Which of a dashboard's cards is offered: its summary card, or that of its latest milestone. */
-type Chosen = 'dashboard' | 'milestone';
+/**
+ * Which of a dashboard's cards is offered: its summary card, that of its latest milestone, or that
+ * of its archetype.
+ */
+type Chosen = 'dashboard' | 'milestone' | 'archetype';
 
 /** How long the card's look stays the same before its PNG is fetched for the share sheet. */
 const SHEET_FILE_DELAY_MS = 300;
@@ -174,6 +184,10 @@ let count = 0;
  * While a public dashboard has a recent milestone, it offers the milestone's card too, to choose
  * instead of the summary card (FR-SHARE-17): large alone, to copy and download alone, since the
  * milestone is soon no longer recent, and the badge stays.
+ *
+ * Once a public dashboard's personality is known, it offers its archetype card too, to choose
+ * instead (FR-SHARE-20): in landscape or in portrait, to copy and download alone, since the server
+ * has it only while what it reads is fresh, and the badge stays.
  *
  * Of a public resource, it also offers to post the link with a line that tells of the card
  * offered (FR-SHARE-18): as text to copy, on X, Bluesky or LinkedIn by plain links, which load
@@ -235,9 +249,9 @@ let count = 0;
             <div class="share-head">
               <span class="share-label" [id]="id + '-card'">{{ CARD }}</span>
               <div class="share-segs">
-                @if (offersMilestone()) {
+                @if (choices().length > 1) {
                   <div class="seg" role="radiogroup" [attr.aria-label]="CARD_CHOICE">
-                    @for (option of choices; track option.chosen) {
+                    @for (option of choices(); track option.chosen) {
                       <label>
                         <input
                           type="radio"
@@ -471,6 +485,11 @@ export class Share {
    */
   readonly milestone = input<Milestone | undefined>(undefined);
   /**
+   * The dashboard's personality, whose archetype card to offer too (FR-SHARE-20), once it is
+   * known, of its public figures alone.
+   */
+  readonly archetype = input<Told | undefined>(undefined);
+  /**
    * The line that tells of the dashboard, or of its Highlights on them, to post with its link
    * (FR-SHARE-18), from its public figures alone; or else, of a public resource, its name.
    */
@@ -498,23 +517,50 @@ export class Share {
       !this.compared(),
   );
 
+  /**
+   * Whether the archetype's card is offered, as it is of a dashboard with a card of its own whose
+   * personality is known, but not on its Highlights, whose own card is offered instead.
+   */
+  protected readonly offersArchetype = computed(
+    () =>
+      this.archetype() !== undefined &&
+      this.card() !== undefined &&
+      !this.highlights() &&
+      !this.compared(),
+  );
+
+  /** The cards to choose from: the summary card, and those of the others offered. */
+  protected readonly choices = computed(() =>
+    this.allChoices.filter(
+      ({ chosen }) =>
+        chosen === 'dashboard' ||
+        (chosen === 'milestone' && this.offersMilestone()) ||
+        (chosen === 'archetype' && this.offersArchetype()),
+    ),
+  );
+
   /** Which card was last chosen. */
   protected readonly chosen = signal<Chosen>('dashboard');
 
-  /** Which card is offered: as chosen, or the summary card if the milestone's is not offered. */
-  protected readonly offered = computed<Chosen>(() =>
-    this.offersMilestone() ? this.chosen() : 'dashboard',
-  );
+  /** Which card is offered: as chosen, or the summary card if the one chosen is not offered. */
+  protected readonly offered = computed<Chosen>(() => {
+    const chosen = this.chosen();
+    return this.choices().some((option) => option.chosen === chosen) ? chosen : 'dashboard';
+  });
 
   /**
    * Where the card offered is below `/-/card`: the page's path, such as `/owner/repo/pulse` for
-   * Highlights, or `/-/milestone/owner/repo` for the milestone's, with the names as the page asked
-   * the server for them; or `undefined` if there is no card to offer.
+   * Highlights, `/-/milestone/owner/repo` for the milestone's, or `/-/archetype/owner/repo` for the
+   * archetype's, with the names as the page asked the server for them; or `undefined` if there is
+   * no card to offer.
    */
   private readonly cardPath = computed(() => {
     const card = this.card();
     if (card !== undefined && this.offered() === 'milestone') {
       return `/-/milestone${card}`;
+    }
+    if (card !== undefined && this.offered() === 'archetype') {
+      return `/-/archetype${card}`;
     }
     if (card === undefined || !this.highlights() || this.compared()) {
       return card;
@@ -554,12 +600,12 @@ export class Share {
 
   /**
    * The layouts the card comes in: none to choose from of a comparison's or a milestone's, which
-   * are large.
+   * are large, and landscape or portrait of Highlights' and an archetype's.
    */
   protected readonly layouts = computed(() =>
     this.compared() || this.offered() === 'milestone'
       ? []
-      : this.highlights()
+      : this.highlights() || this.offered() === 'archetype'
         ? HIGHLIGHTS_LAYOUTS
         : DASHBOARD_LAYOUTS,
   );
@@ -600,7 +646,9 @@ export class Share {
         ? NO_HIGHLIGHTS_CARD
         : this.offered() === 'milestone'
           ? NO_MILESTONE_CARD
-          : NO_CARD,
+          : this.offered() === 'archetype'
+            ? NO_ARCHETYPE_CARD
+            : NO_CARD,
   );
 
   /** Whether the instance lets other sites show its cards and badges (FR-SHARE-10). */
@@ -621,6 +669,10 @@ export class Share {
     const milestone = this.milestone();
     if (milestone !== undefined && this.offered() === 'milestone') {
       return milestoneCardAlt(this.kind(), name, milestone);
+    }
+    const archetype = this.archetype();
+    if (archetype !== undefined && this.offered() === 'archetype') {
+      return archetypeAlt(`${this.kind()} ${name}`, archetype);
     }
     return this.highlights() ? highlightsCardAlt(this.kind(), name) : cardAlt(this.kind(), name);
   });
@@ -709,12 +761,18 @@ export class Share {
   /**
    * The code that shows the card on another site, linked to the dashboard, in the layout and, but
    * for the code that follows the reader's system, in the theme and the mode; or `undefined` if
-   * there is no card to show there, as of Highlights or a milestone, whose card the server soon no
-   * longer has.
+   * there is no card to show there, as of Highlights, a milestone or an archetype, whose card the
+   * server soon no longer has.
    */
   protected readonly cardCode = computed(() => {
     const card = this.card();
-    if (card === undefined || !this.embeds || this.highlights() || this.offered() === 'milestone') {
+    if (
+      card === undefined ||
+      !this.embeds ||
+      this.highlights() ||
+      this.offered() === 'milestone' ||
+      this.offered() === 'archetype'
+    ) {
       return undefined;
     }
     const theme = this.theme();
@@ -752,7 +810,8 @@ export class Share {
   /**
    * The line posted with the link (FR-SHARE-18), which tells of the card offered: of a comparison,
    * a line that calls neither side better (FR-COMP-06), of a milestone's card, the milestone as
-   * the dashboard calls it out, and else the dashboard's own. `undefined` without a card, as of a
+   * the dashboard calls it out, of an archetype's, the archetype and its figure (FR-SHARE-20), and
+   * else the dashboard's own. `undefined` without a card, as of a
    * private resource, which nothing may tell of but its link.
    */
   protected readonly postLine = computed(() => {
@@ -766,6 +825,10 @@ export class Share {
     const milestone = this.milestone();
     if (milestone !== undefined && this.offered() === 'milestone') {
       return milestoneLine(name, milestoneText(milestone, this.clock.now()));
+    }
+    const archetype = this.archetype();
+    if (archetype !== undefined && this.offered() === 'archetype') {
+      return archetypePostLine(name, archetype);
     }
     return this.line() ?? plainLine(name);
   });
@@ -793,9 +856,10 @@ export class Share {
     { theme: 'custom', label: THEMES.custom },
   ];
 
-  protected readonly choices: { chosen: Chosen; label: string }[] = [
+  private readonly allChoices: { chosen: Chosen; label: string }[] = [
     { chosen: 'dashboard', label: DASHBOARD_CARD },
     { chosen: 'milestone', label: MILESTONE_CARD },
+    { chosen: 'archetype', label: ARCHETYPE_CARD },
   ];
 
   protected readonly modes: { mode: Mode; label: string }[] = [
@@ -886,8 +950,8 @@ export class Share {
    * The name a downloaded card is saved under, after its theme, such as `owner-repo-dark.png`,
    * `owner-repo-compact-contrast-dark.png` if compact, `owner-repo-custom.png` in the user's own
    * colors, `owner-repo-highlights-portrait-light.png` of Highlights in portrait,
-   * `owner-repo-milestone-light.png` of a milestone, or `owner-repo-vs-other-repo-light.png` of a
-   * comparison.
+   * `owner-repo-milestone-light.png` of a milestone, `owner-repo-archetype-portrait-light.png` of
+   * an archetype in portrait, or `owner-repo-vs-other-repo-light.png` of a comparison.
    */
   protected file(extension: 'png' | 'svg'): string {
     const layout = this.offeredLayout() === 'large' ? '' : `-${this.offeredLayout()}`;
@@ -896,8 +960,8 @@ export class Share {
     const name = this.name();
     const saved = typeof name === 'string' ? name : `${name[0]}-vs-${name[1]}`;
     const highlights = this.highlights() && !this.compared() ? '-highlights' : '';
-    const milestone = this.offered() === 'milestone' ? '-milestone' : '';
-    return `${saved.replaceAll('/', '-')}${highlights}${milestone}${layout}-${named}.${extension}`;
+    const other = this.offered() === 'dashboard' ? '' : `-${this.offered()}`;
+    return `${saved.replaceAll('/', '-')}${highlights}${other}${layout}-${named}.${extension}`;
   }
 
   /** What a card's URL adds to choose the layout: nothing for the large card. */

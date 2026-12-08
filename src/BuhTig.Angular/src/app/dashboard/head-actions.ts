@@ -3,6 +3,7 @@ import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
 import { Milestone } from '../milestones/milestones';
+import { Told } from '../personality/messages';
 import { LOAD_PAGE } from '../preload/preload';
 import { RoastToggle } from '../roast/toggle';
 import { Resource } from '../search/parse';
@@ -45,6 +46,7 @@ import { Share } from './share';
           [card]="card()"
           [highlights]="highlights()"
           [milestone]="milestone()"
+          [archetype]="archetype()"
           [line]="line()"
           (opened)="shared.emit()"
         />
@@ -77,6 +79,8 @@ export class HeadActions {
   readonly highlights = input(false);
   /** The dashboard's latest recent milestone, whose card Share offers too (FR-SHARE-17). */
   readonly milestone = input<Milestone | undefined>(undefined);
+  /** The dashboard's personality, whose archetype card Share offers too (FR-SHARE-20). */
+  readonly archetype = input<Told | undefined>(undefined);
   /** The line that Share posts with the link, of the dashboard's public figures (FR-SHARE-18). */
   readonly line = input<string | undefined>(undefined);
   readonly refreshed = output();

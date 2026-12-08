@@ -19,6 +19,7 @@ use crate::accounts::is_account_name;
 use crate::cache::Cache;
 use crate::github::List;
 use crate::organizations::{REPOSITORY_FIELDS, language_counts, repositories_path};
+use crate::personality;
 use crate::repositories::{
     self, Week, activity_weeks, busiest_week, busiest_weekday, is_repository_name, punch_hours,
     weekdays,
@@ -31,9 +32,6 @@ const ORGANIZATIONS: usize = 4;
 
 /// The fewest commits that a share of them is told of, lest a handful make a habit.
 const MIN_COMMITS: u64 = 20;
-
-/// The hours of the night, from 22:00 to 06:00, in each committer's local time.
-const NIGHT: [usize; 8] = [22, 23, 0, 1, 2, 3, 4, 5];
 
 /// The least share of commits made at night, on weekends, or on the busiest day of the week,
 /// and of repositories in the top language, that is worth telling. Each is well above what
@@ -175,18 +173,14 @@ pub async fn organization(State(cache): State<Arc<Cache>>, Path(org): Path<Strin
 /// of its punch card, if any.
 fn repository_insight(weeks: &[Week], hours: Option<&[[u64; 24]; 7]>) -> Option<Value> {
     if let Some(hours) = hours {
-        let commits: u64 = hours.iter().flatten().sum();
-        let night: u64 = hours
-            .iter()
-            .map(|day| NIGHT.iter().map(|hour| day[*hour]).sum::<u64>())
-            .sum();
+        // From 22:00 to 06:00, as The Night Owl counts them (FR-ARCH-05).
+        let (night, commits) = personality::night(hours);
         if let Some(share) = share(night, commits).filter(|share| *share >= NIGHT_SHARE) {
             return Some(json!({ "kind": "night", "share": share }));
         }
     }
     if let Some(days) = weekdays(weeks) {
-        let commits: u64 = days.iter().sum();
-        let weekend = days[0].saturating_add(days[6]);
+        let (weekend, commits) = personality::weekend(&days);
         if let Some(share) = share(weekend, commits).filter(|share| *share >= WEEKEND_SHARE) {
             return Some(json!({ "kind": "weekend", "share": share }));
         }

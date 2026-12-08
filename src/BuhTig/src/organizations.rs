@@ -176,7 +176,8 @@ pub async fn stats(
 /// ```json
 /// {"repositories": [{"name": "widget", "description": …, "language": "Rust" | null,
 ///   "topics": ["widgets", …], "stars": …, "forks": …, "open_issues_and_pull_requests": …,
-///   "pushed_at": …, "fork": false, "archived": false, "visibility": "public"}]}
+///   "pushed_at": …, "created_at": …, "fork": false, "archived": false,
+///   "visibility": "public"}]}
 /// ```
 ///
 /// The repositories are those that [`stats`] figures over, in the order GitHub gives them,
@@ -918,7 +919,7 @@ fn time(data: &Value, key: &str) -> Option<DateTimeUtc> {
 }
 
 /// The repository's name, without the organization's, if it can be a repository's.
-fn repository_name(repository: &Value) -> Option<&str> {
+pub(crate) fn repository_name(repository: &Value) -> Option<&str> {
     text(repository, "name").filter(|name| is_repository_name(name))
 }
 
@@ -936,6 +937,7 @@ fn row(repository: &Value) -> Option<Value> {
         "forks": figure("forks_count"),
         "open_issues_and_pull_requests": figure("open_issues_count"),
         "pushed_at": text(repository, "pushed_at"),
+        "created_at": text(repository, "created_at"),
         "fork": flag("fork"),
         "archived": flag("archived"),
         "visibility": visibility(repository),
@@ -1619,6 +1621,7 @@ mod tests {
                 "forks": figures[1],
                 "open_issues_and_pull_requests": figures[2],
                 "pushed_at": null,
+                "created_at": null,
                 "fork": false,
                 "archived": false,
                 "visibility": "public",
@@ -1628,6 +1631,7 @@ mod tests {
         widget["description"] = json!("Widgets");
         widget["topics"] = json!(["widgets", "rust"]);
         widget["pushed_at"] = json!("2026-10-20T08:00:00Z");
+        widget["created_at"] = json!("2015-03-01T10:00:00Z");
         let mut gadget = expected("gadget", Some("TypeScript"), [300, 12, 5]);
         gadget["fork"] = json!(true);
         let mut sprocket = expected("sprocket", Some("Rust"), [45, 3, 0]);

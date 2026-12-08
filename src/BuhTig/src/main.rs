@@ -14,6 +14,7 @@ mod housekeeping;
 mod milestones;
 mod navigation;
 mod organizations;
+mod personality;
 mod preview;
 mod recent;
 mod repositories;

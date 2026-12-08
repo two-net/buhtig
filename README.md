@@ -80,6 +80,17 @@ is drawn from what the shared cache holds, however old, and never asks GitHub, a
 the cache holds no recent milestone. Share, on the dashboard, offers it while it lasts, instead
 of the summary card if you choose, to copy or download, with no code for READMEs.
 
+A public dashboard also has an archetype card of its personality, for fun:
+`/-/card/-/archetype/{owner}/{repo}` or `/-/card/-/archetype/{org}`. It shows the archetype, such
+as The Machine, with its emblem and its number in the set ("No. 7 of 11"), the figure it comes
+from, the others that hold, and the scores as labelled bars, and names no one. It takes
+`?theme=`, colors of your own, `?format=png` and `?layout=portrait`, for a story. It is drawn by
+the same rules as the dashboard's Personality section, from what BuhTig fetched for the dashboard
+within `cache.ttl`, and never asks GitHub, so it is 404 unless someone has opened the dashboard
+lately. Share, on the dashboard, offers it instead of the summary card if you choose, to copy or
+download, with no code for READMEs, and posts it as "acme/rocket is The Machine: commits in 50 of
+the last 52 weeks".
+
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
 either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
 For a public dashboard, it also posts the link with a line of its figures, such as "tokio-rs/axum:
@@ -144,6 +155,14 @@ years old this week", a milestone release, and the round numbers its figures pas
 repositories from 10, at 1 or 5 times a power of 10. GitHub doesn't date those figures, so
 BuhTig keeps, with what it cached, the day a fetch first saw one past a round number that the
 previous fetch saw below it; a repository opened for the first time celebrates nothing.
+
+Each dashboard's Overview ends its sidebar with a personality, for everyone and for fun: an
+archetype, such as The Shipmaster (12 or more releases in the last 52 weeks) or The Machine
+(commits in 48 or more of the last 52 weeks), with a few scores, such as Consistency, each a meter
+with its figure in words. Fixed rules, written ahead, choose the first archetype that holds, the
+rarest first, and list the others that hold; with none, it is The Free Spirit. It reads only what
+the Overview reads anyway, and names no one. The Night Owl, from a repository's punch card,
+holds only once its Highlights have fetched it, since only they ask GitHub for it.
 
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:

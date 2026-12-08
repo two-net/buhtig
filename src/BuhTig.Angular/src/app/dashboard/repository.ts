@@ -30,7 +30,7 @@ import { RepositoryData, once, sameName } from './data';
 import { FailurePage } from './failure';
 import { NotFoundOrPrivate } from './not-found-or-private';
 import { Notices } from './notices';
-import { Resources } from './resources';
+import { Hours, Resources } from './resources';
 import { followSummary } from './summary';
 import { dashboardLinks } from './links';
 import { REPOSITORY_TABS, RepositoryTab } from './tabs';
@@ -121,7 +121,18 @@ export class RepositoryDashboard implements RepositoryData {
   readonly releases = this.part((owner, repo) => this.resources.releases(owner, repo));
   readonly highlights = this.part((owner, repo) => this.resources.highlights(owner, repo));
   readonly committers = this.part((owner, repo) => this.resources.committers(owner, repo));
-  readonly hours = this.part((owner, repo) => this.resources.hours(owner, repo));
+  private readonly hoursPart = this.part((owner, repo) => this.resources.hours(owner, repo));
+  private readonly heldHoursPart = this.part((owner, repo) =>
+    this.resources.heldHours(owner, repo),
+  );
+  /** Whether a tab has asked for the punch card, as Highlights do, which then is held. */
+  private hoursAsked = false;
+  readonly hours = (): Loader<Hours> => {
+    this.hoursAsked = true;
+    return this.hoursPart();
+  };
+  readonly heldHours = (): Loader<Hours | undefined> =>
+    this.hoursAsked ? this.hoursPart() : this.heldHoursPart();
 
   /** What the tabs count, loaded with the dashboard, whatever its tab. */
   private readonly counted = {

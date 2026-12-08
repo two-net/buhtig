@@ -51,8 +51,14 @@
 //! latest. It comes large and still alone, in any theme or colors and as an SVG or a PNG, from
 //! what the shared cache holds, however old, and never asks GitHub ([`milestone`]).
 //!
+//! A dashboard has an archetype card too (FR-SHARE-20), at `/-/card/-/archetype/{owner}/{repo}`
+//! or `/-/card/-/archetype/{org}`, which tells its personality (§4.22), for fun. It comes large
+//! or in portrait, still, in any theme or colors and as an SVG or a PNG. It shows only what
+//! the shared cache holds fresh, and never asks GitHub ([`archetype`]).
+//!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
+mod archetype;
 pub mod badge;
 mod draw;
 mod highlights;
@@ -466,6 +472,10 @@ enum Subject {
     RepositoryMilestone(Box<milestone::RepositoryMilestone>),
     /// An organization's latest recent milestone.
     OrganizationMilestone(Box<milestone::OrganizationMilestone>),
+    /// A repository's personality (FR-SHARE-20).
+    RepositoryPersonality(Box<archetype::RepositoryPersonality>),
+    /// An organization's personality.
+    OrganizationPersonality(Box<archetype::OrganizationPersonality>),
 }
 
 /// What a repository's card shows, with the names as GitHub spells them, of which only
@@ -791,6 +801,24 @@ impl Cards {
             ..self.card(&path[1..], subject, now)
         };
         Some((card, true))
+    }
+
+    /// The archetype card of `dashboard` (FR-SHARE-20), if the shared cache holds all that it
+    /// needs, fresh, which it never asks GitHub for, so all that it shows is fresh. Names must
+    /// be checked.
+    async fn archetype(&self, dashboard: &Dashboard<'_>) -> Option<(Card, bool)> {
+        let cache = self.refresher.cache();
+        let (subject, age) = archetype::read(cache, dashboard, ChronoUtc::now()).await?;
+        // Where the dashboard is, by the names GitHub gave.
+        let path = match &subject {
+            Subject::RepositoryPersonality(personality) => {
+                format!("{}/{}", personality.owner, personality.repo)
+            }
+            Subject::OrganizationPersonality(personality) => personality.login.clone(),
+            _ => return None,
+        };
+        let card = self.card(&path, subject, age.oldest);
+        Some((card, age.fresh))
     }
 
     /// Whether the shared cache holds the resource of `dashboard`, as its card reads it,
@@ -1133,6 +1161,10 @@ impl Card {
             Subject::OrganizationHighlights(year) => highlights::organization_alt(year),
             Subject::RepositoryMilestone(milestone) => milestone::repository_alt(milestone),
             Subject::OrganizationMilestone(milestone) => milestone::organization_alt(milestone),
+            Subject::RepositoryPersonality(personality) => archetype::repository_alt(personality),
+            Subject::OrganizationPersonality(personality) => {
+                archetype::organization_alt(personality)
+            }
         }
     }
 }
@@ -1385,6 +1417,56 @@ pub async fn organization_milestone(
     }
     let dashboard = Dashboard::Organization { org: &org };
     let card = cards.milestone(&dashboard, ChronoUtc::now()).await;
+    cards.serve(card, options).await
+}
+
+/// `/-/card/-/archetype/{owner}/{repo}`: the archetype card of a repository (FR-SHARE-20), as
+/// [`repository`] serves a dashboard's card, or 404 unless the shared cache holds the
+/// repository and its commit activity, fresh, as when no one has opened its dashboard lately.
+/// It comes large or in portrait, still and with all it shows, as a card of Highlights does,
+/// so a query that asks for the compact layout, an entrance or some figures is 400.
+pub async fn repository_archetype(
+    State(cards): State<Option<Arc<Cards>>>,
+    Path((owner, repo)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(cards) = cards else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Some(options) = highlights_options(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    if !is_account_name(&owner) || !is_repository_name(&repo) {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let dashboard = Dashboard::Repository {
+        owner: &owner,
+        repo: &repo,
+    };
+    let card = cards.archetype(&dashboard).await;
+    cards.serve(card, options).await
+}
+
+/// `/-/card/-/archetype/{org}`: the archetype card of an organization, as
+/// [`repository_archetype`] serves a repository's, or 404 unless the shared cache holds the
+/// organization and its repositories, fresh.
+pub async fn organization_archetype(
+    State(cards): State<Option<Arc<Cards>>>,
+    Path(org): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(cards) = cards else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Some(options) = highlights_options(query.as_deref()) else {
+        return status(StatusCode::BAD_REQUEST);
+    };
+    if !is_account_name(&org) {
+        return status(StatusCode::BAD_REQUEST);
+    }
+    let card = cards
+        .archetype(&Dashboard::Organization { org: &org })
+        .await;
     cards.serve(card, options).await
 }
 
@@ -3630,5 +3712,356 @@ mod tests {
                 .as_str(),
             "https://buhtig.example.com/-/card/-/compare/acme/next.js...acme/widget?format=png"
         );
+    }
+
+    /// The stub GitHub of [`github`], with Acme/Widget's punch card mostly at night, one
+    /// contributor who made 95 of its 100 commits, and five languages of 5% or more each.
+    fn characterful() -> Arc<Stub> {
+        Stub::new(|request| {
+            let path = request.uri().path().to_ascii_lowercase();
+            match path.as_str() {
+                "/repos/acme/widget/stats/punch_card" => {
+                    answer(200, &[], "[[0, 23, 30], [1, 2, 10], [3, 14, 5]]")
+                }
+                "/repos/acme/widget/contributors" => answer(
+                    200,
+                    &[],
+                    r#"[{"login": "alice-the-committer", "contributions": 95},
+                        {"login": "bob-the-builder", "contributions": 5}]"#,
+                ),
+                "/repos/acme/widget/languages" => answer(
+                    200,
+                    &[],
+                    r#"{"Rust": 600, "TypeScript": 100, "HTML": 100, "CSS": 100,
+                        "Shell": 100}"#,
+                ),
+                _ => answers(request),
+            }
+        })
+    }
+
+    /// Reads what a visitor's Overview of `owner/repo` reads besides its head and stat
+    /// cards, into the shared cache: its languages, its contributors, and its issues and pull
+    /// requests by state.
+    async fn view_repository_overview(cache: &Cache, owner: &str, repo: &str) {
+        let dashboard = format!("/{owner}/{repo}");
+        let path = github::Path::new(["repos", owner, repo]).unwrap();
+        let crate::cache::Outcome::Data(data) =
+            cache.get(&visitor(), &dashboard, &path).await.unwrap()
+        else {
+            panic!("no repository");
+        };
+        let name = data.data["full_name"].as_str().unwrap().to_owned();
+        let languages = repositories::path_under(&name, &["languages"]);
+        cache.get(&visitor(), &dashboard, &languages).await.unwrap();
+        let contributors = repositories::path_under(&name, &["contributors"]);
+        cache
+            .get_list(
+                &visitor(),
+                &dashboard,
+                &contributors,
+                repositories::CONTRIBUTORS,
+            )
+            .await
+            .unwrap();
+        for qualifiers in [
+            repositories::CLOSED_ISSUES,
+            repositories::MERGED_PULLS,
+            repositories::CLOSED_PULLS,
+        ] {
+            let search = repositories::search(&name, qualifiers);
+            cache.get(&visitor(), &dashboard, &search).await.unwrap();
+        }
+    }
+
+    /// The archetype card at `/-/card/-/archetype/{path}`, such as `acme/widget`, that `query`
+    /// asks for.
+    async fn archetype_card(
+        cards: &Arc<Cards>,
+        path: &str,
+        query: &str,
+    ) -> (StatusCode, HeaderMap, Bytes) {
+        let query = (!query.is_empty()).then(|| query.to_owned());
+        let response = match path.split_once('/') {
+            Some((owner, repo)) => {
+                let names = Path((owner.to_owned(), repo.to_owned()));
+                repository_archetype(State(Some(cards.clone())), names, RawQuery(query)).await
+            }
+            None => {
+                let org = Path(path.to_owned());
+                organization_archetype(State(Some(cards.clone())), org, RawQuery(query)).await
+            }
+        };
+        body(response).await
+    }
+
+    /// What the archetype card of `dashboard` tells of a repository's personality.
+    async fn repository_personality(
+        cards: &Cards,
+        dashboard: &Dashboard<'_>,
+    ) -> crate::personality::Personality<crate::personality::RepositoryArchetype> {
+        match cards
+            .archetype(dashboard)
+            .await
+            .map(|(card, _)| card.subject)
+        {
+            Some(Subject::RepositoryPersonality(personality)) => personality.personality,
+            other => panic!("not a repository's personality: {other:?}"),
+        }
+    }
+
+    /// FR-SHARE-20, FR-ARCH-05: a repository's archetype card tells its personality from what
+    /// the shared cache holds fresh of what its Overview read, and of its nights only once its
+    /// Highlights have read its punch card. It never asks GitHub, and is 404 without the
+    /// repository and its commit activity.
+    #[tokio::test]
+    async fn archetype_cards_are_told_from_the_shared_cache_alone() {
+        use crate::personality::{RepositoryArchetype, Score};
+
+        let stub = characterful();
+        let (cards, cache, db) =
+            cards_with(&stub, Setup::fresh_for(Duration::from_secs(15 * 60))).await;
+        let cards = Arc::new(cards);
+        let widget = Dashboard::Repository {
+            owner: "acme",
+            repo: "widget",
+        };
+        // Never opened.
+        let (status, headers, _) = archetype_card(&cards, "acme/widget", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert!(stub.urls().is_empty());
+
+        // Its head and stat cards alone: a free spirit, of 41 weeks with commits.
+        view_repository(&cache, "acme", "widget", true).await;
+        let read = stub.urls();
+        let (card, fresh) = cards.archetype(&widget).await.unwrap();
+        assert!(fresh);
+        assert_eq!(card.address, "buhtig.example.com/Acme/Widget");
+        assert_eq!(card.day, today());
+        let consistency = Score::Consistency { weeks: 41, of: 52 };
+        assert_eq!(
+            repository_personality(&cards, &widget).await,
+            crate::personality::Personality {
+                archetype: RepositoryArchetype::FreeSpirit,
+                also: Vec::new(),
+                scores: vec![consistency.clone()],
+            }
+        );
+
+        // Its Overview: its languages and its one contributor.
+        view_repository_overview(&cache, "acme", "widget").await;
+        let read_too = stub.urls();
+        let personality = repository_personality(&cards, &widget).await;
+        assert_eq!(
+            personality.archetype,
+            RepositoryArchetype::Polyglot { languages: 5 }
+        );
+        let lone_wolf = RepositoryArchetype::LoneWolf {
+            top: 95,
+            commits: 100,
+        };
+        assert_eq!(personality.also, std::slice::from_ref(&lone_wolf));
+        assert_eq!(
+            personality.scores,
+            [
+                consistency,
+                Score::Collaboration {
+                    others: 5,
+                    commits: 100,
+                    whole: true,
+                },
+                Score::Upkeep {
+                    closed: 10,
+                    issues: 100,
+                },
+            ]
+        );
+
+        // Its Highlights: its nights.
+        view_repository_highlights(&cache, "acme", "widget").await;
+        let after_highlights = stub.urls();
+        let personality = repository_personality(&cards, &widget).await;
+        assert_eq!(
+            personality.archetype,
+            RepositoryArchetype::NightOwl {
+                night: 40,
+                commits: 45,
+            }
+        );
+        assert_eq!(
+            personality.also,
+            [RepositoryArchetype::Polyglot { languages: 5 }, lone_wolf]
+        );
+        let (card, _) = cards.archetype(&widget).await.unwrap();
+        assert_eq!(
+            card.alt(),
+            "Personality card of the GitHub repository Acme/Widget, for fun, not a measure of \
+             quality: The Night Owl, No. 3 of 11. 89% of its commits made from 22:00 to 06:00, \
+             in committers' local time. Also The Polyglot and The Lone Wolf. Consistency 79%, \
+             41 of the last 52 weeks with commits. Collaboration 5%, 5 of 100 commits by others \
+             than the top contributor. Upkeep 10%, 10 of 100 issues closed."
+        );
+        for query in ["", "layout=portrait", "format=png&theme=dark"] {
+            let (status, _, image) = archetype_card(&cards, "acme/widget", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert!(!image.is_empty());
+        }
+
+        // Its punch card is no longer fresh: it is told no more of its nights.
+        let ago = ChronoUtc::now() - TimeDelta::days(2);
+        let backdate = async |key: &str| {
+            cache_entry::Entity::update_many()
+                .col_expr(cache_entry::Column::FetchedAt, Expr::value(ago))
+                .col_expr(cache_entry::Column::ExpiresAt, Expr::value(ago))
+                .filter(cache_entry::Column::ResourceKey.like(key))
+                .exec(&db)
+                .await
+                .unwrap();
+        };
+        backdate("%/stats/punch_card").await;
+        let personality = repository_personality(&cards, &widget).await;
+        assert_eq!(
+            personality.archetype,
+            RepositoryArchetype::Polyglot { languages: 5 }
+        );
+        // Nor its commit activity: there is no card.
+        backdate("%/stats/commit_activity").await;
+        let (status, _, _) = archetype_card(&cards, "acme/widget", "format=png").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(cards.archetype(&widget).await.is_none());
+        // Telling it never asked GitHub.
+        assert!(read.iter().all(|url| read_too.contains(url)));
+        assert_eq!(stub.urls(), after_highlights);
+
+        // Nor is what is only in a PAT user's cache carded.
+        let gizmo = Dashboard::Repository {
+            owner: "acme",
+            repo: "gizmo",
+        };
+        let token_user = Viewer::TokenUser {
+            user_id: 1,
+            credential_id: 1,
+            pat: Secret::new("ghp_alice".to_owned()),
+            sign_in: Secret::new("gho_alice".to_owned()),
+        };
+        view_repository_as(&cache, &token_user, "acme", "gizmo", true).await;
+        assert!(cards.archetype(&gizmo).await.is_none());
+    }
+
+    /// FR-SHARE-20: an organization's archetype card tells its personality from its
+    /// repositories, and is 404 until its dashboard has read them.
+    #[tokio::test]
+    async fn organization_archetypes_are_carded() {
+        use crate::personality::{OrganizationArchetype, Personality};
+
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        let (status, _, _) = archetype_card(&cards, "hooli", "").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        view_organization(&cache, "hooli").await;
+        let read = stub.urls();
+        let (card, fresh) = cards
+            .archetype(&Dashboard::Organization { org: "hooli" })
+            .await
+            .unwrap();
+        assert!(fresh);
+        assert_eq!(card.address, "buhtig.example.com/Hooli");
+        let Subject::OrganizationPersonality(personality) = &card.subject else {
+            panic!("not an organization's personality");
+        };
+        assert_eq!(
+            (personality.login.as_str(), personality.name.as_deref()),
+            ("Hooli", Some("Hooli XYZ"))
+        );
+        // Three repositories are too few for shares of them.
+        assert_eq!(
+            personality.personality,
+            Personality {
+                archetype: OrganizationArchetype::Lighthouse { stars: 1_099 },
+                also: Vec::new(),
+                scores: Vec::new(),
+            }
+        );
+        assert_eq!(
+            card.alt(),
+            "Personality card of the GitHub organization Hooli, for fun, not a measure of \
+             quality: The Lighthouse, No. 6 of 9. 1,099 stars across its repositories."
+        );
+        for query in ["", "layout=portrait&format=png&theme=glass-dark"] {
+            let (status, _, _) = archetype_card(&cards, "hooli", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+        }
+        assert_eq!(stub.urls(), read);
+    }
+
+    /// FR-SHARE-20: archetype cards come large, 1200 by 630 pixels, or in portrait, 1080 by
+    /// 1920, as SVGs or PNGs, and name no account, though a contributor made most commits.
+    #[tokio::test]
+    async fn archetype_cards_come_large_or_in_portrait_and_name_no_account() {
+        let stub = characterful();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        view_repository_overview(&cache, "acme", "widget").await;
+        view_repository_highlights(&cache, "acme", "widget").await;
+        for (query, width, height) in [
+            ("", 1200, 630),
+            ("layout=large", 1200, 630),
+            ("layout=portrait", 1080, 1920),
+        ] {
+            let (status, _, svg) = archetype_card(&cards, "acme/widget", query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            let svg = String::from_utf8(svg.to_vec()).unwrap();
+            let size = format!("width=\"{width}\" height=\"{height}\"");
+            assert!(svg.contains(&size), "{svg}");
+            for said in ["The Night Owl", "No. 3 of 11", "Consistency", "79%"] {
+                assert!(svg.contains(said), "{said} in {svg}");
+            }
+            for account in ["alice", "bob"] {
+                assert!(!svg.contains(account), "{account} in {svg}");
+            }
+            let query = format!("{query}&format=png&theme=glass-dark");
+            let (status, headers, png) = archetype_card(&cards, "acme/widget", &query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+            assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+            let png = Pixmap::decode_png(&png).unwrap();
+            assert_eq!((png.width(), png.height()), (width, height));
+        }
+    }
+
+    /// FR-SHARE-20: archetype cards come in no compact layout, of no choice of figures, and
+    /// with no entrance.
+    #[tokio::test]
+    async fn archetype_cards_that_name_nothing_are_bad_requests() {
+        let stub = github();
+        let (cards, cache) = cards(&stub, Duration::from_secs(15 * 60)).await;
+        let cards = Arc::new(cards);
+        view_repository(&cache, "acme", "widget", true).await;
+        view_organization(&cache, "acme").await;
+        let read = stub.urls();
+        for query in [
+            "layout=compact",
+            "layout=wide",
+            "animate=1",
+            "show=stars",
+            "show=",
+            "theme=sepia",
+            "format=gif",
+            "bg=ffffff&fg=777777",
+        ] {
+            for path in ["acme/widget", "acme"] {
+                let (status, _, _) = archetype_card(&cards, path, query).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{path}?{query}");
+            }
+        }
+        for path in ["-/widget", "acme/.."] {
+            let (status, _, _) = archetype_card(&cards, path, "").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        }
+        let (status, _, _) = archetype_card(&cards, "-", "").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(stub.urls(), read);
     }
 }

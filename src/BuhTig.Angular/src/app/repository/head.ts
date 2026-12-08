@@ -10,6 +10,7 @@ import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
 import { isAnniversary, latest } from '../milestones/milestones';
 import { repositoryMilestonesOf } from '../milestones/of-dashboard';
+import { RepositoryParts, repositoryParts, shownRepository } from '../personality/repository';
 import { Resource, dashboardPath } from '../search/parse';
 import { Playful } from '../surprise/playful';
 import { SeasonArt } from '../surprise/season';
@@ -62,6 +63,7 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
         [roast]="roast()"
         [highlights]="highlights()"
         [milestone]="milestone()"
+        [archetype]="archetype()"
         [line]="line()"
         (refreshed)="refreshed.emit()"
         (shared)="shared()"
@@ -155,15 +157,36 @@ export class RepositoryHead {
         }),
   );
 
-  /** Loads what the line tells, as Share opens, unless a tab has already. */
+  /**
+   * What its personality reads, whose archetype card Share offers (FR-SHARE-20), once Share has
+   * opened, so that no tab loads them for it alone until then.
+   */
+  private readonly personalityParts = signal<RepositoryParts | undefined>(undefined);
+
+  /** Its personality, if it is public, once all that it reads has loaded or failed. */
+  protected readonly archetype = computed(() => {
+    const parts = this.personalityParts();
+    return parts === undefined || this.card() === undefined
+      ? undefined
+      : shownRepository(this.repository(), parts, this.clock.now())?.told;
+  });
+
+  /**
+   * Loads what the line tells, as Share opens, unless a tab has already, and what the personality
+   * reads, but not on the Highlights, where Share offers their own card instead.
+   */
   protected shared(): void {
     if (this.data === null || this.card() === undefined) {
       return;
     }
-    this.activity.set(this.data.activity());
     if (this.highlights()) {
+      this.activity.set(this.data.activity());
       this.highlightsLoader.set(this.data.highlights());
+      return;
     }
+    const parts = repositoryParts(this.data);
+    this.personalityParts.set(parts);
+    this.activity.set(parts.activity);
   }
 
   protected readonly VISIBILITY = VISIBILITY;

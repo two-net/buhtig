@@ -37,6 +37,8 @@ describe('RepositoryOverview', () => {
             contributors: loading,
             issues: loading,
             releases: loading,
+            highlights: loading,
+            heldHours: loading,
             commits: ready(commits),
           },
         },

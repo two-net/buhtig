@@ -43,6 +43,11 @@ export abstract class RepositoryData {
   abstract readonly highlights: () => Loader<Highlights>;
   abstract readonly committers: () => Loader<Committers>;
   abstract readonly hours: () => Loader<Hours>;
+  /**
+   * Its punch card, but only as the cache holds it already, `undefined` if it does not, which
+   * asks GitHub for nothing (FR-ARCH-05); once `hours` is asked for in the dashboard, that.
+   */
+  abstract readonly heldHours: () => Loader<Hours | undefined>;
 }
 
 /** What an organization's dashboard knows of it, for its tabs, as `RepositoryData` does. */
