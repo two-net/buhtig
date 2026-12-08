@@ -54,7 +54,7 @@ export class SignedInHome {
   private readonly session = inject(Session);
   private readonly keys = inject(Keys);
 
-  /** The day the header's wordmark marks, in playful mode (FR-PLAY-04). */
+  /** The day the header's wordmark marks, if it marks one (FR-PLAY-04). */
   protected readonly season = inject(Seasons).season;
 
   /** What others opened here lately, once known. */

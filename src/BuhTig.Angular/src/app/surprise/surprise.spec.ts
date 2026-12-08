@@ -5,7 +5,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Toasts } from '../toast/toasts';
 import { INSIGHT_MS } from './arrival';
-import { Playful } from './playful';
 import { Seen } from './seen';
 import { Surprise } from './surprise';
 
@@ -59,6 +58,10 @@ describe('Surprise', () => {
     await fixture.whenStable();
   }
 
+  /** Answers that there is nothing to tell of `name`. */
+  const untold = (name: string) =>
+    http.expectOne(`/-/api/surprise/${name}`).flush(null, { status: 404, statusText: 'Not Found' });
+
   /** Clicks "Surprise me", and lets the dashboard open. */
   async function open(): Promise<void> {
     button()!.click();
@@ -101,15 +104,16 @@ describe('Surprise', () => {
   it('opens the dashboard of the repository picked, and remembers it (FR-SRCH-10)', async () => {
     await picked([{ kind: 'repository', name: 'Owner/Repo', language: 'Rust' }]);
     await open();
+    untold('Owner/Repo');
+    await settle();
     expect(router.url).toBe('/Owner/Repo');
     expect(TestBed.inject(Seen).list()).toEqual(['owner/repo']);
-    // Out of playful mode, it says nothing more.
-    expect(toasts()).toEqual([]);
   });
 
   it('opens the dashboard of an organization', async () => {
     await picked([{ kind: 'organization', name: 'acme' }]);
     await open();
+    untold('acme');
     expect(router.url).toBe('/acme');
   });
 
@@ -120,6 +124,7 @@ describe('Surprise', () => {
       { kind: 'repository', name: 'other/repo' },
     ]);
     await open();
+    untold('other/repo');
     expect(router.url).toBe('/other/repo');
   });
 
@@ -129,11 +134,7 @@ describe('Surprise', () => {
     expect(label()).toBe('Surprise me in Rust');
   });
 
-  describe('in playful mode (FR-PLAY-03)', () => {
-    beforeEach(() => {
-      TestBed.inject(Playful).set(true);
-    });
-
+  describe('telling of what it opened (FR-PLAY-03)', () => {
     it('tells one line about what it opened, once it is open', async () => {
       await picked([{ kind: 'repository', name: 'owner/repo' }]);
       await open();

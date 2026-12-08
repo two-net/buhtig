@@ -10,7 +10,6 @@ import { Clock } from '../format/clock';
 import { CARD_CHOICE } from '../milestones/messages';
 import { ARCHETYPE_CARD } from '../personality/messages';
 import { Resource } from '../search/parse';
-import { Playful } from '../surprise/playful';
 import { Load } from '../widget/load';
 import { RepositoryHead } from './head';
 
@@ -189,8 +188,7 @@ describe('RepositoryHead', () => {
       return element().querySelector('.party-at app-season');
     }
 
-    it('wears a party hat over the avatar in playful mode, for the eye alone', async () => {
-      TestBed.inject(Playful).set(true);
+    it('wears a party hat over the avatar, for the eye alone', async () => {
       await show({ createdAt: new Date('2016-12-06T21:00:00Z') });
       const decoration = await hat();
       expect(decoration?.querySelector('svg.hat')).not.toBeNull();
@@ -199,10 +197,7 @@ describe('RepositoryHead', () => {
       expect(element().querySelector('h1')?.textContent?.trim()).toBe('Widget');
     });
 
-    it('wears none out of playful mode, nor on other days', async () => {
-      await show({ createdAt: new Date('2016-12-06T21:00:00Z') });
-      expect(await hat()).toBeNull();
-      TestBed.inject(Playful).set(true);
+    it('wears none on other days', async () => {
       await show({ createdAt: new Date('2016-12-05T21:00:00Z') });
       expect(await hat()).toBeNull();
       // Nor on the day it was created.

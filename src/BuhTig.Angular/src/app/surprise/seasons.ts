@@ -1,8 +1,7 @@
 import type { IconName } from '../icon/icon';
-import { Injectable, computed, inject } from '@angular/core';
-import { Playful } from './playful';
+import { Injectable, signal } from '@angular/core';
 
-/** A day that the wordmark marks in playful mode (FR-PLAY-04). */
+/** A day that the wordmark marks (FR-PLAY-04). */
 export type Season = 'new-year' | 'anniversary' | 'programmers-day';
 
 /** The year of BuhTig's first commit, on 20 October: its anniversaries start the year after. */
@@ -30,13 +29,10 @@ export function seasonOn(date: Date): Season | undefined {
   return ofYear === PROGRAMMERS_DAY ? 'programmers-day' : undefined;
 }
 
-/** The season of the day the page was loaded on, in playful mode only (FR-PLAY-04). */
+/** The season of the day the page was loaded on, if it is one (FR-PLAY-04). */
 @Injectable({ providedIn: 'root' })
 export class Seasons {
-  private readonly playful = inject(Playful);
-  private readonly today = seasonOn(new Date());
-
-  readonly season = computed(() => (this.playful.enabled() ? this.today : undefined));
+  readonly season = signal(seasonOn(new Date())).asReadonly();
 }
 
 /** The icon that marks each season beside the header's wordmark, on the signed-in home page. */

@@ -1523,6 +1523,8 @@ function toggleMenu(wrap, btn) {
     h('div', { class: 'tok' }, icon('key'), ts === 'valid' ? 'Personal access token active' : ts === 'invalid' ? 'Token rejected by GitHub' : 'No personal access token'),
     h('a', { href: '#/', role: 'menuitem' }, icon('home'), 'Home'),
     h('a', { href: '#/-/settings', role: 'menuitem' }, icon('sliders'), 'Settings'),
+    h('a', { href: '#/-/about', role: 'menuitem' }, icon('info'), 'About'),
+    h('a', { href: '#/-/privacy', role: 'menuitem' }, icon('lock'), 'Privacy'),
     h('button', { type: 'button', role: 'menuitem', onclick: () => doSignOut() }, icon('logout'), 'Sign out'));
   menu.addEventListener('keydown', e => {
     const items = $$('a,button', menu), i = items.indexOf(document.activeElement);
@@ -1541,9 +1543,6 @@ function wordmark(play, season) {
     h('span', { class: 'mirror-wrap', 'aria-hidden': 'true' }, h('span', { class: 'mirror' }, 'BuhTig')));
 }
 
-/* Playful mode (FR-PLAY-01): off unless turned on on the About page, kept in the browser */
-const playful = () => store.get('playful', false) === true;
-
 /* Seasons (FR-PLAY-04), by the browser's date, or the one Demo controls preview */
 const SEASON_ICONS = { 'new-year': 'confetti', anniversary: 'party', 'programmers-day': 'braces' };
 function seasonOn(d) {
@@ -1552,7 +1551,7 @@ function seasonOn(d) {
   if (m === 9 && day === 20 && y > 2026) return 'anniversary';
   return (Date.UTC(y, m, day) - Date.UTC(y, 0, 0)) / 864e5 === 256 ? 'programmers-day' : null;
 }
-const seasonToday = () => (playful() ? S.settings.season || seasonOn(new Date()) : null);
+const seasonToday = () => S.settings.season || seasonOn(new Date());
 const CONFETTI = [[-7, 10, 20], [3, -24, -35], [13, 98, 50], [24, -28, 10], [37, 106, -20], [50, -32, 65], [62, 102, 30], [74, -26, -50], [86, 100, 15], [97, -20, 40], [106, 28, -25], [-10, 72, 55], [109, 80, 5], [31, -14, 80]];
 function seasonArt(season) {
   const art = h('span', { class: 'season-art' });
@@ -1585,7 +1584,7 @@ function chooseSurprise() {
   } else p = picks.reduce((a, b) => (seen.indexOf(key(b)) < seen.indexOf(key(a)) ? b : a));
   return { pick: p, language: p.kind === 'repo' && p.language && Math.random() < 1 / 3 ? p.language : null };
 }
-/* In playful mode, one line about what it opened, from what is cached (FR-PLAY-03) */
+/* One line about what it opened, from what is cached (FR-PLAY-03) */
 const nfPct = new Intl.NumberFormat(undefined, { style: 'percent' });
 function insightOf(p) {
   if (p.kind === 'repo') {
@@ -1604,15 +1603,15 @@ function surpriseGo(chosen, box) {
   const path = chosen.pick.name, name = path.toLowerCase();
   store.set('surprised', store.get('surprised', []).filter(n => n !== name).concat(name).slice(-50));
   if (box) glideFrom = box.getBoundingClientRect();
-  const line = playful() ? insightOf(chosen.pick) : null;
+  const line = insightOf(chosen.pick);
   go(path);
   if (line) setTimeout(() => { if (currentPath() === path) toast(line, 'sparkle', 6000); }, 700);
 }
 
-/* Roast or toast (FR-ROAST-01..06): in playful mode, a toggle in a dashboard's head on its Overview,
+/* Roast or toast (FR-ROAST-01..06): a toggle in a dashboard's head on its Overview,
    off until turned on, kept in the browser, Toast first and Roast a further choice. Up to 3 lines,
    from the figures the Overview shows anyway, by fixed rules, each naming its figure (Table 4-4) */
-const roastTone = () => { const t = store.get('roast', null); return playful() && (t === 'toast' || t === 'roast') ? t : null; };
+const roastTone = () => { const t = store.get('roast', null); return t === 'toast' || t === 'roast' ? t : null; };
 let repaintRoast = () => {};
 const nfPct1 = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const roastPct = (part, whole) => nfPct1.format(part / whole);
@@ -2150,7 +2149,7 @@ function repoTabs(full, active) {
 }
 function headActions(kind, full, res, roastable) {
   return h('div', { class: 'actions' }, freshnessEl(kind, full, res), me() ? pinButton(kind, full) : null, shareButton(), compareButton(kind, full),
-    roastable && playful() ? roastToggle() : null,
+    roastable ? roastToggle() : null,
     h('a', { class: 'btn sm', href: 'https://github.com/' + full, target: '_blank', rel: 'noopener noreferrer', 'data-command': 'github' }, icon('external'), 'Open on GitHub'));
 }
 // Share copies the dashboard's link, with the view that its tab keeps in it (FR-NAV-07). The demo
@@ -3403,11 +3402,6 @@ function viewAbout(main) {
     h('p', null, h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: keysOn(), onchange: e => { setKeysOn(e.target.checked); const next = keyList(); list.replaceWith(next); list = next; } }),
       h('span', null, SINGLE_KEYS))),
-    h('h2', null, 'Playful mode'),
-    h('p', null, 'In playful mode, when “Surprise me” opens a dashboard, BuhTig tells you something about it, from what it has already read from GitHub. Each dashboard’s Overview also offers “Roast or toast”: turn it on there for up to three lines of praise from the dashboard’s own figures, or of teasing if you choose Roast. The wordmark also dresses up on a few days of the year. With playful mode off, BuhTig looks as it always does.'),
-    h('p', null, h('label', { class: 'check' },
-      h('input', { type: 'checkbox', checked: playful(), onchange: e => { store.set('playful', e.target.checked); } }),
-      h('span', null, 'Playful mode'))),
     h('h2', null, 'About this demo'),
     h('p', null, 'Everything here runs in this one page. Repositories and organizations are generated from their names, so the numbers aren’t real GitHub data. Use Demo controls in the corner to sign in as a sample user, switch to private mode, slow down or cut off GitHub, and try reduced motion.'),
     h('p', null, 'BuhTig is an independent product. It isn’t affiliated with or endorsed by GitHub.')));
@@ -3420,7 +3414,7 @@ function viewPrivacy(main) {
     h('p', null, 'BuhTig stores as little as it can, and only to make dashboards work.'),
     h('h2', null, 'If you only visit'),
     h('p', null, 'Nothing is stored about you beyond short-lived counters that limit fresh GitHub lookups, and standard request logs.'),
-    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, whether you turned on playful mode, whether you turned on “Roast or toast”, with Toast or Roast, and whether you turned off single-key shortcuts, such as /. None of these ever leaves your browser.'),
+    h('p', null, 'So that “Surprise me” doesn’t show you the same dashboards again and again, your browser’s local storage keeps the last 50 it opened, whether you turned on “Roast or toast”, with Toast or Roast, and whether you turned off single-key shortcuts, such as /. None of these ever leaves your browser.'),
     h('h2', null, 'If you sign in'),
     h('ul', null,
       h('li', null, 'Your GitHub user ID, login, display name and avatar URL.'),
@@ -3472,7 +3466,7 @@ function paintPanel() {
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { S.visitorUsed = 0; saveState(); paintPanel(); } }, 'Reset'))),
     seg('Motion', [['system', 'Follow system'], ['full', 'Full'], ['reduced', 'Reduced']], S.settings.motion, v => setSetting('motion', v, false)),
     seg('Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], S.settings.theme, v => setSetting('theme', v, false)),
-    seg('Season, in playful mode', [['', 'By date'], ['new-year', 'New year'], ['anniversary', 'Anniversary'], ['programmers-day', 'Programmers’ Day']], S.settings.season, v => setSetting('season', v)),
+    seg('Season', [['', 'By date'], ['new-year', 'New year'], ['anniversary', 'Anniversary'], ['programmers-day', 'Programmers’ Day']], S.settings.season, v => setSetting('season', v)),
     h('div', { class: 'grp' }, h('div', { class: 'lbl' }, h('span', null, 'Saved dashboards (cache)'), h('span', null, String(cache.size))),
       h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { cache.clear(); toast('Cache cleared', 'trash'); paintPanel(); } }, 'Clear cache'))),
     h('div', { class: 'grp' }, h('div', { class: 'lbl' }, h('span', null, 'Try these')),

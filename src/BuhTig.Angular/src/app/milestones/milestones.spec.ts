@@ -55,7 +55,7 @@ describe('milestones', () => {
       expect(anniversary(created, Date.UTC(2028, 1, 29))?.day).toEqual(day(2, 29, 2028));
     });
 
-    it('are the day itself only on it, for the playful decoration (FR-PLAY-04)', () => {
+    it('are the day itself only on it, for the party hat (FR-PLAY-04)', () => {
       expect(isAnniversary(new Date('2016-12-06T00:00:00Z'), NOW)).toBe(true);
       expect(isAnniversary(new Date('2016-12-05T00:00:00Z'), NOW)).toBe(false);
       expect(isAnniversary(new Date('2026-12-06T00:00:00Z'), NOW)).toBe(false);

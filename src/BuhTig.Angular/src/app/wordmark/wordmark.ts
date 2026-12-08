@@ -9,7 +9,7 @@ import { Season } from '../surprise/seasons';
  * When it is to `play`, as on the first home page of a browser session (FR-ANIM-01), its letters
  * flip into place one after another, and the reflection fades in after them, within 800 ms.
  *
- * On a day it marks, in playful mode, it wears that `season`'s decoration (FR-PLAY-04), which
+ * On a day it marks, it wears that `season`'s decoration (FR-PLAY-04), which
  * loads apart from the home page, as soon as the page is shown (FR-PLAY-06).
  */
 @Component({

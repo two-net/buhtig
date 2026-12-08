@@ -12,7 +12,6 @@ import { isAnniversary, latest } from '../milestones/milestones';
 import { repositoryMilestonesOf } from '../milestones/of-dashboard';
 import { RepositoryParts, repositoryParts, shownRepository } from '../personality/repository';
 import { Resource, dashboardPath } from '../search/parse';
-import { Playful } from '../surprise/playful';
 import { SeasonArt } from '../surprise/season';
 import { Loader } from '../widget/load';
 
@@ -26,8 +25,8 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
  * if it is public (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), and a
  * line to post with it (FR-SHARE-18), and its page on GitHub.
  *
- * On the day it turns a year older, in playful mode, the avatar wears a party hat, as the wordmark
- * does on BuhTig's own (FR-PLAY-04), for the eye alone: the Overview's callout says it in words.
+ * On the day it turns a year older, the avatar wears a party hat, as the wordmark does on BuhTig's
+ * own (FR-PLAY-04), for the eye alone: the Overview's callout says it in words.
  */
 @Component({
   selector: 'app-repository-head',
@@ -91,7 +90,6 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
 })
 export class RepositoryHead {
   private readonly clock = inject(Clock);
-  private readonly playful = inject(Playful).enabled;
   private readonly data = inject(RepositoryData, { optional: true });
   private readonly milestones = this.data ? repositoryMilestonesOf(this.data) : undefined;
 
@@ -100,7 +98,7 @@ export class RepositoryHead {
   /** The repository as the dashboard asked for it, with the names as its URL had them. */
   readonly asked = input<Resource | undefined>(undefined);
   readonly fetchedAt = input<Date | undefined>(undefined);
-  /** Whether to offer Roast or toast in playful mode, as on the Overview (FR-ROAST-01). */
+  /** Whether to offer Roast or toast, as on the Overview (FR-ROAST-01). */
   readonly roast = input(false);
   /** Whether the dashboard shows its Highlights, whose own card Share offers (FR-SHARE-16). */
   readonly highlights = input(false);
@@ -129,9 +127,9 @@ export class RepositoryHead {
     this.card() === undefined ? undefined : latest(this.milestones?.() ?? []),
   );
 
-  /** Whether the avatar wears a party hat: in playful mode, on the repository's anniversary. */
-  protected readonly party = computed(
-    () => this.playful() && isAnniversary(this.repository().createdAt, this.clock.now()),
+  /** Whether the avatar wears a party hat: on the repository's anniversary. */
+  protected readonly party = computed(() =>
+    isAnniversary(this.repository().createdAt, this.clock.now()),
   );
 
   /** Its stars, which the dashboard loads whatever its tab. */

@@ -1,5 +1,4 @@
 import { TestBed } from '@angular/core/testing';
-import { Playful } from './playful';
 import { Seasons, seasonOn } from './seasons';
 
 describe('seasonOn (FR-PLAY-04)', () => {
@@ -42,19 +41,15 @@ describe('Seasons', () => {
     vi.useRealTimers();
   });
 
-  it('marks the day only in playful mode', () => {
+  it('marks the day the page was loaded on', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2027, 9, 20, 9));
-    const seasons = TestBed.inject(Seasons);
-    expect(seasons.season()).toBeUndefined();
-    TestBed.inject(Playful).set(true);
-    expect(seasons.season()).toBe('anniversary');
+    expect(TestBed.inject(Seasons).season()).toBe('anniversary');
   });
 
   it('marks no other day', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2027, 9, 21, 9));
-    TestBed.inject(Playful).set(true);
     expect(TestBed.inject(Seasons).season()).toBeUndefined();
   });
 });

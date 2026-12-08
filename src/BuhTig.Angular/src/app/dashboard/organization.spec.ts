@@ -10,7 +10,6 @@ import { routes } from '../app.routes';
 import { Clock } from '../format/clock';
 import { exactDay } from '../format/format';
 import { RoastOrToast } from '../roast/tone';
-import { Playful } from '../surprise/playful';
 import { Toasts } from '../toast/toasts';
 import {
   NOT_FOUND_OR_PRIVATE,
@@ -516,7 +515,6 @@ describe('OrganizationDashboard', () => {
   });
 
   it('tells Roast or toast on the Overview from what it reads, asking for nothing more (FR-ROAST-05)', async () => {
-    TestBed.inject(Playful).set(true);
     TestBed.inject(RoastOrToast).set('toast');
     await open('/acme', 'acme');
     expect(main().querySelector('app-roast-toggle button')?.getAttribute('aria-pressed')).toBe(

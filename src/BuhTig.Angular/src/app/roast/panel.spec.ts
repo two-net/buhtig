@@ -14,7 +14,6 @@ import {
   Stats,
 } from '../dashboard/resources';
 import { Clock } from '../format/clock';
-import { Playful } from '../surprise/playful';
 import { Load } from '../widget/load';
 import { OrganizationRoast } from './organization';
 import { RepositoryRoast } from './repository';
@@ -78,7 +77,6 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
         ...providers,
       ],
     });
-    TestBed.inject(Playful).set(true);
     TestBed.inject(RoastOrToast).set('toast');
     fixture = TestBed.createComponent(RepositoryRoast);
     await fixture.whenStable();
@@ -182,10 +180,9 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
     expect(button('Share')).toBeUndefined();
   });
 
-  it("shows a link's tone, out of playful mode, in the URL alone, and closes (FR-ROAST-08)", async () => {
+  it("shows a link's tone, with Roast or toast off, in the URL alone, and closes (FR-ROAST-08)", async () => {
     const router = TestBed.inject(Router);
     router.resetConfig([{ path: '**', children: [] }]);
-    TestBed.inject(Playful).set(false);
     TestBed.inject(RoastOrToast).set(undefined);
     await settle();
     expect(element().querySelector('.roast')).toBeNull();
@@ -212,12 +209,9 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
     heading.remove();
   });
 
-  it('shows nothing once turned off, or out of playful mode (FR-PLAY-01)', async () => {
+  it('shows nothing once turned off', async () => {
     await settle();
-    TestBed.inject(Playful).set(false);
-    await fixture.whenStable();
-    expect(element().querySelector('.roast')).toBeNull();
-    TestBed.inject(Playful).set(true);
+    expect(element().querySelector('.roast')).not.toBeNull();
     TestBed.inject(RoastOrToast).set(undefined);
     await fixture.whenStable();
     expect(element().querySelector('.roast')).toBeNull();
@@ -244,7 +238,6 @@ describe('OrganizationRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
         },
       ],
     });
-    TestBed.inject(Playful).set(true);
     TestBed.inject(RoastOrToast).set('toast');
     fixture = TestBed.createComponent(OrganizationRoast);
     await fixture.whenStable();

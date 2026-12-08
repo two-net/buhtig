@@ -10,7 +10,6 @@ import { Clock } from '../format/clock';
 import { Glide } from '../motion/glide';
 import { relativeTime } from '../format/format';
 import { RoastOrToast } from '../roast/tone';
-import { Playful } from '../surprise/playful';
 import { Toasts } from '../toast/toasts';
 import {
   AUTHORIZE_SSO,
@@ -375,7 +374,6 @@ describe('RepositoryDashboard', () => {
   });
 
   it('tells Roast or toast on the Overview from what it reads, asking for nothing more (FR-ROAST-05)', async () => {
-    TestBed.inject(Playful).set(true);
     TestBed.inject(RoastOrToast).set('roast');
     await open('/acme/widget', '/-/api/repositories/acme/widget', WIDGET);
     const toggle = () => page().querySelector('app-roast-toggle button');
@@ -396,11 +394,12 @@ describe('RepositoryDashboard', () => {
     await harness.fixture.whenStable();
     expect(page().querySelector('app-repository-roast, app-roast-toggle')).toBeNull();
 
-    // Nor with playful mode off.
-    TestBed.inject(Playful).set(false);
+    // Back on the Overview, turned off, the toggle stays but the box goes.
+    TestBed.inject(RoastOrToast).set(undefined);
     await harness.navigateByUrl('/acme/widget');
     await harness.fixture.whenStable();
-    expect(page().querySelector('app-repository-roast, app-roast-toggle')).toBeNull();
+    expect(toggle()?.getAttribute('aria-pressed')).toBe('false');
+    expect(page().querySelector('app-repository-roast')).toBeNull();
   });
 
   it('shows issues on the Issues tab, and pull requests on the Pull requests tab', async () => {

@@ -180,22 +180,21 @@ neither cached nor counted against a visitor's limit. In private mode, it is beh
 the dashboards are.
 
 "Surprise me", on a visitor's home page, opens the dashboard of a public repository or
-organization that someone opened on the instance, picked at random; now and then its label
-names the repository's language, as "Surprise me in Rust". The browser remembers the last 50
-it opened, and passes over them while there are others. Playful mode, off unless turned on on
-the About page, adds a line about each surprise once its dashboard is open, such as how many of
-its commits landed on weekends, from what BuhTig has cached of it, and it dresses up the
-wordmark on a few days: the turn of the year, BuhTig's anniversary on 20 October, and
-Programmers' Day. On the day a repository or an organization turns a year older, its dashboard's
-avatar wears a party hat. Neither picking nor telling ever asks GitHub for anything. In playful mode,
-each dashboard's Overview also offers "Roast or toast": turned on, it gives up to three lines
-of praise from the figures the dashboard reads anyway, such as "Closes what it opens: 92% of
-its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle teasing. The
-lines are BuhTig's own, chosen by fixed rules; each names its figure, and none names a person.
-Share in the box copies a link that opens the Overview with the lines in that tone, such as
-`/owner/repo?tone=roast`, even for someone whose playful mode is off, and offers an image of the
-lines, drawn in the browser, to copy or download with its alt text. Link previews, cards and
-badges never show the lines.
+organization that someone opened on the instance, picked at random; now and then its label names
+the repository's language, as "Surprise me in Rust". The browser remembers the last 50 it
+opened, and passes over them while there are others. Once a surprise's dashboard is open, BuhTig
+adds a line about it, such as how many of its commits landed on weekends, from what it has
+cached of it. The wordmark dresses up on a few days: the turn of the year, BuhTig's anniversary
+on 20 October, and Programmers' Day. On the day a repository or an organization turns a year
+older, its dashboard's avatar wears a party hat. Neither picking nor telling ever asks GitHub
+for anything. Each dashboard's Overview also offers "Roast or toast": turned on, it gives up to
+three lines of praise from the figures the dashboard reads anyway, such as "Closes what it
+opens: 92% of its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle
+teasing. The lines are BuhTig's own, chosen by fixed rules; each names its figure, and none
+names a person. Share in the box copies a link that opens the Overview with the lines in that
+tone, such as `/owner/repo?tone=roast`, even for someone who has not turned it on, and offers an
+image of the lines, drawn in the browser, to copy or download with its alt text. Link previews,
+cards and badges never show the lines.
 
 BuhTig works by keyboard alone. ⌘K, or Ctrl+K off Apple's systems, opens a command palette on
 any page: type a GitHub URL or `owner/repo` to open its dashboard, or a word to find one of your

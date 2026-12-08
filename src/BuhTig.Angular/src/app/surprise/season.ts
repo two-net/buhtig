@@ -21,7 +21,7 @@ const CONFETTI = [
 ] as const;
 
 /**
- * What the wordmark wears on a day it marks, in playful mode (FR-PLAY-04), drawn for BuhTig
+ * What the wordmark wears on a day it marks (FR-PLAY-04), drawn for BuhTig
  * (CON-10): confetti at the turn of the year, a party hat on its anniversary, and braces around
  * it on Programmers' Day. It is decoration alone, so assistive technology skips it, and the
  * pointer goes through it (FR-ANIM-11). It sits over the wordmark, which keeps its place. It

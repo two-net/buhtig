@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { Playful } from '../surprise/playful';
 import { RoastOrToast } from './tone';
 
 describe('RoastOrToast (FR-ROAST-01, FR-ROAST-02)', () => {
@@ -29,15 +28,13 @@ describe('RoastOrToast (FR-ROAST-01, FR-ROAST-02)', () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it('shows only in playful mode, keeping its tone while playful mode is off', () => {
+  it('shows the tone chosen while it is on, and nothing once it is off', () => {
     const roast = loaded();
-    const playful = TestBed.inject(Playful);
-    roast.set('roast');
     expect(roast.shown()).toBeUndefined();
-    playful.set(true);
+    roast.set('roast');
     expect(roast.shown()).toBe('roast');
-    playful.set(false);
-    expect([roast.shown(), roast.tone()]).toEqual([undefined, 'roast']);
+    roast.set(undefined);
+    expect(roast.shown()).toBeUndefined();
   });
 
   it('takes nothing it does not know from the browser', () => {
@@ -74,17 +71,15 @@ describe('RoastOrToast of a link that shares it (FR-ROAST-08)', () => {
   /** Lets a navigation that Roast or toast started end. */
   const settled = () => new Promise((resolve) => setTimeout(resolve));
 
-  it("shows the link's tone with playful mode off, and keeps nothing in the browser", async () => {
+  it("shows the link's tone with Roast or toast off, and keeps nothing in the browser", async () => {
     await open('/acme/rocket?tone=roast');
     expect([roast.linked(), roast.shown(), roast.tone()]).toEqual(['roast', 'roast', undefined]);
-    expect(TestBed.inject(Playful).enabled()).toBe(false);
     expect(localStorage.length).toBe(0);
     await open('/acme/rocket');
     expect([roast.linked(), roast.shown()]).toEqual([undefined, undefined]);
   });
 
   it("shows the link's tone over the one chosen, which it leaves be", async () => {
-    TestBed.inject(Playful).set(true);
     roast.set('toast');
     await open('/acme/rocket?tone=roast');
     expect([roast.shown(), roast.tone()]).toEqual(['roast', 'toast']);

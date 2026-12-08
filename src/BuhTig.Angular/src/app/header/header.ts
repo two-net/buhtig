@@ -62,8 +62,8 @@ export class Header {
   /** Whether `/` focuses its search box, unless the page has another. */
   readonly slash = input(true);
   /**
-   * The day that a mark beside the wordmark celebrates, as on the signed-in home page in playful
-   * mode (FR-PLAY-04). It is decoration, which assistive technology skips.
+   * The day that a mark beside the wordmark celebrates, as on the signed-in home page
+   * (FR-PLAY-04). It is decoration, which assistive technology skips.
    */
   readonly season = input<Season | undefined>(undefined);
 

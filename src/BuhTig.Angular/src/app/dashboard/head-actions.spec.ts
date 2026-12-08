@@ -9,7 +9,6 @@ import { exactTime, relativeTime } from '../format/format';
 import { Commands } from '../keys/commands';
 import { LOAD_PAGE } from '../preload/preload';
 import { RoastOrToast } from '../roast/tone';
-import { Playful } from '../surprise/playful';
 import { HeadActions } from './head-actions';
 import { SAMPLE_DATA } from './links';
 import { OPEN_ON_GITHUB, UPDATED } from './messages';
@@ -111,12 +110,9 @@ describe('HeadActions', () => {
 
     const toggle = () => element().querySelector<HTMLButtonElement>('app-roast-toggle button');
 
-    it('is offered where asked for, only in playful mode, before GitHub', async () => {
+    it('is offered where asked for, before GitHub', async () => {
       expect(toggle()).toBeNull();
       fixture.componentInstance.roast.set(true);
-      await fixture.whenStable();
-      expect(toggle()).toBeNull();
-      TestBed.inject(Playful).set(true);
       await fixture.whenStable();
       expect(toggle()?.textContent?.trim()).toBe('Roast or toast');
       const actions = [...element().querySelectorAll('.actions > *')].map((action) =>
@@ -130,7 +126,6 @@ describe('HeadActions', () => {
 
     it('turns it on with Toast, and off again', async () => {
       const roast = TestBed.inject(RoastOrToast);
-      TestBed.inject(Playful).set(true);
       fixture.componentInstance.roast.set(true);
       await fixture.whenStable();
       expect(toggle()?.getAttribute('aria-pressed')).toBe('false');
@@ -146,7 +141,6 @@ describe('HeadActions', () => {
     it("is on while a link's tone shows, and off takes it out of the URL (FR-ROAST-08)", async () => {
       const router = TestBed.inject(Router);
       router.resetConfig([{ path: '**', children: [] }]);
-      TestBed.inject(Playful).set(true);
       fixture.componentInstance.roast.set(true);
       await router.navigateByUrl('/Acme/Widget?tone=roast');
       await fixture.whenStable();
@@ -188,8 +182,7 @@ describe('HeadActions', () => {
       expect(TestBed.inject(Commands).list()).toEqual([]);
     });
 
-    it('still offers Roast or toast in playful mode', async () => {
-      TestBed.inject(Playful).set(true);
+    it('still offers Roast or toast', async () => {
       fixture.componentInstance.roast.set(true);
       await fixture.whenStable();
       const actions = [...element().querySelectorAll('.actions > *')].map((action) =>

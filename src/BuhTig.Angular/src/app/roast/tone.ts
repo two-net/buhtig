@@ -1,6 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Playful } from '../surprise/playful';
 
 /** Where the browser keeps the tone of Roast or toast, while it is on (FR-ROAST-01). */
 const TONE = 'buhtig.roast-or-toast';
@@ -12,22 +11,20 @@ export const TONE_PARAMETER = 'tone';
 export type Tone = 'toast' | 'roast';
 
 /**
- * Roast or toast (FR-ROAST-01): off unless the user turns it on, on a dashboard in playful mode
- * (FR-PLAY-01). It starts with Toast, and Roast is a further choice (FR-ROAST-02). The browser
- * keeps the choice, and BuhTig never sees it (NFR-PRIV-01). With playful mode off, nothing of it
- * shows, but the choice stays for when it is on again.
+ * Roast or toast (FR-ROAST-01): off unless the user turns it on, on a dashboard. It starts with
+ * Toast, and Roast is a further choice (FR-ROAST-02). The browser keeps the choice, and BuhTig
+ * never sees it (NFR-PRIV-01).
  *
  * A link that shares it, with `?tone=toast` or `?tone=roast` (FR-ROAST-08), shows it in that tone
- * whether or not playful mode is on, and keeps nothing in the browser: its tone is the URL's, and
- * choosing another changes the URL alone.
+ * whether or not it is on, and keeps nothing in the browser: its tone is the URL's, and choosing
+ * another changes the URL alone.
  */
 @Injectable({ providedIn: 'root' })
 export class RoastOrToast {
-  private readonly playful = inject(Playful).enabled;
   private readonly router = inject(Router);
   private readonly chosen = signal(stored());
 
-  /** The tone chosen, if Roast or toast is on, whether or not playful mode is. */
+  /** The tone chosen, if Roast or toast is on. */
   readonly tone = this.chosen.asReadonly();
 
   /** The tone that the URL shares, if it shares one (FR-ROAST-08). */
@@ -39,9 +36,9 @@ export class RoastOrToast {
 
   /**
    * The tone that dashboards show: the URL's, if it shares one, or else the one chosen, if Roast
-   * or toast is on and so is playful mode.
+   * or toast is on.
    */
-  readonly shown = computed(() => this.linked() ?? (this.playful() ? this.chosen() : undefined));
+  readonly shown = computed(() => this.linked() ?? this.chosen());
 
   /**
    * Turns Roast or toast on with `tone`, or off. Off, the tone is forgotten, so that it starts

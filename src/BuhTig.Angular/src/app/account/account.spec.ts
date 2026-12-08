@@ -116,7 +116,7 @@ describe('Account', () => {
     expect(menu()).toBeNull();
   });
 
-  it('says who is signed in, and leads home, to Settings, and to sign out', async () => {
+  it('says who is signed in, and leads home, to Settings, About and Privacy, and to sign out (UI-08)', async () => {
     await answer({ user: MONA, token: null });
     await open();
     expect(menu()!.querySelector('.who strong')?.textContent).toBe('@mona');
@@ -125,11 +125,17 @@ describe('Account', () => {
     expect(items().map((item) => item.textContent?.trim())).toEqual([
       'Home',
       'Settings',
+      'About',
+      'Privacy',
       'Sign out',
     ]);
-    const [home, settings] = items();
-    expect(home.getAttribute('href')).toBe('/');
-    expect(settings.getAttribute('href')).toBe('/-/settings');
+    expect(items().map((item) => item.getAttribute('href'))).toEqual([
+      '/',
+      '/-/settings',
+      '/-/about',
+      '/-/privacy',
+      null,
+    ]);
     // Signing out changes state, so it is no GET (NFR-SEC-02).
     const form = menu()!.querySelector('form')!;
     expect(form.getAttribute('method')).toBe('post');
@@ -169,17 +175,17 @@ describe('Account', () => {
   it('moves the focus through the menu with ↑ and ↓, round and round', async () => {
     await answer({ user: MONA });
     await open();
-    const [home, settings, signOut] = items();
+    const [home, settings, about, privacy, signOut] = items();
     expect(press('ArrowDown').defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(settings);
-    press('ArrowDown');
-    expect(document.activeElement).toBe(signOut);
-    press('ArrowDown');
-    expect(document.activeElement).toBe(home);
+    for (const next of [about, privacy, signOut, home]) {
+      press('ArrowDown');
+      expect(document.activeElement).toBe(next);
+    }
     expect(press('ArrowUp').defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(signOut);
     press('ArrowUp');
-    expect(document.activeElement).toBe(settings);
+    expect(document.activeElement).toBe(privacy);
 
     // Other keys do what they always do.
     expect(press('Tab').defaultPrevented).toBe(false);

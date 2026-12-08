@@ -36,6 +36,16 @@
             >
           </li>
           <li role="none">
+            <a role="menuitem" routerLink="/-/about" (click)="open.set(false)"
+              ><app-icon name="info" />About</a
+            >
+          </li>
+          <li role="none">
+            <a role="menuitem" routerLink="/-/privacy" (click)="open.set(false)"
+              ><app-icon name="lock" />Privacy</a
+            >
+          </li>
+          <li role="none">
             <form method="post" action="/-/auth/sign-out">
               <button role="menuitem" type="submit"><app-icon name="logout" />Sign out</button>
             </form>

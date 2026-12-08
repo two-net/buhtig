@@ -1,7 +1,7 @@
 //! "Surprise me" on the home page, which opens the dashboard of a random public repository
 //! or organization from the shared cache, and is hidden while it holds none (FR-SRCH-10).
-//! In playful mode, the dashboard it opens greets the visitor with one line about it, from
-//! what the shared cache holds of it (FR-PLAY-03).
+//! The dashboard it opens greets the visitor with one line about it, from what the shared
+//! cache holds of it (FR-PLAY-03).
 //!
 //! Nothing here asks GitHub for anything, so none of it counts towards a visitor's limit
 //! (FR-DATA-10), and the browser, not BuhTig, remembers what it has opened (NFR-PRIV-02).
@@ -87,8 +87,7 @@ pub async fn pick(State(cache): State<Arc<Cache>>) -> Response {
 }
 
 /// `/-/api/surprise/{owner}/{repo}`: one line's worth about the repository, by its name as
-/// GitHub spells it, for the dashboard that "Surprise me" opened in playful mode
-/// (FR-PLAY-03),
+/// GitHub spells it, for the dashboard that "Surprise me" opened (FR-PLAY-03),
 ///
 /// ```json
 /// {"insight": {"kind": "night", "share": 0.34}

@@ -1,6 +1,6 @@
 /**
- * What "Surprise me" says (FR-SRCH-10), and what the dashboard it opens tells of its resource in
- * playful mode (FR-PLAY-03), kept apart from their logic so that it can be translated (NFR-UX-07).
+ * What "Surprise me" says (FR-SRCH-10), and what the dashboard it opens tells of its resource
+ * (FR-PLAY-03), kept apart from their logic so that it can be translated (NFR-UX-07).
  */
 import { exactNumber, hourLabel, percent, weekDate, weekdayName } from '../format/format';
 import type { Insight } from './insight';

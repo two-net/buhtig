@@ -6,7 +6,7 @@ import { RoastPanel, ready, shownOf } from './panel';
 import { RoastOrToast } from './tone';
 
 /**
- * Roast or toast of an organization, atop its Overview in playful mode (FR-ROAST-01): up to 3
+ * Roast or toast of an organization, atop its Overview once it is on (FR-ROAST-01): up to 3
  * lines from what the Overview reads anyway, its stat cards, repositories and their last pushes,
  * so that it asks GitHub for nothing more (FR-ROAST-05).
  */

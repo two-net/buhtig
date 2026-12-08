@@ -95,7 +95,7 @@ export class VisitorHome {
 
   readonly search = viewChild.required(Search);
 
-  /** The day the wordmark marks, in playful mode (FR-PLAY-04). */
+  /** The day the wordmark marks, if it marks one (FR-PLAY-04). */
   protected readonly season = inject(Seasons).season;
 
   private readonly clock = inject(Clock);
