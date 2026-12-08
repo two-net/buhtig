@@ -48,6 +48,7 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
     for (const [below, tab] of [
       ['activity', 'activity'],
       ['pulse', 'highlights'],
+      ['pulse/review', 'review'],
       ['issues', 'issues'],
       ['pulls', 'pulls'],
       ['graphs/contributors', 'contributors'],
@@ -78,6 +79,8 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
       '/acme/widget/contributors',
       '/acme/widget/Issues',
       '/acme/widget/pulse/x',
+      '/acme/widget/review',
+      '/acme/widget/pulse/review/x',
     ]) {
       expect(match(repositoryMatcher, path), path).toBeNull();
     }
@@ -110,6 +113,17 @@ describe('organizationMatcher (FR-NAV-01, FR-NAV-02)', () => {
     });
   });
 
+  it('matches the year in review of its Highlights below them (FR-HIGH-10)', () => {
+    expect(match(organizationMatcher, '/orgs/angular/insights/review')).toEqual({
+      org: 'angular',
+      tab: 'review',
+    });
+    expect(match(organizationMatcher, '/Orgs/Angular/Insights/Review')).toEqual({
+      org: 'Angular',
+      tab: 'review',
+    });
+  });
+
   it('takes the letter case of /orgs and the tab as GitHub does, which is none', () => {
     expect(match(organizationMatcher, '/ORGS/acme/People')).toEqual({
       org: 'acme',
@@ -131,6 +145,8 @@ describe('organizationMatcher (FR-NAV-01, FR-NAV-02)', () => {
       '/orgs/angular/people/x',
       '/orgs/angular/highlights',
       '/orgs/angular/insights/activity',
+      '/orgs/angular/insights/review/x',
+      '/orgs/angular/review',
       '/users/angular/people',
     ]) {
       expect(match(organizationMatcher, path), path).toBeNull();
@@ -178,6 +194,15 @@ describe("a dashboard's tabs", () => {
       '/orgs/acme/people',
       '/orgs/acme/universe',
     ]);
+  });
+
+  it('have a year in review below Highlights, which the tab bar does not show (FR-HIGH-10)', () => {
+    expect(repositoryTabPath('acme/widget', 'review')).toBe('/acme/widget/pulse/review');
+    expect(organizationTabPath('acme', 'review')).toBe('/orgs/acme/insights/review');
+    expect(REPOSITORY_TABS.map(({ tab }) => tab)).not.toContain('review');
+    expect(ORGANIZATION_TABS.map(({ tab }) => tab)).not.toContain('review');
+    expect(dashboardOf('/acme/widget/pulse/review')).toBe('repository:acme/widget');
+    expect(dashboardOf('/orgs/acme/insights/review')).toBe('organization:acme');
   });
 
   it('are matched back to themselves at their paths', () => {

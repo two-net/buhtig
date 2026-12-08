@@ -4,6 +4,8 @@ import { RepositoryData } from '../dashboard/data';
 import { CompactNumber } from '../format/compact-number';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
+import { MilestoneCallouts } from '../milestones/callouts';
+import { repositoryMilestonesOf } from '../milestones/of-dashboard';
 import { Enter } from '../motion/entrance';
 import { FAILED } from '../widget/messages';
 import { stateSegments } from './issues';
@@ -12,12 +14,13 @@ import { issuesDescription, pullRequestsDescription } from './messages';
 /**
  * A repository's stat cards (FR-REPO-02): its stars, forks, watchers, open issues and open pull
  * requests, apart from each other, and its latest release, which links to its page on GitHub
- * (FR-REPO-12). Below them, its issues and pull requests by state, as split bars (FR-REPO-06).
- * The figures count up as the box comes into view (FR-ANIM-05).
+ * (FR-REPO-12). Below them, its issues and pull requests by state, as split bars (FR-REPO-06),
+ * and its recent milestones (FR-STRK-07 to FR-STRK-09). The figures count up as the box comes into
+ * view (FR-ANIM-05).
  */
 @Component({
   selector: 'app-repository-pulse',
-  imports: [CompactNumber, Enter, Icon, RelativeTime, SplitBar],
+  imports: [CompactNumber, Enter, Icon, MilestoneCallouts, RelativeTime, SplitBar],
   template: `
     <section
       class="Box"
@@ -103,6 +106,7 @@ import { issuesDescription, pullRequestsDescription } from './messages';
           <div class="pad" aria-hidden="true"><span class="skel block pulse-skel"></span></div>
         }
       }
+      <app-milestone-callouts [milestones]="milestones()" />
     </section>
   `,
   styles: '.pulse-skel { --sh: 70px; }',
@@ -112,6 +116,7 @@ export class RepositoryPulse {
 
   protected readonly statsLoader = this.data.stats();
   private readonly issues = this.data.issues();
+  protected readonly milestones = repositoryMilestonesOf(this.data);
 
   protected readonly statsState = this.statsLoader.state;
   protected readonly stats = computed(() => {

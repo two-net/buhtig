@@ -52,6 +52,7 @@ describe('About', () => {
       "On a repository's dashboard",
       "On an organization's dashboard",
       'In a chart',
+      'In a year in review',
       'In the command palette',
     ]);
     const anywhere = [...element().querySelectorAll('main app-key-list section')][0];

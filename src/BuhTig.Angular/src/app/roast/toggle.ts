@@ -5,7 +5,8 @@ import { RoastOrToast } from './tone';
 
 /**
  * The toggle of Roast or toast in a dashboard's head (FR-ROAST-01), which turns it on with Toast
- * (FR-ROAST-02), or off.
+ * (FR-ROAST-02), or off. It is on while the box shows, also as a link opened it (FR-ROAST-08);
+ * off, it takes the link's tone out of the URL too.
  */
 @Component({
   selector: 'app-roast-toggle',
@@ -20,10 +21,15 @@ import { RoastOrToast } from './tone';
 export class RoastToggle {
   private readonly roast = inject(RoastOrToast);
 
-  protected readonly on = computed(() => this.roast.tone() !== undefined);
+  protected readonly on = computed(() => this.roast.shown() !== undefined);
 
   protected toggle(): void {
-    this.roast.set(this.on() ? undefined : 'toast');
+    if (this.on()) {
+      this.roast.unlink();
+      this.roast.set(undefined);
+    } else {
+      this.roast.set('toast');
+    }
   }
 
   protected readonly ROAST_OR_TOAST = ROAST_OR_TOAST;

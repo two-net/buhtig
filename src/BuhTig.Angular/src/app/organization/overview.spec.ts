@@ -10,11 +10,13 @@ import {
   LastPush,
   ListedRepository,
   Members,
+  Organization,
   OrganizationStats,
   TopRepository,
   YearCount,
 } from '../dashboard/resources';
 import { compactNumber } from '../format/format';
+import { MILESTONES } from '../milestones/messages';
 import { FAILED } from '../widget/messages';
 import { Load, Loader } from '../widget/load';
 import {
@@ -49,6 +51,7 @@ function stub<T>(): Stub<T> {
 class Data {
   readonly login = signal('acme');
   readonly displayName = signal('Acme Corp');
+  readonly organization = signal<Organization | undefined>(undefined);
   readonly loaders = {
     stats: stub<OrganizationStats>(),
     repositories: stub<ListedRepository[]>(),
@@ -216,6 +219,31 @@ describe('OrganizationOverview', () => {
       expect(
         pulse().querySelectorAll('.stat')[1].querySelector('[role="tooltip"]')!.textContent,
       ).toBe('98,765');
+    });
+
+    it('call out recent milestones once the figures are there (FR-STRK-07, FR-STRK-08)', async () => {
+      const now = new Date();
+      const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const created = new Date(
+        Date.UTC(now.getUTCFullYear() - 12, now.getUTCMonth(), now.getUTCDate()),
+      );
+      data.organization.set({ login: 'acme', createdAt: created } as Organization);
+      await fixture.whenStable();
+      expect(pulse().querySelector('.callouts')).toBeNull();
+      await ready('stats', {
+        ...STATS,
+        passed: {
+          stars: { round: 50_000, at: new Date(today + 60_000) },
+          // Too long ago.
+          repositories: { round: 100, at: new Date(today - 40 * 24 * 60 * 60 * 1000) },
+        },
+      });
+      const callouts = pulse().querySelector('.callouts');
+      expect(callouts?.getAttribute('aria-label')).toBe(MILESTONES);
+      expect([...callouts!.querySelectorAll('li')].map((callout) => shown(callout))).toEqual([
+        '12 years old today',
+        'Passed 50,000 stars today',
+      ]);
     });
 
     it('say how many of the repositories are private or internal (FR-ORG-09)', async () => {

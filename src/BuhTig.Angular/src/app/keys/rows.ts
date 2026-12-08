@@ -1,7 +1,14 @@
 import type { Command, CommandGroup } from './commands';
 
 /** The palette's groups, in the order it lists them (FR-KEY-02). */
-const GROUPS: readonly CommandGroup[] = ['dashboards', 'dashboard', 'tabs', 'pages', 'account'];
+const GROUPS: readonly CommandGroup[] = [
+  'dashboards',
+  'dashboard',
+  'comparison',
+  'tabs',
+  'pages',
+  'account',
+];
 
 /** A group of what the palette lists, or the dashboard typed in it, which it lists apart. */
 export interface Section {

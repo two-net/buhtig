@@ -1,6 +1,15 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Clock } from '../format/clock';
 import { Commands } from '../keys/commands';
+import {
+  CARD_CHOICE,
+  DASHBOARD_CARD,
+  MILESTONE_CARD,
+  NO_MILESTONE_CARD,
+  milestoneText,
+} from '../milestones/messages';
+import { Milestone } from '../milestones/milestones';
 import { Toasts } from '../toast/toasts';
 import {
   BADGE_FIGURE,
@@ -8,42 +17,81 @@ import {
   BOTH_THEMES,
   CARD_COPIED,
   CARD_COPY_FAILED,
+  CARD_LAYOUT,
   CODE_COPIED,
   CODE_COPY_FAILED,
   COMMITS,
   COMPACT,
   COPY_CODE,
   COPY_IMAGE,
+  COPY_TEXT,
   DARK,
   DONE,
   DOWNLOAD_PNG,
   DOWNLOAD_SVG,
+  HEARTBEAT,
   LARGE,
   LIGHT,
   HTML,
+  LANDSCAPE,
   LINK_COPIED,
   LINK_COPY_FAILED,
   NO_BADGE,
   NO_CARD,
+  NO_COMPARISON_CARD,
+  NO_HIGHLIGHTS_CARD,
+  PORTRAIT,
+  POST_ON,
   RELEASE,
   SHARE,
+  SHARE_SHEET,
+  SHARE_SHEET_FAILED,
+  TEXT_COPIED,
+  TEXT_COPY_FAILED,
   THEMES,
   badgeAlt,
   cardAlt,
+  comparisonCardAlt,
+  comparisonLine,
+  highlightsCardAlt,
+  milestoneLine,
+  plainLine,
   shareHeading,
 } from './messages';
+import { postLinks } from './post';
 import { Share } from './share';
 import { TabView } from './tab-view';
 
 @Component({
   imports: [Share],
-  template: `<app-share [kind]="kind()" [name]="name()" [card]="card()" />`,
+  template: `<app-share
+    [kind]="kind()"
+    [name]="name()"
+    [card]="card()"
+    [highlights]="highlights()"
+    [milestone]="milestone()"
+    [line]="line()"
+    (opened)="opens = opens + 1"
+  />`,
 })
 class Host {
   readonly kind = signal<'repository' | 'organization'>('repository');
-  readonly name = signal('Acme/Widget');
+  readonly name = signal<string | readonly [string, string]>('Acme/Widget');
   readonly card = signal<string | undefined>('/acme/widget');
+  readonly highlights = signal(false);
+  readonly milestone = signal<Milestone | undefined>(undefined);
+  readonly line = signal<string | undefined>(undefined);
+  /** How often Share has told that it opened. */
+  opens = 0;
 }
+
+/** Acme/Widget's 1,000th star, passed on 2 December 2026. */
+const STARS_PASSED: Milestone = {
+  kind: 'passed',
+  figure: 'stars',
+  round: 1000,
+  day: new Date('2026-12-02T00:00:00Z'),
+};
 
 /** A dashboard whose tab keeps its view in the URL, as the Repositories tab does. */
 @Component({
@@ -260,6 +308,59 @@ describe('Share', () => {
     expect(button(DOWNLOAD_SVG)?.getAttribute('download')).toBe('Acme-light.svg');
   });
 
+  it('shares a comparison, and its card, large alone and without a badge (FR-SHARE-15)', async () => {
+    const [origin, path] = [location.origin, '/-/compare/acme/widget...other/gadget'];
+    fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+    fixture.componentInstance.card.set(path);
+    await open();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe(
+      shareHeading('Acme/Widget vs Other/Gadget'),
+    );
+    const alt = comparisonCardAlt('repository', 'Acme/Widget', 'Other/Gadget');
+    expect(image()?.getAttribute('src')).toBe(`/-/card${path}?theme=light`);
+    expect(image()?.alt).toBe(alt);
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    expect(options(CARD_LAYOUT)).toEqual([]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`/-/card${path}?theme=light&format=png`, 'Acme-Widget-vs-Other-Gadget-light.png'],
+      [`/-/card${path}?theme=light`, 'Acme-Widget-vs-Other-Gadget-light.svg'],
+    ]);
+    // Linked to the comparison, where it keeps up to date.
+    expect(cardCode()?.value).toBe(`[![${alt}](${origin}/-/card${path})](${origin}${path})`);
+    expect(badge()).toBeNull();
+    expect(options(BADGE_FIGURE)).toEqual([]);
+    // The palette offers its link as the comparison's (FR-KEY-02).
+    const copy = TestBed.inject(Commands)
+      .list()
+      .find(({ id }) => id === 'copy-link')!;
+    expect(copy.group).toBe('comparison');
+
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set(['Acme', 'Other']);
+    fixture.componentInstance.card.set('/-/compare/acme...other');
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe('/-/card/-/compare/acme...other?theme=light');
+    expect(image()?.alt).toBe(comparisonCardAlt('organization', 'Acme', 'Other'));
+  });
+
+  it('says when the server has no card of the comparison (FR-SHARE-15)', async () => {
+    fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+    fixture.componentInstance.card.set('/-/compare/acme/widget...other/gadget');
+    await open();
+    await loaded('error');
+    expect(dialog()?.textContent).toContain(NO_COMPARISON_CARD);
+    expect(dialog()?.textContent).not.toContain(NO_CARD);
+  });
+
   it('offers no card when there is none to offer, as of a private repository', async () => {
     fixture.componentInstance.card.set(undefined);
     await open();
@@ -314,6 +415,192 @@ describe('Share', () => {
     expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark&layout=compact');
     await theme(LARGE);
     expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it('offers the card of Highlights, in landscape or portrait, without code or a badge (FR-SHARE-16)', async () => {
+    fixture.componentInstance.highlights.set(true);
+    await open();
+    const card = '/-/card/acme/widget/pulse';
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light`);
+    // Word for word what the server says of it in a link preview.
+    expect(image()?.alt).toBe(
+      'Summary card of the Highlights of the GitHub repository Acme/Widget, over the last 52 ' +
+        'weeks: its commits, busiest week and day, longest streak, releases, and peak hour.',
+    );
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    expect(options(CARD_LAYOUT)).toEqual([LANDSCAPE, PORTRAIT]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`${card}?theme=light&format=png`, 'Acme-Widget-highlights-light.png'],
+      [`${card}?theme=light`, 'Acme-Widget-highlights-light.svg'],
+    ]);
+    // The server has it only while someone has opened the Highlights lately.
+    expect(cardCode()).toBeNull();
+    expect(badge()).toBeNull();
+    expect(options(BADGE_FIGURE)).toEqual([]);
+
+    await theme(PORTRAIT);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light&layout=portrait`);
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1080',
+      '1920',
+    ]);
+    expect([...image()!.parentElement!.classList]).toEqual(['share-card', 'portrait', 'skel']);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [
+        `${card}?theme=light&layout=portrait&format=png`,
+        'Acme-Widget-highlights-portrait-light.png',
+      ],
+      [`${card}?theme=light&layout=portrait`, 'Acme-Widget-highlights-portrait-light.svg'],
+    ]);
+    await theme(DARK);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark&layout=portrait`);
+
+    // Back on the Overview, Share offers the dashboard's card, large, as there is no portrait.
+    fixture.componentInstance.highlights.set(false);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+    expect(image()?.alt).toBe(cardAlt('repository', 'Acme/Widget'));
+    expect(options(CARD_LAYOUT)).toEqual([LARGE, COMPACT]);
+    expect(badge()).not.toBeNull();
+    await loaded('load');
+    expect(cardCode()).not.toBeNull();
+    expect(button(DOWNLOAD_PNG)?.getAttribute('download')).toBe('Acme-Widget-dark.png');
+
+    // And the compact card chosen there is the landscape one on the Highlights.
+    await theme(COMPACT);
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark`);
+  });
+
+  it("offers the card of an organization's Highlights (FR-SHARE-16)", async () => {
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    fixture.componentInstance.highlights.set(true);
+    await open();
+    expect(image()?.getAttribute('src')).toBe('/-/card/orgs/acme/insights?theme=light');
+    expect(image()?.alt).toBe(highlightsCardAlt('organization', 'Acme'));
+    expect(image()?.alt).toBe(
+      'Summary card of the Highlights of the GitHub organization Acme, over the last 52 weeks: ' +
+        'the commits of its repositories, its busiest week, its most active and ' +
+        'fastest-growing repositories, and how many it created.',
+    );
+    await loaded('load');
+    expect(button(DOWNLOAD_SVG)?.getAttribute('download')).toBe('Acme-highlights-light.svg');
+  });
+
+  it('says when the server has no card of the Highlights, until the dashboard is shown (FR-SHARE-16)', async () => {
+    fixture.componentInstance.highlights.set(true);
+    await open();
+    await loaded('error');
+    expect(image()).toBeNull();
+    expect(dialog()?.textContent).toContain(NO_HIGHLIGHTS_CARD);
+    expect(dialog()?.textContent).not.toContain(NO_CARD);
+    await theme(PORTRAIT);
+    expect(dialog()?.textContent).toContain(NO_HIGHLIGHTS_CARD);
+    // The dashboard's card is another, which the server may have.
+    fixture.componentInstance.highlights.set(false);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
+  });
+
+  it('offers the card of a recent milestone instead, large, without code (FR-SHARE-17)', async () => {
+    await open();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    fixture.componentInstance.milestone.set(STARS_PASSED);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([DASHBOARD_CARD, MILESTONE_CARD]);
+    // The dashboard's, until the milestone's is chosen.
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=light');
+
+    await theme(MILESTONE_CARD);
+    const card = '/-/card/-/milestone/acme/widget';
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=light`);
+    // Word for word what the server says of it in its title.
+    expect(image()?.alt).toBe(
+      'Milestone card of the GitHub repository Acme/Widget: 1,000 stars, passed on 2 Dec 2026.',
+    );
+    expect([image()?.getAttribute('width'), image()?.getAttribute('height')]).toEqual([
+      '1200',
+      '630',
+    ]);
+    expect(options(CARD_LAYOUT)).toEqual([]);
+    await loaded('load');
+    expect(
+      [DOWNLOAD_PNG, DOWNLOAD_SVG].map((label) => [
+        button(label)?.getAttribute('href'),
+        button(label)?.getAttribute('download'),
+      ]),
+    ).toEqual([
+      [`${card}?theme=light&format=png`, 'Acme-Widget-milestone-light.png'],
+      [`${card}?theme=light`, 'Acme-Widget-milestone-light.svg'],
+    ]);
+    // The milestone is soon no longer recent, and then the card is gone; the badge stays.
+    expect(cardCode()).toBeNull();
+    expect(badge()).not.toBeNull();
+    await theme(DARK);
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark`);
+
+    // On the Highlights, their own card alone.
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget/pulse?theme=dark');
+    fixture.componentInstance.highlights.set(false);
+    await fixture.whenStable();
+    expect(image()?.getAttribute('src')).toBe(`${card}?theme=dark`);
+
+    // Once the milestone is no longer recent, the dashboard's card.
+    fixture.componentInstance.milestone.set(undefined);
+    await fixture.whenStable();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme/widget?theme=dark');
+  });
+
+  it("offers the card of an organization's milestone, and says when the server has none (FR-SHARE-17)", async () => {
+    fixture.componentInstance.kind.set('organization');
+    fixture.componentInstance.name.set('Acme');
+    fixture.componentInstance.card.set('/acme');
+    fixture.componentInstance.milestone.set({
+      kind: 'anniversary',
+      years: 10,
+      day: new Date('2026-12-06T00:00:00Z'),
+    });
+    await open();
+    await theme(MILESTONE_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/-/milestone/acme?theme=light');
+    expect(image()?.alt).toBe(
+      'Milestone card of the GitHub organization Acme: 10 years on GitHub, on 6 Dec 2026.',
+    );
+    await loaded('error');
+    expect(dialog()?.textContent).toContain(NO_MILESTONE_CARD);
+    // The dashboard's card is another, which the server may have.
+    await theme(DASHBOARD_CARD);
+    expect(image()?.getAttribute('src')).toBe('/-/card/acme?theme=light');
+  });
+
+  it('offers no milestone card where there is no card at all, as of a private repository', async () => {
+    fixture.componentInstance.card.set(undefined);
+    fixture.componentInstance.milestone.set(STARS_PASSED);
+    await open();
+    expect(options(CARD_CHOICE)).toEqual([]);
+    expect(image()).toBeNull();
   });
 
   it('offers the code that shows the card elsewhere, where it keeps up to date (FR-SHARE-09)', async () => {
@@ -579,6 +866,17 @@ describe('Share', () => {
       `<a href="${origin}/acme/widget"><img src="${origin}/-/badge/acme/widget/commits.svg" ` +
         'alt="Commits in the last 4 weeks of Acme/Widget, on BuhTig"></a>',
     );
+
+    // Its heartbeat: its commits per week, as a line (FR-SHARE-19).
+    await theme(HEARTBEAT);
+    expect(badge()?.getAttribute('src')).toBe('/-/badge/acme/widget/heartbeat.svg');
+    expect(badge()?.alt).toBe(badgeAlt('heartbeat', 'Acme/Widget'));
+    expect(code()).toBeNull();
+    await badgeLoaded('load');
+    expect(code()?.value).toBe(
+      `<a href="${origin}/acme/widget"><img src="${origin}/-/badge/acme/widget/heartbeat.svg" ` +
+        'alt="Commits per week in the last 12 weeks of Acme/Widget, on BuhTig"></a>',
+    );
   });
 
   it('escapes what the code says', async () => {
@@ -651,5 +949,199 @@ describe('Share', () => {
     await loaded('load');
     expect(button(COPY_IMAGE)).toBeUndefined();
     expect(button(DOWNLOAD_PNG)).toBeDefined();
+  });
+
+  describe('posting (FR-SHARE-18)', () => {
+    const link = () => `${location.origin}${location.pathname}`;
+    const post = () => element().querySelector<HTMLInputElement>('input[id$="-post"]');
+    const sites = () =>
+      Object.values(POST_ON).map((label) => {
+        const anchor = button(label);
+        return (
+          anchor && ['href', 'target', 'rel'].map((attribute) => anchor.getAttribute(attribute))
+        );
+      });
+
+    it("offers to post the link with the dashboard's line, as text or on X, Bluesky and LinkedIn", async () => {
+      const line = 'Acme/Widget: 3 stars';
+      fixture.componentInstance.line.set(line);
+      await open();
+      expect(post()?.value).toBe(`${line} ${link()}`);
+      expect(post()?.readOnly).toBe(true);
+      // Plain links, which load nothing from those sites until followed.
+      expect(sites()).toEqual(
+        postLinks(line, link()).map(({ href }) => [href, '_blank', 'noopener noreferrer']),
+      );
+      // Its line follows the dashboard's figures as they load.
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars, 4 commits in the last 52 weeks');
+      await fixture.whenStable();
+      expect(post()?.value).toBe(`Acme/Widget: 3 stars, 4 commits in the last 52 weeks ${link()}`);
+    });
+
+    it('names a public resource alone when the dashboard gives no line', async () => {
+      await open();
+      expect(post()?.value).toBe(`${plainLine('Acme/Widget')} ${link()}`);
+    });
+
+    it('copies the text, and says when it cannot, so that it is copied by hand (NFR-UX-06)', async () => {
+      const writeText = vi.fn((_text: string) => Promise.resolve());
+      clipboard({ writeText });
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      await open();
+      button(COPY_TEXT)!.click();
+      await vi.waitFor(() => expect(toasts()).toEqual([[TEXT_COPIED, 'check']]));
+      expect(writeText).toHaveBeenCalledWith(`Acme/Widget: 3 stars ${link()}`);
+
+      clipboard(undefined);
+      button(COPY_TEXT)!.click();
+      await vi.waitFor(() => expect(toasts()).toContainEqual([TEXT_COPY_FAILED, 'alert']));
+    });
+
+    it('offers nothing but the link of a private dashboard', async () => {
+      fixture.componentInstance.card.set(undefined);
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      await open();
+      expect(post()).toBeNull();
+      expect(button(COPY_TEXT)).toBeUndefined();
+      expect(sites()).toEqual([undefined, undefined, undefined]);
+      expect(button('Copy link')).toBeDefined();
+    });
+
+    it('posts a comparison with a line that calls neither side better (FR-COMP-06)', async () => {
+      fixture.componentInstance.name.set(['Acme/Widget', 'Other/Gadget']);
+      fixture.componentInstance.card.set('/-/compare/acme/widget...other/gadget');
+      fixture.componentInstance.line.set('Not of a comparison');
+      await open();
+      expect(post()?.value).toBe(
+        `${comparisonLine('repository', 'Acme/Widget', 'Other/Gadget')} ${link()}`,
+      );
+    });
+
+    it("posts a milestone's card with the milestone (FR-SHARE-17)", async () => {
+      fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      fixture.componentInstance.milestone.set(STARS_PASSED);
+      await open();
+      expect(post()?.value).toBe(`Acme/Widget: 3 stars ${link()}`);
+      await theme(MILESTONE_CARD);
+      const milestone = milestoneText(STARS_PASSED, TestBed.inject(Clock).now());
+      expect(post()?.value).toBe(`${milestoneLine('Acme/Widget', milestone)} ${link()}`);
+    });
+
+    it('tells the dashboard each time it opens, so that it may load what its line tells', async () => {
+      expect(fixture.componentInstance.opens).toBe(0);
+      await open();
+      expect(fixture.componentInstance.opens).toBe(1);
+      button(DONE)!.click();
+      await fixture.whenStable();
+      await open();
+      expect(fixture.componentInstance.opens).toBe(2);
+    });
+
+    it('offers no share sheet where the browser has none', async () => {
+      await open();
+      await loaded('load');
+      expect(button(SHARE_SHEET)).toBeUndefined();
+    });
+
+    describe('where the browser has a share sheet', () => {
+      let share: ReturnType<typeof vi.fn<(data: ShareData) => Promise<void>>>;
+      let canShare: ReturnType<typeof vi.fn<(data: ShareData) => boolean>>;
+      let fetched: ReturnType<typeof vi.fn<(url: string) => Promise<Response>>>;
+
+      /** Gives the browser a share sheet, or takes it away. */
+      function sheet(
+        share: ((data: ShareData) => Promise<void>) | undefined,
+        canShare: ((data: ShareData) => boolean) | undefined,
+      ): void {
+        Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+        Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true });
+      }
+
+      beforeEach(async () => {
+        share = vi.fn((_data: ShareData) => Promise.resolve());
+        canShare = vi.fn((_data: ShareData) => true);
+        sheet(share, canShare);
+        fetched = vi.fn((_url: string) => Promise.resolve(answer(200)));
+        vi.stubGlobal('fetch', fetched);
+        await create();
+        fixture.componentInstance.line.set('Acme/Widget: 3 stars');
+      });
+
+      afterEach(() => sheet(undefined, undefined));
+
+      /** What the share sheet was last asked to share, with its files' names and types. */
+      const shared = () => {
+        const { files, ...rest } = share.mock.lastCall![0];
+        return { ...rest, files: files?.map((file) => [file.name, file.type]) };
+      };
+
+      it('shares the line, the link, and the card as a PNG fetched ahead of the click', async () => {
+        await open();
+        await loaded('load');
+        await vi.waitFor(() => expect(canShare).toHaveBeenCalled());
+        expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+          '/-/card/acme/widget?theme=light&format=png',
+        ]);
+        button(SHARE_SHEET)!.click();
+        expect(shared()).toEqual({
+          text: 'Acme/Widget: 3 stars',
+          url: link(),
+          files: [['Acme-Widget-light.png', 'image/png']],
+        });
+      });
+
+      it('fetches the PNG only once the look of the card has settled', async () => {
+        await open();
+        await loaded('load');
+        await theme(DARK);
+        await loaded('load');
+        await vi.waitFor(() => expect(canShare).toHaveBeenCalled());
+        expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+          '/-/card/acme/widget?theme=dark&format=png',
+        ]);
+        button(SHARE_SHEET)!.click();
+        expect(shared().files).toEqual([['Acme-Widget-dark.png', 'image/png']]);
+      });
+
+      it('shares the line and the link alone where the browser shares no files', async () => {
+        canShare.mockReturnValue(false);
+        await open();
+        await loaded('load');
+        await vi.waitFor(() => expect(canShare).toHaveBeenCalled());
+        button(SHARE_SHEET)!.click();
+        expect(shared()).toEqual({ text: 'Acme/Widget: 3 stars', url: link(), files: undefined });
+      });
+
+      it('shares the line and the link alone when the server has no card', async () => {
+        await open();
+        await loaded('error');
+        button(SHARE_SHEET)!.click();
+        expect(fetched).not.toHaveBeenCalled();
+        expect(shared()).toEqual({ text: 'Acme/Widget: 3 stars', url: link(), files: undefined });
+      });
+
+      it('says nothing when the user closes the sheet, and says when it fails (NFR-UX-06)', async () => {
+        await open();
+        share.mockImplementation(() => Promise.reject(new DOMException('Closed', 'AbortError')));
+        button(SHARE_SHEET)!.click();
+        await fixture.whenStable();
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(share).toHaveBeenCalledTimes(1);
+        expect(toasts()).toEqual([]);
+
+        share.mockImplementation(() =>
+          Promise.reject(new DOMException('Refused', 'NotAllowedError')),
+        );
+        button(SHARE_SHEET)!.click();
+        await vi.waitFor(() => expect(toasts()).toEqual([[SHARE_SHEET_FAILED, 'alert']]));
+      });
+
+      it('offers no share sheet of a private dashboard, nor fetches its card', async () => {
+        fixture.componentInstance.card.set(undefined);
+        await open();
+        expect(button(SHARE_SHEET)).toBeUndefined();
+        expect(fetched).not.toHaveBeenCalled();
+      });
+    });
   });
 });

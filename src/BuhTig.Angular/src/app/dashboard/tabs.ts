@@ -11,18 +11,38 @@ import { IconName } from '../icon/icon';
  */
 export const DEMO_PATH = '/-/demo';
 
-/** The tabs of a repository's dashboard. */
-export type RepositoryTab =
-  'overview' | 'activity' | 'highlights' | 'issues' | 'pulls' | 'contributors' | 'releases';
+/** The name of the demo's organization, whose repositories the sample data makes up (FR-DEMO-03). */
+export const DEMO_ORGANIZATION = 'acme';
 
-/** The tabs of an organization's dashboard. */
-export type OrganizationTab = 'overview' | 'highlights' | 'repositories' | 'people' | 'universe';
+/**
+ * The tabs of a repository's dashboard, and the year in review of its Highlights (FR-HIGH-10), a
+ * page of the dashboard below them that its tab bar does not show.
+ */
+export type RepositoryTab =
+  | 'overview'
+  | 'activity'
+  | 'highlights'
+  | 'review'
+  | 'issues'
+  | 'pulls'
+  | 'contributors'
+  | 'releases';
+
+/** The tabs of an organization's dashboard, and the year in review of its Highlights. */
+export type OrganizationTab =
+  | 'overview'
+  | 'highlights'
+  | 'review'
+  | 'repositories'
+  | 'people'
+  | 'universe';
 
 /** Where each of a repository's tabs is, below `/{owner}/{repo}`, as on GitHub. */
 const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
   overview: '',
   activity: 'activity',
   highlights: 'pulse',
+  review: 'pulse/review',
   issues: 'issues',
   pulls: 'pulls',
   contributors: 'graphs/contributors',
@@ -35,6 +55,7 @@ const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
  */
 const ORGANIZATION_PATHS: Record<Exclude<OrganizationTab, 'overview'>, string> = {
   highlights: 'insights',
+  review: 'insights/review',
   repositories: 'repositories',
   people: 'people',
   universe: 'universe',
@@ -105,8 +126,8 @@ export function repositoryMatcher(segments: UrlSegment[]): UrlMatchResult | null
 
 /**
  * Matches an organization's dashboard, at `/{org}` or one of its tabs below `/orgs/{org}`, such
- * as `/orgs/{org}/people`, whatever the letter case of `orgs` and the tab, giving the parameters
- * `org` and `tab`.
+ * as `/orgs/{org}/people` or `/orgs/{org}/insights/review`, whatever the letter case of `orgs`
+ * and the tab, giving the parameters `org` and `tab`.
  */
 export function organizationMatcher(segments: UrlSegment[]): UrlMatchResult | null {
   if (segments.length === 1 && segments[0].path !== '-') {
@@ -115,15 +136,17 @@ export function organizationMatcher(segments: UrlSegment[]): UrlMatchResult | nu
       posParams: { org: segments[0], tab: new UrlSegment('overview', {}) },
     };
   }
-  const [orgs, org, below] = segments;
-  const path = below?.path.toLowerCase();
+  const [orgs, org, ...below] = segments;
+  if (org === undefined || below.length === 0 || orgs.path.toLowerCase() !== 'orgs') {
+    return null;
+  }
+  const path = below.map((segment) => segment.path.toLowerCase()).join('/');
   const tab = (Object.keys(ORGANIZATION_PATHS) as (keyof typeof ORGANIZATION_PATHS)[]).find(
     (name) => ORGANIZATION_PATHS[name] === path,
   );
-  if (segments.length === 3 && orgs.path.toLowerCase() === 'orgs' && tab !== undefined) {
-    return { consumed: segments, posParams: { org, tab: new UrlSegment(tab, {}) } };
-  }
-  return null;
+  return tab === undefined
+    ? null
+    : { consumed: segments, posParams: { org, tab: new UrlSegment(tab, {}) } };
 }
 
 /**

@@ -6,7 +6,14 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { MockInstance } from 'vitest';
 import { routes } from '../app.routes';
-import { KEEP_EXPLORING, NOT_FOUND_OR_PRIVATE, userAccount } from '../dashboard/messages';
+import {
+  KEEP_EXPLORING,
+  NOT_FOUND_OR_PRIVATE,
+  SHARE,
+  comparisonCardAlt,
+  shareHeading,
+  userAccount,
+} from '../dashboard/messages';
 import { Clock } from '../format/clock';
 import { Announcer } from '../live/announcer';
 import { PUBLIC_ONLY, hiddenCount } from '../organization/messages';
@@ -167,6 +174,18 @@ describe('Comparisons (FR-COMP-01)', () => {
     await harness.fixture.whenStable();
   }
 
+  /** Opens the comparison's Share dialog, and gives the card it offers, if any (FR-SHARE-15). */
+  async function share(): Promise<HTMLImageElement | null> {
+    [...page().querySelectorAll<HTMLButtonElement>('.cmp-top button')]
+      .find((button) => button.textContent?.trim() === SHARE)!
+      .click();
+    await harness.fixture.whenStable();
+    return page().querySelector<HTMLImageElement>('.share-card img');
+  }
+
+  /** What the server says of `other/gadget`'s head once it is public. */
+  const PUBLIC_GADGET = { ...HEADS['other/gadget'], visibility: 'public' };
+
   describe('of repositories (FR-COMP-04)', () => {
     it('loads both sides as their dashboards do, all at once, from the same places (FR-COMP-08)', async () => {
       await open('/-/compare/acme/widget...other/gadget');
@@ -325,6 +344,44 @@ describe('Comparisons (FR-COMP-01)', () => {
     });
   });
 
+  describe('shared (FR-SHARE-15)', () => {
+    it('offers the card of public repositories, under the names the page asked for', async () => {
+      await open('/-/compare/ACME/Widget...Other/Gadget');
+      await head('ACME/Widget', HEADS['acme/widget']);
+      await head('Other/Gadget', PUBLIC_GADGET);
+      await vi.waitFor(() => expect(router.url).toBe('/-/compare/acme/widget...other/gadget'));
+      await answerParts({
+        ...PARTS,
+        'ACME/Widget': PARTS['acme/widget'],
+        'Other/Gadget': PARTS['other/gadget'],
+      });
+      const card = await share();
+      expect(text(page().querySelector('[role="dialog"] h2'))).toBe(
+        shareHeading('acme/widget vs other/gadget'),
+      );
+      // Where the server cached both sides.
+      expect(card?.getAttribute('src')).toBe(
+        '/-/card/-/compare/ACME/Widget...Other/Gadget?theme=light',
+      );
+      expect(card?.alt).toBe(comparisonCardAlt('repository', 'acme/widget', 'other/gadget'));
+    });
+
+    it('offers the link alone while a side is private, or cannot be shown', async () => {
+      await open('/-/compare/acme/widget...other/gadget');
+      await head('acme/widget', HEADS['acme/widget']);
+      await head('other/gadget', HEADS['other/gadget']);
+      await answerParts();
+      expect(await share()).toBeNull();
+      expect(page().querySelector('[role="dialog"] input')).not.toBeNull();
+
+      await open('/-/compare/acme/widget...owner/secret');
+      await head('owner/secret', null, 404);
+      await answerParts({ ...PARTS, 'owner/secret': PARTS['other/gadget'] });
+      http.match('/-/api/session');
+      expect(await share()).toBeNull();
+    });
+  });
+
   it('moves to the names as GitHub spells them, in place, asking nothing anew', async () => {
     await open('/-/compare/ACME/Widget...Other/Gadget');
     await head('ACME/Widget', HEADS['acme/widget']);
@@ -429,6 +486,16 @@ describe('Comparisons (FR-COMP-01)', () => {
         ['Last 12 months', '5 (25%)', '0 (0%)'],
         ['Older', '5 (25%)', '3 (75%)'],
       ]);
+    });
+
+    it('offers their card to share (FR-SHARE-15)', async () => {
+      await open('/-/compare/acme...other');
+      await head('acme', { name: 'acme', fetched_at: '2026-10-22T12:00:00Z' });
+      await head('other', { name: 'other', fetched_at: '2026-10-22T12:00:00Z' });
+      await answerParts(ORGS);
+      const card = await share();
+      expect(card?.getAttribute('src')).toBe('/-/card/-/compare/acme...other?theme=light');
+      expect(card?.alt).toBe(comparisonCardAlt('organization', 'acme', 'other'));
     });
 
     it("says of a side that is a user's account that it is (FR-SRCH-06)", async () => {

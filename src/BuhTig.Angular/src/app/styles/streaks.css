@@ -31,6 +31,11 @@
 .entering .callouts {
   animation: fade 0.3s 0.45s both;
 }
+/* A dashboard's recent milestones, at the foot of its Overview's figures (FR-STRK-07 to 09). */
+.callouts.milestones {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-muted);
+}
 /* A repository on a streak, beside its sparkline, and in its place where it hides (FR-STRK-05). */
 .repo-row .streak {
   flex: none;

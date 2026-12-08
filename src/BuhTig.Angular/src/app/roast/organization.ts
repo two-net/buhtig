@@ -15,13 +15,16 @@ import { RoastOrToast } from './tone';
   imports: [RoastPanel],
   template: `
     @if (shown(); as shown) {
-      <app-roast-panel [lines]="shown.lines" />
+      <app-roast-panel [lines]="shown.lines" [name]="name()" />
     }
   `,
 })
 export class OrganizationRoast {
   private readonly data = inject(OrganizationData);
   private readonly tone = inject(RoastOrToast).shown;
+
+  /** Its login, as GitHub spells it, which Share names (FR-ROAST-07). */
+  protected readonly name = this.data.login;
 
   private readonly stats = this.data.stats();
   private readonly repositories = this.data.repositories();

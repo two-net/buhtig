@@ -13,6 +13,12 @@ export const TITLES = {
   notFound: 'Page not found · BuhTig',
 };
 
+/**
+ * FR-HIGH-10: what the story of a dashboard's Highlights is called, one figure at a time, in its
+ * page's title too (UI-04). Here, in the main bundle, so that titles need none of its code.
+ */
+export const YEAR_IN_REVIEW = 'Year in review';
+
 /** FR-DEMO-04: what labels the demo's dashboards, whose data is made up. */
 export const SAMPLE_DATA_LABEL = 'Sample data';
 

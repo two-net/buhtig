@@ -9,6 +9,7 @@ import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber, list, weekDate } from '../format/format';
 import { HighlightsFrame } from '../highlights/frame';
+import { PlayReview } from '../highlights/play';
 import {
   ACTIVE_REPOSITORIES,
   BUSIEST_WEEK,
@@ -46,7 +47,7 @@ import { Loaded, Widget } from '../widget/widget';
 import { ready } from './overview';
 
 /** A repository's name, and its visibility unless it is public (FR-ORG-09). */
-function named({ name, visibility }: HighlightedRepository): string {
+export function named({ name, visibility }: HighlightedRepository): string {
   return visibility === 'public' ? name : `${name} · ${VISIBILITY[visibility]}`;
 }
 
@@ -324,13 +325,13 @@ export class OrganizationFastestGrowing {
 }
 
 /**
- * An organization's Highlights tab, at the path of its Insights on GitHub (FR-HIGH-01): its last
- * 52 weeks in figures, its commits per week, its most active and fastest-growing repositories,
- * in a panel that screenshots well, in light and dark. When it has more repositories than BuhTig
- * reads, it says so (FR-ORG-08). It loads only on this tab (FR-HIGH-08).
+ * An organization's Highlights (FR-HIGH-01): its last 52 weeks in figures, its commits per week,
+ * its most active and fastest-growing repositories, in a panel that screenshots well, in light and
+ * dark. When it has more repositories than BuhTig reads, it says so (FR-ORG-08). It loads only once
+ * the panel shows (FR-HIGH-08): on its tab, or at the end of its year in review (FR-HIGH-10).
  */
 @Component({
-  selector: 'app-organization-highlights-tab',
+  selector: 'app-organization-highlights-panel',
   imports: [
     HighlightsFrame,
     Icon,
@@ -361,7 +362,7 @@ export class OrganizationFastestGrowing {
     </app-highlights-frame>
   `,
 })
-export class OrganizationHighlightsTab {
+export class OrganizationHighlightsPanel {
   protected readonly data = inject(OrganizationData);
   private readonly highlights = this.data.highlights();
 
@@ -375,4 +376,22 @@ export class OrganizationHighlightsTab {
   protected readonly truncated = computed(() =>
     this.year()?.truncated ? truncatedHighlights(this.data.displayName()) : undefined,
   );
+}
+
+/**
+ * An organization's Highlights tab, at the path of its Insights on GitHub (FR-HIGH-01): a link to
+ * their year in review (FR-HIGH-10), then their panel.
+ */
+@Component({
+  selector: 'app-organization-highlights-tab',
+  imports: [OrganizationHighlightsPanel, PlayReview],
+  template: `
+    <app-play-review [link]="review()" />
+    <app-organization-highlights-panel />
+  `,
+})
+export class OrganizationHighlightsTab {
+  private readonly data = inject(OrganizationData);
+  private readonly links = dashboardLinks();
+  protected readonly review = computed(() => this.links.organization(this.data.login(), 'review'));
 }

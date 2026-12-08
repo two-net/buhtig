@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import type { MockInstance } from 'vitest';
 import { routes } from '../app.routes';
 import { Clock } from '../format/clock';
+import { Glide } from '../motion/glide';
 import { relativeTime } from '../format/format';
 import { RoastOrToast } from '../roast/tone';
 import { Playful } from '../surprise/playful';
@@ -284,6 +285,54 @@ describe('RepositoryDashboard', () => {
           .sort(),
       );
     }
+  });
+
+  it('tells its Highlights as a story on a page of their own, asking for no more than they do (FR-HIGH-10)', async () => {
+    await open('/acme/widget/pulse/review', '/-/api/repositories/acme/widget', WIDGET);
+    await vi.waitFor(() => expect(page().querySelector('app-repository-review')).not.toBeNull());
+    // Full screen, and nothing else: no header, no tabs, no other tab's widgets.
+    expect(page().querySelector('app-header')).toBeNull();
+    expect(page().querySelector('main#main app-story')).not.toBeNull();
+    expect(page().querySelector('app-repository-overview')).toBeNull();
+    // What the Highlights tab asks for, and no more (FR-HIGH-14): its parts, and the tabs' counts,
+    // there as the story closes for the tab.
+    expect(asked()).toEqual(
+      [
+        'contributors',
+        'highlights',
+        'highlights/committers',
+        'highlights/hours',
+        'releases',
+        'stats',
+      ].map((part) => `/-/api/repositories/acme/widget/${part}`),
+    );
+  });
+
+  it('opens the story of Highlights it has loaded already, asking for them no more', async () => {
+    await open('/acme/widget/pulse', '/-/api/repositories/acme/widget', WIDGET);
+    http.match(isPart).forEach((request) => request.flush({}));
+    await harness.fixture.whenStable();
+    expect(page().querySelector('.hl-play a')?.getAttribute('href')).toBe(
+      '/acme/widget/pulse/review',
+    );
+    await harness.navigateByUrl('/acme/widget/pulse/review');
+    await vi.waitFor(() => expect(page().querySelector('app-repository-review')).not.toBeNull());
+    expect(asked()).toEqual([]);
+    http.expectNone('/-/api/repositories/acme/widget');
+  });
+
+  it('opens the story from the home page, whose search box has no header to glide into', async () => {
+    vi.spyOn(TestBed.inject(Glide), 'take').mockReturnValue(new DOMRect(10, 10, 300, 40));
+    await open('/acme/widget/pulse/review', '/-/api/repositories/acme/widget', WIDGET);
+    await vi.waitFor(() => expect(page().querySelector('app-repository-review')).not.toBeNull());
+    expect(page().querySelector('app-header')).toBeNull();
+  });
+
+  it("shows what keeps a story from being told as the dashboard would (FR-ACC-05)", async () => {
+    await open('/acme/widget/pulse/review', '/-/api/repositories/acme/widget', null, 404);
+    expect(page().querySelector('app-repository-review')).toBeNull();
+    expect(page().querySelector('app-not-found-or-private')).not.toBeNull();
+    expect(page().querySelector('app-header')).not.toBeNull();
   });
 
   it('tells Roast or toast on the Overview from what it reads, asking for nothing more (FR-ROAST-05)', async () => {

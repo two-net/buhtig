@@ -1,0 +1,184 @@
+/* A year in review (FR-HIGH-10): Highlights as a story, full screen, over the dashboard. */
+.rv {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  /* No wider than the page, however wide what a slide holds. */
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--fg);
+}
+.rv-bar,
+.rv-controls,
+.rv-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+.rv-bar {
+  border-bottom: 1px solid var(--border-muted);
+}
+.rv-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rv-bar > .btn,
+.rv-bar > .label {
+  flex: none;
+}
+.rv-sep {
+  margin: 0 6px;
+  color: var(--fg-muted);
+}
+.rv-dots {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+}
+.rv-dot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+/* Each slide's place, filled once seen, and as it plays (NFR-UX-05: "3 of 8" says it too). */
+.rv-fill {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border) linear-gradient(var(--fg-accent), var(--fg-accent)) no-repeat;
+  background-size: 0 100%;
+}
+.rv-dot.seen .rv-fill,
+.rv-dot[aria-current] .rv-fill {
+  background-size: 100% 100%;
+}
+.rv-fill.run {
+  animation: rv-fill 6s linear forwards;
+}
+@keyframes rv-fill {
+  from {
+    background-size: 0 100%;
+  }
+}
+.rv-at {
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rv-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 8px 16px;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+}
+.rv-slide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(100%, 540px, calc((100dvh - 190px) * 9 / 16));
+  aspect-ratio: 9 / 16;
+  max-height: 100%;
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-muted);
+  overflow-wrap: anywhere;
+  animation: fade 0.3s ease-out;
+}
+.rv-slide[hidden] {
+  display: none;
+}
+.rv-slide p {
+  margin: 0;
+}
+.rv-label {
+  color: var(--fg-accent);
+  font-size: 18px;
+  font-weight: 600;
+}
+.rv-figure {
+  font-size: clamp(32px, 8vmin, 60px);
+  font-weight: 700;
+  line-height: 1.1;
+  animation: rise 0.4s ease-out;
+}
+.cover .rv-figure {
+  font-size: clamp(36px, 10vmin, 72px);
+}
+.rv-context {
+  color: var(--fg-muted);
+  font-size: 16px;
+}
+/* The end: the whole panel, which scrolls, and takes the pointer as the dashboard's does. */
+.at-end .rv-stage {
+  place-items: start center;
+}
+.rv-end {
+  justify-content: flex-start;
+  width: min(100%, 1000px);
+  height: 100%;
+  aspect-ratio: auto;
+  padding: 0 0 16px;
+  overflow-y: auto;
+  border: 0;
+  background: none;
+  touch-action: auto;
+  user-select: text;
+}
+.rv-nav {
+  justify-content: center;
+  border-top: 1px solid var(--border-muted);
+}
+.rv-nav [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+.rv-wait {
+  grid-row: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.rv-acts {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 544px) {
+  .rv-slide {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    padding: 24px;
+  }
+}
+@media (forced-colors: active) {
+  .rv-dot[aria-current] .rv-fill {
+    background: Highlight;
+  }
+}

@@ -5,8 +5,8 @@ one application plus one PostgreSQL database, configured by one file. What it mu
 in [SRS.md](SRS.md).
 
 - `src/BuhTig`: the server (Rust). It serves the UI, talks to GitHub and PostgreSQL, and
-  draws dashboards' summary cards and repositories' badges, in fonts it embeds: the
-  wordmark's, and Noto Sans, under the SIL Open Font License (`fonts/`).
+  draws summary cards of dashboards and comparisons, and repositories' badges, in fonts it
+  embeds: the wordmark's, and Noto Sans, under the SIL Open Font License (`fonts/`).
 - `src/BuhTig.Angular`: the UI (Angular). It is built into the server, not deployed on
   its own. It looks like GitHub, after its open-source Primer design system, and sets its
   wordmark in Bricolage Grotesque, under the SIL Open Font License (`public/fonts/OFL.txt`).
@@ -53,8 +53,39 @@ sites, and which READMEs can show too: `/-/card/{owner}/{repo}` or `/-/card/{org
 - `?animate=1` for an SVG whose numbers count up and whose chart draws in as it is shown,
   except for readers who ask for reduced motion, or when `ui.animations` is `false`.
 
+A comparison of two public repositories, or of two organizations, has a card too:
+`/-/card/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/card/-/compare/{org}...{org}`. It
+puts both sides' figures in pairs, with the difference between them, and for repositories both
+commit activities on one scale, the first side's line solid and the second's dashed. It never
+says which is better. It takes `?theme=`, colors of your own and `?format=png`, but comes in
+one layout, with all its figures and no entrance. Share, on the comparison, offers it once
+both sides are public.
+
+A dashboard's Highlights have a card too, of their last 52 weeks, at their tab's path under
+`/-/card`: `/-/card/{owner}/{repo}/pulse` or `/-/card/orgs/{org}/insights`. A repository's shows
+its commits, its busiest week and day, its longest streak, its releases, its peak hour (over all
+its history, in committers' local time) and its commits per week. An organization's shows the
+commits of the repositories compared, its busiest week, its most active and fastest-growing
+repositories, and how many it created. It names no one. It takes `?theme=`, colors of your own,
+`?format=png` and `?layout=portrait`, for 1080 × 1920 rather than 1200 × 630, for a story. It is
+drawn only from what BuhTig fetched for the Highlights within `cache.ttl`, and never asks GitHub,
+so it is there only while someone has opened them lately, and is 404 otherwise. Share, on the
+Highlights, offers it to copy or download, but with no code for READMEs and no badge.
+
+A public dashboard with a recent milestone has a milestone card too, for 30 days:
+`/-/card/-/milestone/{owner}/{repo}` or `/-/card/-/milestone/{org}`. It celebrates the latest
+of them large, such as "10 years", "100th release" or "1,000 stars", with its day and a little
+confetti. It takes `?theme=`, colors of your own and `?format=png`, but comes in one layout. It
+is drawn from what the shared cache holds, however old, and never asks GitHub, and is 404 when
+the cache holds no recent milestone. Share, on the dashboard, offers it while it lasts, instead
+of the summary card if you choose, to copy or download, with no code for READMEs.
+
 Share, in the dashboard's header, copies the link and the card, or downloads the card, in
 either layout and any theme, and copies the card's Markdown or HTML, linked to the dashboard.
+For a public dashboard, it also posts the link with a line of its figures, such as "tokio-rs/axum:
+1,234 stars, 567 commits in the last 52 weeks": copied as text, on X, Bluesky or LinkedIn by
+plain links that load nothing from them until you follow one, or, where the browser has one, as on
+a phone, through the system share sheet with the card attached.
 Its Custom theme picks colors of your own, which your browser remembers, and says why it
 refuses any that would be hard to read. Its HTML for both themes shows the light or dark version
 of the theme, as the reader's system is:
@@ -66,6 +97,10 @@ of the theme, as the reader's system is:
 Each public repository also has badges, which READMEs and other sites can link to and which
 keep themselves up to date: `/-/badge/{owner}/{repo}/stars.svg`, and `commits.svg` (commits in
 the last 4 weeks), `release.svg` (the latest release) and `pulls.svg` (open pull requests).
+`heartbeat.svg` draws the commits of each of the last 12 weeks as a line that spikes in busy weeks
+and lies flat when the project is quiet or archived, beside the commits of the last 4 weeks. Its
+line beats a few times, for under 5 seconds, except for readers who ask for reduced motion or
+when `ui.animations` is `false`.
 Badges are in colors that read on light and dark pages alike, or take `?theme=` and colors of
 your own as cards do, to match the page they're on. Share, on a repository's dashboard, copies a
 badge's Markdown or HTML, linked to the dashboard:
@@ -89,19 +124,34 @@ the longest run of weeks with commits, releases, top committers and peak hours, 
 organization, its most active and fastest-growing repositories. The panel names what it shows
 and where it is from, in the light or dark theme.
 
+"Play the year in review", above the panel, tells the same figures as a story at
+`/{owner}/{repo}/pulse/review` or `/orgs/{org}/insights/review`: full screen, one figure a
+slide, ending on the whole panel. Step through it with a tap, a swipe, the arrow keys or its
+buttons, or press Play to move on every 6 seconds until you pause it. Each slide downloads as
+a 1080 × 1920 image for a story, drawn in your browser and naming no one. It asks GitHub for
+nothing that Highlights don't, and its code loads apart from the home page's. In December the
+home page offers one to everyone.
+
 Dashboards also call out streaks and milestones, from what they read anyway, so that they cost
 no request to GitHub. A repository's commit activity tells its current run of weeks with
 commits, which the week in progress doesn't break until it ends, and a record week while it is
 recent; the Activity tab adds the longest run of the last 52 weeks. Releases are marked at
 milestones, such as the 100th. An organization's repository list marks the repositories on a
-run of 4 weeks or more, once their sparklines load.
+run of 4 weeks or more, once their sparklines load. Below the Overview's figures, a repository
+or an organization calls out its milestones of the last 30 days: its anniversary, such as "10
+years old this week", a milestone release, and the round numbers its figures passed, such as
+"Passed 1,000 stars on Dec 2": stars and forks from 100, contributors and an organization's
+repositories from 10, at 1 or 5 times a power of 10. GitHub doesn't date those figures, so
+BuhTig keeps, with what it cached, the day a fetch first saw one past a round number that the
+previous fetch saw below it; a repository opened for the first time celebrates nothing.
 
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
 their figures in pairs, with the difference between them, both commit activities on one chart
 and their languages, or, for organizations, their repositories, stars, forks, top languages and
 last pushes. It shows how they differ, never which is better. Each side shows only what the
-viewer may see of it, as its dashboard would.
+viewer may see of it, as its dashboard would. Share, beside its heading, copies its link and,
+once both sides are public, offers its summary card.
 
 To try BuhTig at once, open the demo at `/-/demo`, which the home pages offer while the instance
 has nothing else to try: the dashboards and all their tabs, on sample data of a made-up
@@ -117,18 +167,25 @@ it opened, and passes over them while there are others. Playful mode, off unless
 the About page, adds a line about each surprise once its dashboard is open, such as how many of
 its commits landed on weekends, from what BuhTig has cached of it, and it dresses up the
 wordmark on a few days: the turn of the year, BuhTig's anniversary on 20 October, and
-Programmers' Day. Neither picking nor telling ever asks GitHub for anything. In playful mode,
+Programmers' Day. On the day a repository or an organization turns a year older, its dashboard's
+avatar wears a party hat. Neither picking nor telling ever asks GitHub for anything. In playful mode,
 each dashboard's Overview also offers "Roast or toast": turned on, it gives up to three lines
 of praise from the figures the dashboard reads anyway, such as "Closes what it opens: 92% of
 its issues are closed, 1,204 of 1,310", or, for those who choose Roast, of gentle teasing. The
 lines are BuhTig's own, chosen by fixed rules; each names its figure, and none names a person.
+Share in the box copies a link that opens the Overview with the lines in that tone, such as
+`/owner/repo?tone=roast`, even for someone whose playful mode is off, and offers an image of the
+lines, drawn in the browser, to copy or download with its alt text. Link previews, cards and
+badges never show the lines.
 
 BuhTig works by keyboard alone. ⌘K, or Ctrl+K off Apple's systems, opens a command palette on
 any page: type a GitHub URL or `owner/repo` to open its dashboard, or a word to find one of your
 pins or your history, a tab of the dashboard shown, Refresh, Pin, Copy link, Open on GitHub, or
 one of BuhTig's pages. `?` lists every key, and on a dashboard `g` then a letter opens a tab, as
-`g i` for Issues. Keys of a single character, `/`, `?` and `g`, never fire in a text field, and
-one setting, on the About page or in the list of keys, turns them all off.
+`g i` for Issues. In a year in review, ← and → move between slides, Home and End go to the first
+and the last, and Esc goes back to Highlights. Keys of a single character, `/`, `?` and `g`,
+never fire in a text field, and one setting, on the About page or in the list of keys, turns
+them all off.
 
 ## Build
 
@@ -326,9 +383,11 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 - **Link previews:** in public mode, a link to a dashboard or one of its tabs unfurls in
   chat tools with the repository's or organization's name and its description on GitHub, if
   someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both
-  names, without an image, if both of its dashboards would. Previews show only public data
-  from the shared cache, and BuhTig never asks GitHub for one. In private mode, links have no
-  preview.
+  names, and the comparison's card as its image, if both of its dashboards would. A link to
+  Highlights, or to their year in review, unfurls with their own card as its image while there
+  is one, and with the dashboard's otherwise. Previews
+  show only public data from the shared cache, and BuhTig never asks GitHub for one. In
+  private mode, links have no preview.
 - **Motion:** the UI animates, but keeps still for anyone whose browser asks for reduced
   motion, and for everyone when `ui.animations` is `false`. Animations never hold up typing,
   clicking or navigating. Widgets shimmer while their data is on its way. The first time

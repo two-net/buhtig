@@ -1,6 +1,7 @@
-import { Component, inject, input, viewChild } from '@angular/core';
+import { Component, computed, inject, input, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Account } from '../account/account';
+import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
 import { RecentRepository } from '../recent/recent';
 import { Search } from '../search/search';
@@ -8,12 +9,23 @@ import { Seasons } from '../surprise/seasons';
 import { Surprise } from '../surprise/surprise';
 import { Wordmark } from '../wordmark/wordmark';
 import { DEMO_PATH } from '../dashboard/tabs';
-import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY, TRY_DEMO } from './messages';
+import {
+  FEATURES,
+  HEADLINE,
+  LEDE,
+  NOT_AFFILIATED,
+  PLAY_DEMO_REVIEW,
+  TRY,
+  TRY_DEMO,
+  playReviewOf,
+} from './messages';
+import { DEMO_REVIEW, inDecember, reviewPath } from './review';
 
 /**
  * The visitor's home page (UI-02): BuhTig's wordmark, what it does, and the search box with "Show
  * dashboard", repositories to try that others opened here lately, or, when there are none, a demo
- * on sample data (FR-DEMO-01), and "Surprise me" (FR-SRCH-10). Below, what BuhTig shows, and a footer with About and Privacy, which says that
+ * on sample data (FR-DEMO-01), and "Surprise me" (FR-SRCH-10), and in December, a year in review
+ * to play (FR-HIGH-15). Below, what BuhTig shows, and a footer with About and Privacy, which says that
  * BuhTig is not GitHub's (UI-08).
  */
 @Component({
@@ -49,6 +61,11 @@ import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY, TRY_DEMO } from './messa
             <app-surprise />
           }
         </div>
+        @if (review(); as review) {
+          <p class="hero-review">
+            <a [routerLink]="review.link"><app-icon name="play" />{{ review.label }}</a>
+          </p>
+        }
       </section>
       <section class="features" aria-label="What BuhTig shows">
         @for (feature of FEATURES; track feature.title) {
@@ -80,6 +97,23 @@ export class VisitorHome {
 
   /** The day the wordmark marks, in playful mode (FR-PLAY-04). */
   protected readonly season = inject(Seasons).season;
+
+  private readonly clock = inject(Clock);
+
+  /**
+   * In December, a year in review to play (FR-HIGH-15): of the repository opened here last, or
+   * else of the demo's organization, once what was opened here is known.
+   */
+  protected readonly review = computed(() => {
+    const recent = this.recent();
+    if (!inDecember(this.clock.now()) || recent === undefined) {
+      return undefined;
+    }
+    const [last] = recent;
+    return last
+      ? { link: reviewPath('repository', last.name), label: playReviewOf(last.name) }
+      : { link: DEMO_REVIEW, label: PLAY_DEMO_REVIEW };
+  });
 
   /** The 3 repositories opened here last, to try. */
   protected tries(): RecentRepository[] {

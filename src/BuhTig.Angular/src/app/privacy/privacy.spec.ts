@@ -53,12 +53,18 @@ describe('Privacy', () => {
         "shortcuts, BuhTig notes that in your browser's local storage, so that they stay off. " +
         'That note never leaves your browser either.',
     );
+    // FR-HIGH-12, FR-HIGH-13: a year in review, played or not, and its images.
+    expect(text).toContain(
+      "A dashboard's year in review notes nothing of you: whether you play it, and where you " +
+        'stop, stay on the page until you leave it. The image of each of its slides is drawn in ' +
+        'your browser, and goes nowhere unless you download it and send it.',
+    );
     // FR-SHARE-14: the user's own colors for cards and badges.
     expect(text).toContain(
-      "If you choose colors of your own for a summary card in a dashboard's Share dialog, BuhTig " +
-        "notes them in your browser's local storage, so that it offers them again. The note " +
-        'stays in your browser. BuhTig sees the colors only in the addresses of the cards and ' +
-        'badges drawn in them',
+      "If you choose colors of your own for a summary card in a dashboard's or a comparison's " +
+        "Share dialog, BuhTig notes them in your browser's local storage, so that it offers them " +
+        'again. The note stays in your browser. BuhTig sees the colors only in the addresses of ' +
+        'the cards and badges drawn in them',
     );
   });
 

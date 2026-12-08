@@ -44,6 +44,7 @@ use tracing::{debug, error, info, warn};
 use crate::config::{CacheConfig, LimitsConfig, Secret};
 use crate::entity::cache_entry::{self, Scope};
 use crate::github::{self, Credential, List, Path, Reply};
+use crate::milestones::{self, Figure, Passed};
 use crate::visitors::{Held, Visitor, Visitors};
 use crate::{accounts, repositories, session, tokens};
 
@@ -141,6 +142,9 @@ pub struct Cached<T> {
     pub fetched_at: DateTimeUtc,
     /// Why newer data is missing, when this is the most recent data cached, however old.
     pub stale: Option<Stale>,
+    /// The round numbers that its figures passed, and when a fetch first saw them past
+    /// (FR-STRK-08): none of what has no such figures.
+    pub passed: Passed,
 }
 
 impl<T> Cached<T> {
@@ -295,6 +299,19 @@ impl Fetch<'_> {
             }
             Fetch::Count(_) => data.get("count").is_some_and(Value::is_u64),
         }
+    }
+
+    /// The figures of `data`, as this fetch stores it, whose round numbers passed are kept
+    /// with it (FR-STRK-08), as [`milestones::figures`] tells them: told here, of every
+    /// fetch, so that whoever reads a figure, a dashboard or a card, keeps them alike.
+    fn figures(&self, data: &Value) -> Vec<(Figure, u64)> {
+        let (read, path) = match self {
+            Fetch::One(path) => (milestones::Read::One, path),
+            Fetch::List { path, .. } => (milestones::Read::List, path),
+            Fetch::Count(path) => (milestones::Read::Count, path),
+            Fetch::Optional(_) | Fetch::Shaped { .. } => return Vec::new(),
+        };
+        milestones::figures(read, &path.segments(), data)
     }
 
     async fn send(
@@ -759,6 +776,13 @@ impl Cache {
         Ok(value.and_then(|value| read_as(value, value_list)))
     }
 
+    /// How many items a list has, as [`Cache::stored_shared`] reads it, however old, and as
+    /// [`Cache::get_count`] stores it.
+    pub async fn stored_shared_count(&self, path: &Path) -> Result<Option<Cached<u64>>, Error> {
+        let value = self.stored_shared_value(Fetch::Count(path)).await?;
+        Ok(value.and_then(|value| read_as(value, |data| data.get("count")?.as_u64())))
+    }
+
     async fn stored_shared_value(&self, fetch: Fetch<'_>) -> Result<Option<Cached<Value>>, Error> {
         let entry = self.stored(Scope::Shared, &fetch.key(), fetch).await?;
         // As a safeguard, as in `shared_value`.
@@ -806,6 +830,7 @@ impl Cache {
                 data,
                 fetched_at,
                 stale,
+                passed,
             }) => {
                 // `lookup` only returns data that `fetch.holds`.
                 let data = value_optional(data).ok_or_else(|| {
@@ -817,6 +842,7 @@ impl Cache {
                     data,
                     fetched_at,
                     stale,
+                    passed,
                 }))
             }
         }
@@ -842,6 +868,7 @@ impl Cache {
                 data,
                 fetched_at,
                 stale,
+                passed,
             }) => {
                 // `lookup` only returns data that `fetch.holds`.
                 let data = value_list(data).ok_or_else(|| {
@@ -853,6 +880,7 @@ impl Cache {
                     data,
                     fetched_at,
                     stale,
+                    passed,
                 }))
             }
         }
@@ -872,6 +900,7 @@ impl Cache {
                 data,
                 fetched_at,
                 stale,
+                passed,
             }) => {
                 // `lookup` only returns data that `fetch.holds`.
                 let data = data.get("count").and_then(Value::as_u64).ok_or_else(|| {
@@ -883,6 +912,7 @@ impl Cache {
                     data,
                     fetched_at,
                     stale,
+                    passed,
                 }))
             }
         }
@@ -1129,6 +1159,7 @@ impl Cache {
                         data: optional_value(None),
                         fetched_at: now,
                         stale: None,
+                        passed: Passed::default(),
                     })),
                     _ => Err(github::Error::NotFound),
                 }
@@ -1139,22 +1170,30 @@ impl Cache {
                 if scope == Scope::Shared {
                     strip_permissions(&mut data);
                 }
-                self.store(scope, viewer.pat(), key, &data, etag, now).await;
+                let passed = passed(fetch, stored.as_ref(), &data, now);
+                let stored = Stored {
+                    data: &data,
+                    etag,
+                    passed: passed.clone(),
+                };
+                self.store(scope, viewer.pat(), key, stored, now).await;
                 debug!(key, "fetched GitHub data");
                 Ok(Outcome::Data(Cached {
                     data,
                     fetched_at: now,
                     stale: None,
+                    passed,
                 }))
             }
             Ok(Reply::NotModified) => match stored {
                 Some(entry) => {
                     self.confirm(entry.id, now).await;
                     debug!(key, "GitHub confirmed the cached data");
+                    // What it kept of the round numbers passed stays: the figures are as
+                    // they were.
                     Ok(Outcome::Data(Cached {
-                        data: entry.data,
                         fetched_at: now,
-                        stale: None,
+                        ..cached(entry, None)
                     }))
                 }
                 None => Err(github::Error::Invalid(
@@ -1223,8 +1262,7 @@ impl Cache {
         scope: Scope,
         pat: Option<i64>,
         key: &str,
-        data: &Value,
-        etag: Option<String>,
+        stored: Stored<'_>,
         now: DateTimeUtc,
     ) {
         use cache_entry::Column;
@@ -1234,10 +1272,11 @@ impl Cache {
             resource_key: Set(key.to_owned()),
             user_id: Set(scope.user_id()),
             credential_id: Set(pat),
-            data: Set(data.clone()),
+            data: Set(stored.data.clone()),
             fetched_at: Set(now),
             expires_at: Set(expiry(now, self.ttl)),
-            etag: Set(etag),
+            etag: Set(stored.etag),
+            passed: Set(stored.passed.value()),
             ..Default::default()
         };
         let result = cache_entry::Entity::insert(entry)
@@ -1248,6 +1287,7 @@ impl Cache {
                         Column::FetchedAt,
                         Column::ExpiresAt,
                         Column::Etag,
+                        Column::Passed,
                     ])
                     .to_owned(),
             )
@@ -1313,10 +1353,37 @@ impl Cache {
 
 fn cached(entry: cache_entry::Model, stale: Option<Stale>) -> Cached<Value> {
     Cached {
+        passed: Passed::read(entry.passed.as_ref()),
         data: entry.data,
         fetched_at: entry.fetched_at,
         stale,
     }
+}
+
+/// What a fetch stores of what GitHub gave.
+struct Stored<'a> {
+    data: &'a Value,
+    /// GitHub's validator, for a conditional request next time (FR-DATA-09).
+    etag: Option<String>,
+    passed: Passed,
+}
+
+/// What an entry keeps of the round numbers that its figures passed (FR-STRK-08), now that
+/// `fetch` gave `data` at `now`, where it was `stored`: those it kept, and those that its
+/// figures pass anew, seen below them before.
+fn passed(
+    fetch: Fetch<'_>,
+    stored: Option<&cache_entry::Model>,
+    data: &Value,
+    now: DateTimeUtc,
+) -> Passed {
+    let after = fetch.figures(data);
+    let Some(stored) = stored.filter(|_| !after.is_empty()) else {
+        return Passed::default();
+    };
+    let before = fetch.figures(&stored.data);
+    let kept = Passed::read(stored.passed.as_ref());
+    milestones::passed(&before, &after, kept, now)
 }
 
 /// `cached` with its data read as `read` reads it, if it does.
@@ -1325,6 +1392,7 @@ fn read_as<T>(cached: Cached<Value>, read: fn(Value) -> Option<T>) -> Option<Cac
         data: read(cached.data)?,
         fetched_at: cached.fetched_at,
         stale: cached.stale,
+        passed: cached.passed,
     })
 }
 
@@ -1498,6 +1566,15 @@ mod tests {
     const APP: &str = "Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=";
 
     const DASHBOARD: &str = "/owner/repo";
+
+    /// `data` as a fetch stores it without a validator, with no round numbers passed.
+    fn plain(data: &Value) -> Stored<'_> {
+        Stored {
+            data,
+            etag: None,
+            passed: Passed::default(),
+        }
+    }
 
     type Answer = dyn Fn(&Request<Bytes>) -> Result<Response<Bytes>, github::Error> + Send + Sync;
 
@@ -1907,6 +1984,7 @@ mod tests {
             data: (),
             fetched_at,
             stale: None,
+            passed: Passed::default(),
         };
         assert_eq!(cached(at(3)).fetched_at_iso(), "2026-10-21T12:03:00.000Z");
         let precise = at(0) + TimeDelta::nanoseconds(123_456_789);
@@ -1927,7 +2005,8 @@ mod tests {
             Cached {
                 data: json!({"stars": 1}),
                 fetched_at: at(0),
-                stale: None
+                stale: None,
+                passed: Passed::default(),
             }
         );
 
@@ -1970,6 +2049,77 @@ mod tests {
         let refetched = data(shorter.get_at(&visitor(), DASHBOARD, &repo, at(38)).await);
         assert_eq!(refetched.fetched_at, at(38));
         assert_eq!(setup.stub.requests().len(), 4);
+    }
+
+    /// FR-STRK-08: what a fetch saw a figure pass, which an earlier fetch saw below it, is
+    /// kept with the entry, through fetches that GitHub confirms unchanged, and is never
+    /// passed twice.
+    #[tokio::test]
+    async fn the_round_numbers_that_figures_pass_are_kept_with_them() {
+        let setup = setup().await;
+        let repo = path(&["repos", "owner", "repo"]);
+        let stars = Arc::new(AtomicU64::new(990));
+        let answered = stars.clone();
+        setup.answer(move |request| {
+            let stars = answered.load(Ordering::Relaxed).to_string();
+            match header(request, IF_NONE_MATCH) {
+                Some(etag) if etag == stars => answer(304, &[], ""),
+                _ => answer(
+                    200,
+                    &[("etag", &stars)],
+                    &format!(r#"{{"stargazers_count":{stars},"forks_count":7}}"#),
+                ),
+            }
+        });
+        let kept = |round: u64, minutes: i64| {
+            Passed::read(Some(&json!({
+                "stars": { "round": round, "at": at(minutes).to_rfc3339() },
+            })))
+        };
+
+        // The first fetch sees nothing passed: it saw the stars below no round number.
+        let first = data(setup.get(&visitor(), &repo, at(0)).await);
+        assert_eq!(first.passed, Passed::default());
+        assert_eq!(setup.rows().await[0].passed, None);
+
+        stars.store(1_020, Ordering::Relaxed);
+        let passed = data(setup.get(&visitor(), &repo, at(16)).await);
+        assert_eq!(passed.passed, kept(1000, 16));
+        assert_eq!(
+            setup.rows().await[0].passed,
+            Some(json!({ "stars": { "round": 1000, "at": "2026-10-21T12:16:00.000Z" } }))
+        );
+
+        // GitHub confirms it unchanged: what was kept stays.
+        let confirmed = data(setup.get(&visitor(), &repo, at(32)).await);
+        assert_eq!(
+            (confirmed.fetched_at, confirmed.passed),
+            (at(32), kept(1000, 16))
+        );
+
+        // Below it and past it again, it is not passed anew.
+        stars.store(999, Ordering::Relaxed);
+        data(setup.get(&visitor(), &repo, at(48)).await);
+        stars.store(1_001, Ordering::Relaxed);
+        let again = data(setup.get(&visitor(), &repo, at(64)).await);
+        assert_eq!(again.passed, kept(1000, 16));
+        assert_eq!(
+            setup
+                .cache
+                .stored_shared(&repo)
+                .await
+                .unwrap()
+                .unwrap()
+                .passed,
+            kept(1000, 16)
+        );
+
+        // What has no such figures keeps none.
+        let languages = path(&["repos", "owner", "repo", "languages"]);
+        setup.answer(|_| answer(200, &[], r#"{"Rust":100}"#));
+        data(setup.get(&visitor(), &languages, at(64)).await);
+        data(setup.get(&visitor(), &languages, at(80)).await);
+        assert_eq!(setup.rows().await[1].passed, None);
     }
 
     #[tokio::test]
@@ -2213,6 +2363,7 @@ mod tests {
             data: json!({"stars": 1}),
             fetched_at: at(0),
             stale: Some(Stale::GitHub(error)),
+            passed: Passed::default(),
         };
 
         // AC-09.
@@ -3101,7 +3252,7 @@ mod tests {
         let cache = &setup.cache;
         let store = |scope: Scope, key: &'static str, data: Value| async move {
             let pat = scope.user_id().map(|_| setup.alice_pat);
-            cache.store(scope, pat, key, &data, None, at(0)).await;
+            cache.store(scope, pat, key, plain(&data), at(0)).await;
         };
         assert_eq!(cache.random_repositories(10).await.unwrap(), []);
 
@@ -3187,7 +3338,7 @@ mod tests {
         let cache = &setup.cache;
         let store = |key: &'static str, data: Value| async move {
             cache
-                .store(Scope::Shared, None, key, &data, None, at(0))
+                .store(Scope::Shared, None, key, plain(&data), at(0))
                 .await;
         };
         assert_eq!(
@@ -3232,8 +3383,7 @@ mod tests {
                 Scope::Shared,
                 None,
                 "/repos/owner/repo",
-                &public,
-                None,
+                plain(&public),
                 at(0),
             )
             .await;
@@ -3255,8 +3405,7 @@ mod tests {
                 Scope::User(setup.alice),
                 Some(setup.alice_pat),
                 "/repos/owner/secret",
-                &json!({"full_name": "owner/secret", "private": false}),
-                None,
+                plain(&json!({"full_name": "owner/secret", "private": false})),
                 at(0),
             )
             .await;
@@ -3265,8 +3414,7 @@ mod tests {
                 Scope::Shared,
                 None,
                 "/repos/owner/leak",
-                &json!({"full_name": "owner/leak", "visibility": "internal"}),
-                None,
+                plain(&json!({"full_name": "owner/leak", "visibility": "internal"})),
                 at(0),
             )
             .await;

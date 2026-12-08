@@ -1629,6 +1629,7 @@ function repoRoastLines(b, d, tone) {
   const open = b.openIssues, closed = d.closedIssues, issues = open + closed, pulls = d.mergedPRs + d.closedPRs;
   const commits = total(d.weekly), days = commits >= 20 ? weekdaysOf(commits, rng('high:' + b.key)) : null;
   const weekend = days ? days[0] + days[6] : 0, released = d.releases.map(x => x.date);
+  const active = d.weekly.filter(c => c > 0).length;
   if (tone === 'toast') {
     if (issues >= 20 && closed * 5 >= issues * 4) lines.push(`Closes what it opens: ${roastPct(closed, issues)} of its issues are closed, ${fmtInt(closed)} of ${fmtInt(issues)}.`);
     if (pulls >= 20 && d.mergedPRs * 10 >= pulls * 7) lines.push(`Says yes to help: ${roastPct(d.mergedPRs, pulls)} of its closed pull requests were merged, ${fmtInt(d.mergedPRs)} of ${fmtInt(pulls)}.`);
@@ -1639,6 +1640,10 @@ function repoRoastLines(b, d, tone) {
     const streak = b.archived ? null : currentStreak(d.weekly, d.weekStart);
     if (streak && streak.weeks >= 12) lines.push(`On a roll: commits ${fmtInt(streak.weeks)}${streak.open ? '+' : ''} weeks in a row.`);
     if (days && (commits - weekend) * 20 >= commits * 19) lines.push(`A weekday rhythm: ${roastPct(commits - weekend, commits)} of its commits in the last 52 weeks landed Monday to Friday.`);
+    if (b.stars >= 1000) lines.push(`Well starred: ${roastCount(b.stars, 'star', 'stars')}.`);
+    if (active >= 40) lines.push(`Steady: commits in ${fmtInt(active)} of the last 52 weeks.`);
+    if (d.releaseCount >= 25) lines.push(`A seasoned shipper: ${roastCount(d.releaseCount, 'release', 'releases')}.`);
+    if (!b.archived && now - b.createdAt >= 5 * 365 * DAY && now - b.pushedAt <= 30 * DAY) lines.push(`Still going: created ${relTime(b.createdAt)}, and pushed to in the last 30 days.`);
   } else {
     if (issues >= 20 && open > closed) lines.push(`The backlog is winning: ${roastCount(open, 'issue', 'issues')} open, ${fmtInt(closed)} closed.`);
     if (pulls >= 20 && d.mergedPRs * 10 <= pulls * 3) lines.push(`Tough crowd: ${roastPct(d.mergedPRs, pulls)} of its closed pull requests were merged, ${fmtInt(d.mergedPRs)} of ${fmtInt(pulls)}.`);
@@ -1647,6 +1652,9 @@ function repoRoastLines(b, d, tone) {
     if (days && weekend * 5 >= commits * 2) lines.push(`Weekend project? ${roastPct(weekend, commits)} of its commits in the last 52 weeks landed on a Saturday or a Sunday.`);
     if (!b.archived && now - b.pushedAt >= 365 * DAY) lines.push(`Resting, not retired? It was last pushed to ${relTime(b.pushedAt)}.`);
     if (b.forks > b.stars && b.forks >= 10) lines.push(`More forks than stars: ${roastCount(b.forks, 'fork', 'forks')}, ${roastCount(b.stars, 'star', 'stars')}.`);
+    if (b.openPRs + d.mergedPRs >= 20 && b.openPRs > d.mergedPRs) lines.push(`Pull requests are piling up: ${fmtInt(b.openPRs)} open, ${fmtInt(d.mergedPRs)} merged.`);
+    if (d.releaseCount === 0 && commits >= 100) lines.push(`No release yet? ${roastCount(commits, 'commit', 'commits')} in the last 52 weeks, and not one release.`);
+    if (!b.archived && now - b.createdAt >= 365 * DAY && active > 0 && active <= 4) lines.push(`A quiet year: commits in only ${fmtInt(active)} of the last 52 weeks.`);
   }
   return roastOrNothing(lines, tone);
 }
@@ -1662,11 +1670,17 @@ function orgRoastLines(repos, truncated, tone) {
     const [top] = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     if (shares && top && top[1] * 2 >= n) lines.push(`Speaks ${top[0]}: ${of(top[1], 'are written mostly in it')}.`);
     if (stars >= 1000) lines.push(`Well starred: ${roastCount(stars, 'star', 'stars')} across ${truncated ? `the ${fmtInt(n)} repositories pushed to last` : 'its repositories'}.`);
+    const forked = total(repos.map(r => r.forks));
+    if (forked >= 1000) lines.push(`Widely forked: ${roastCount(forked, 'fork', 'forks')} across ${truncated ? `the ${fmtInt(n)} repositories pushed to last` : 'its repositories'}.`);
+    if (shares && counts.size >= 5) lines.push(`Polyglot: its ${fmtInt(n)} repositories are written mostly in ${fmtInt(counts.size)} different languages.`);
   } else {
     const older = ages.filter(a => a >= 365).length, archived = repos.filter(r => r.archived).length, forks = repos.filter(r => r.isFork).length;
     if (shares && older * 2 >= n) lines.push(`The attic is full: ${of(older, "haven't been pushed to in a year")}.`);
     if (shares && archived * 10 >= n * 3) lines.push(`Quiet shelves: ${of(archived, 'are archived')}.`);
     if (shares && forks * 5 >= n * 2) lines.push(`Borrowed shelves: ${of(forks, 'are forks')}.`);
+    const undescribed = repos.filter(r => !(r.description || '').trim()).length, starless = repos.filter(r => r.stars === 0).length;
+    if (shares && undescribed * 5 >= n * 2) lines.push(`Untold stories: ${of(undescribed, 'have no description')}.`);
+    if (shares && starless * 2 >= n) lines.push(`Stars are scarce: ${of(starless, 'have none yet')}.`);
   }
   return roastOrNothing(lines, tone);
 }

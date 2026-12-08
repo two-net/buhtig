@@ -114,7 +114,21 @@ export interface OrganizationStats {
    * of those pushed to most recently, `repositories` of them (FR-ORG-08).
    */
   truncated: boolean;
+  /** The round numbers that `repositories` and `stars` passed, unless the server does not say. */
+  passed?: PassedFigures;
 }
+
+/** A figure whose round numbers are milestones (FR-STRK-08). */
+export type Figure = 'repositories' | 'stars' | 'forks' | 'contributors';
+
+/** The highest round number that a figure passed, and when BuhTig first saw it past it. */
+export interface Passed {
+  round: number;
+  at: Date;
+}
+
+/** The round numbers that a resource's figures passed, of those that passed any (FR-STRK-08). */
+export type PassedFigures = Partial<Record<Figure, Passed>>;
 
 /** One of an organization's repositories, as its repository table lists it (FR-ORG-03). */
 export interface ListedRepository {
@@ -204,6 +218,8 @@ export interface Stats {
   openPullRequests: number;
   /** The release GitHub marks as the latest, if there is one. */
   latestRelease: Release | undefined;
+  /** The round numbers that `stars` and `forks` passed, unless the server does not say. */
+  passed?: PassedFigures;
 }
 
 export interface Release {
@@ -254,6 +270,8 @@ export interface Contributors {
   tooLarge: boolean;
   /** How many contributors it has in all, unless GitHub does not say. */
   count: number | undefined;
+  /** The round number that `count` passed, unless the server does not say. */
+  passed?: PassedFigures;
 }
 
 export interface Contributor {
@@ -498,7 +516,11 @@ interface OrganizationStatsAnswer {
   open_issues_and_pull_requests: number;
   top_language: string | null;
   truncated: boolean;
+  passed?: PassedAnswer;
 }
+
+/** The server's answer of the round numbers that figures passed (FR-STRK-08). */
+type PassedAnswer = Partial<Record<string, { round: number; at: string } | null>> | null;
 
 /** The server's answer about an organization, for its repository table. */
 interface OrganizationRepositoriesAnswer {
@@ -553,6 +575,7 @@ interface StatsAnswer {
   open_issues: number;
   open_pull_requests: number;
   latest_release: { tag: string; published_at: string | null; url: string | null } | null;
+  passed?: PassedAnswer;
 }
 
 /** The server's answer about a repository, for its commit-activity chart. */
@@ -578,6 +601,7 @@ interface ContributorsAnswer {
   }[];
   too_large: boolean;
   count?: number | null;
+  passed?: PassedAnswer;
 }
 
 /** The server's answer about a repository, for its issues and pull requests. */
@@ -802,6 +826,7 @@ export class Resources {
                 url: link(release.url, ['https:']),
               }
             : undefined,
+          ...passedOf(stats.passed),
         };
       }),
     );
@@ -819,6 +844,7 @@ export class Resources {
         openIssuesAndPullRequests: stats.open_issues_and_pull_requests,
         topLanguage: stats.top_language || undefined,
         truncated: stats.truncated === true,
+        ...passedOf(stats.passed),
       })),
     );
   }
@@ -955,6 +981,7 @@ export class Resources {
         })),
         tooLarge: answer.too_large === true,
         count: typeof answer.count === 'number' ? answer.count : undefined,
+        ...passedOf(answer.passed),
       })),
     );
   }
@@ -1345,6 +1372,25 @@ function organizationHeader(answer: OrganizationAnswer): Organization {
 }
 
 /** The time `text` tells, if it tells one. */
+/**
+ * The round numbers that figures passed, as `{ passed }`, of those that the server tells in full,
+ * or nothing if it tells none, as an older server would not.
+ */
+function passedOf(answer: PassedAnswer | undefined): { passed?: PassedFigures } {
+  if (typeof answer !== 'object' || answer === null) {
+    return {};
+  }
+  const passed: PassedFigures = {};
+  for (const figure of ['repositories', 'stars', 'forks', 'contributors'] as const) {
+    const crossing = answer[figure];
+    const at = date(crossing?.at);
+    if (crossing && Number.isSafeInteger(crossing.round) && at) {
+      passed[figure] = { round: crossing.round, at };
+    }
+  }
+  return { passed };
+}
+
 function date(text: string | null | undefined): Date | undefined {
   const time = new Date(text ?? NaN);
   return isNaN(time.getTime()) ? undefined : time;

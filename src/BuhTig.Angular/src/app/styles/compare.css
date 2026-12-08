@@ -13,6 +13,11 @@
   line-height: 30px;
   overflow-wrap: anywhere;
 }
+.cmp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 /* The two sides, one above the other below 1012 px (FR-COMP-10). */
 .cmp-sides {
   display: grid;

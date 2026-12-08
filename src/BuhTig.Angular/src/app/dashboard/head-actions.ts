@@ -2,6 +2,7 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { RelativeTime } from '../format/relative-time';
 import { Icon } from '../icon/icon';
 import { Command, Commands } from '../keys/commands';
+import { Milestone } from '../milestones/milestones';
 import { LOAD_PAGE } from '../preload/preload';
 import { RoastToggle } from '../roast/toggle';
 import { Resource } from '../search/parse';
@@ -16,7 +17,9 @@ import { Share } from './share';
 /**
  * What a dashboard's head offers beside its resource: when its data was fetched (FR-DATA-06),
  * Refresh and Pin for signed-in users (FR-DATA-07, FR-PERS-02), Share, with its summary card for
- * a public resource (FR-SHARE-06), Compare, with another resource of its kind (FR-COMP-02), and
+ * a public resource (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), or
+ * its Highlights' on them (FR-SHARE-16), and a line to post with it (FR-SHARE-18), Compare, with
+ * another resource of its kind (FR-COMP-02), and
  * its page on GitHub. On the Overview in playful mode, Roast or toast too (FR-ROAST-01). On
  * sample data, Roast or toast alone, as the rest is GitHub's or the server's (FR-DEMO-05): they
  * are not there at all, as Pin asks the server for the user's pins as it comes.
@@ -36,7 +39,15 @@ import { Share } from './share';
           <app-refresh [resource]="resource()" (refreshed)="refreshed.emit()" />
         </div>
         <app-pin [resource]="resource()" />
-        <app-share [kind]="resource().kind" [name]="path().slice(1)" [card]="card()" />
+        <app-share
+          [kind]="resource().kind"
+          [name]="path().slice(1)"
+          [card]="card()"
+          [highlights]="highlights()"
+          [milestone]="milestone()"
+          [line]="line()"
+          (opened)="shared.emit()"
+        />
         <app-compare-button [resource]="resource()" />
       }
       @if (roast() && playful()) {
@@ -62,7 +73,15 @@ export class HeadActions {
   readonly fetchedAt = input<Date | undefined>(undefined);
   /** Whether to offer Roast or toast in playful mode, as on the Overview (FR-ROAST-01). */
   readonly roast = input(false);
+  /** Whether the dashboard shows its Highlights, whose own card Share offers (FR-SHARE-16). */
+  readonly highlights = input(false);
+  /** The dashboard's latest recent milestone, whose card Share offers too (FR-SHARE-17). */
+  readonly milestone = input<Milestone | undefined>(undefined);
+  /** The line that Share posts with the link, of the dashboard's public figures (FR-SHARE-18). */
+  readonly line = input<string | undefined>(undefined);
   readonly refreshed = output();
+  /** Told each time Share opens, so that the dashboard may load what its line tells. */
+  readonly shared = output();
 
   protected readonly github = computed(() => 'https://github.com' + this.path());
 

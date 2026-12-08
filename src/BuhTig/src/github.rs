@@ -97,6 +97,14 @@ impl Path {
         Ok(Path(url))
     }
 
+    /// Its segments, as their URL encodes them, without the query.
+    pub fn segments(&self) -> Vec<&str> {
+        self.0
+            .path_segments()
+            .map(Iterator::collect)
+            .unwrap_or_default()
+    }
+
     /// Adds `key=value` to the query.
     pub fn query(mut self, key: &str, value: &str) -> Path {
         self.0.query_pairs_mut().append_pair(key, value);

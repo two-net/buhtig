@@ -17,6 +17,15 @@ export function period(from: Date, to: Date): string {
   return `${weekDate(from)} – ${weekDate(to)}`;
 }
 
+/** FR-HIGH-10: the link of Highlights to their story, one figure at a time. */
+export const PLAY_REVIEW = 'Play the year in review';
+
+/** FR-HIGH-10: the way back from the year in review to the Highlights it tells. */
+export const BACK_TO_HIGHLIGHTS = 'Back to Highlights';
+
+/** FR-HIGH-10: a year in review whose code could not load, as after a new release (NFR-UX-06). */
+export const REVIEW_FAILED = "The year in review couldn't open. Go back to Highlights and try again.";
+
 /** FR-HIGH-01: where Highlights come from, as a screenshot of them shows it. */
 export function madeWith(address: string): string {
   return `BuhTig · ${address}`;

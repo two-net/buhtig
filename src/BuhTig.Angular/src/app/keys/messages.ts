@@ -12,6 +12,7 @@ export const GROUPS: Record<CommandGroup | 'typed', string> = {
   typed: 'Open a dashboard',
   dashboards: 'Dashboards',
   dashboard: 'This dashboard',
+  comparison: 'This comparison',
   tabs: 'Tabs',
   pages: 'Pages',
   account: 'Account',
@@ -60,6 +61,11 @@ export const ON_ORGANIZATION = "On an organization's dashboard";
 export const IN_CHART = 'In a chart';
 export const READ_VALUES = 'Read each value';
 export const FIRST_AND_LAST = 'Go to the first or the last';
+/** FR-HIGH-12: the keys of a year in review. */
+export const IN_REVIEW = 'In a year in review';
+export const PREVIOUS_OR_NEXT = 'Go to the previous or the next slide';
+export const FIRST_AND_LAST_SLIDE = 'Go to the first or the last slide';
+export const BACK_TO_HIGHLIGHTS = 'Go back to Highlights';
 export const IN_PALETTE = 'In the command palette';
 export const CHOOSE = 'Choose a command';
 export const RUN = 'Run it';

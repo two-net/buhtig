@@ -4,12 +4,15 @@ import { CharacterKeys } from './character-keys';
 import { paletteKeys } from './keys';
 import {
   ANYWHERE,
+  BACK_TO_HIGHLIGHTS,
   CHOOSE,
   CLEAR_SEARCH,
   CLOSE,
   FIRST_AND_LAST,
+  FIRST_AND_LAST_SLIDE,
   IN_CHART,
   IN_PALETTE,
+  IN_REVIEW,
   IN_SEARCH,
   JUMP_TO_SEARCH,
   ON_ORGANIZATION,
@@ -17,6 +20,7 @@ import {
   OPEN_DASHBOARD,
   OPEN_PALETTE,
   JOINS,
+  PREVIOUS_OR_NEXT,
   READ_VALUES,
   RUN,
   SHOW_SHORTCUTS,
@@ -138,6 +142,14 @@ export class KeyList {
         shortcuts: [
           { keys: ['←', '→'], join: 'either', does: READ_VALUES },
           { keys: ['Home', 'End'], join: 'either', does: FIRST_AND_LAST },
+        ],
+      },
+      {
+        heading: IN_REVIEW,
+        shortcuts: [
+          { keys: ['←', '→'], join: 'either', does: PREVIOUS_OR_NEXT },
+          { keys: ['Home', 'End'], join: 'either', does: FIRST_AND_LAST_SLIDE },
+          { keys: ['Esc'], does: BACK_TO_HIGHLIGHTS },
         ],
       },
       {

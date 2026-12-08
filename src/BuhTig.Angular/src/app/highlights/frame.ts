@@ -10,6 +10,14 @@ import { highlightsOf, madeWith, period } from './messages';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1_000;
 
 /**
+ * The last day that Highlights cover, of the weeks up to that starting on `to`: that week's
+ * Saturday, or today, `now`, while that week goes on (FR-HIGH-01).
+ */
+export function periodEnd(to: Date, now: number): Date {
+  return new Date(Math.max(Math.min(to.getTime() + WEEK_MS - 1, now), to.getTime()));
+}
+
+/**
  * The panel that a repository's or an organization's Highlights are laid out in, to screenshot
  * well, in light and dark (FR-HIGH-01): their heading, with the name and the period they cover,
  * then what they show, and below, where they come from, as BuhTig's address of them. Those of
@@ -53,8 +61,7 @@ export class HighlightsFrame {
     if (from === undefined || to === undefined) {
       return undefined;
     }
-    const end = Math.min(to.getTime() + WEEK_MS - 1, this.clock.now());
-    return this.sampled(period(from, new Date(Math.max(end, to.getTime()))));
+    return this.sampled(period(from, periodEnd(to, this.clock.now())));
   });
 
   protected readonly footer = computed(() =>

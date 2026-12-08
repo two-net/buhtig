@@ -10,7 +10,8 @@ import { RepositorySidebar } from './sidebar';
 /**
  * A repository's Overview tab: its stat cards, commit activity, 5 latest commits and 6 issues and
  * pull requests that changed last, with what else it shows beside them. Atop them, in playful
- * mode, Roast or toast, once it is turned on (FR-ROAST-01).
+ * mode, Roast or toast, once it is turned on (FR-ROAST-01), or in any mode, as a link that shares
+ * it opens it (FR-ROAST-08).
  */
 @Component({
   selector: 'app-repository-overview',

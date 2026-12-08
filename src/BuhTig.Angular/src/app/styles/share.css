@@ -1,5 +1,6 @@
-/* Share: the dashboard's link, its summary card (FR-SHARE-06) in a theme (FR-SHARE-12) or in
-   colors of the user's own (FR-SHARE-14), and a repository's badges (FR-SHARE-09). */
+/* Share: the dashboard's link, a line to post with it (FR-SHARE-18), its summary card
+   (FR-SHARE-06) in a theme (FR-SHARE-12) or in colors of the user's own (FR-SHARE-14), and a
+   repository's badges (FR-SHARE-09). */
 .share-label {
   display: block;
   margin-bottom: 6px;
@@ -13,10 +14,13 @@
   flex: 1;
   min-width: 0;
 }
+/* Its label and choices wrap on a narrow screen, as at 360 px, rather than squeeze. */
 .share-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 6px 8px;
   margin: 16px 0 6px;
 }
 .share-head .share-label {
@@ -57,6 +61,10 @@
 .seg label:has(input:focus-visible) {
   outline: 2px solid var(--accent-emph);
   outline-offset: -2px;
+}
+/* A badge's figures, which are too many for one line at 360 px. */
+.share-figures {
+  flex-wrap: wrap;
 }
 /* BuhTig's themes, on a line of their own, as the editor of the user's own colors is. */
 .share-themes {
@@ -138,6 +146,15 @@
 }
 .share-card.compact.skel {
   aspect-ratio: 800 / 280;
+}
+/*
+ * A card of Highlights in portrait, for a story, no taller than 60% of the window, so that the
+ * dialog's actions still show: 60vh × 1080 / 1920 wide.
+ */
+.share-card.portrait {
+  aspect-ratio: 1080 / 1920;
+  width: min(100%, 33.75vh);
+  margin-inline: auto;
 }
 .share-card img {
   display: block;

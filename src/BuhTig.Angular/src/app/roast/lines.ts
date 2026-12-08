@@ -26,6 +26,14 @@ export type Line =
   | { kind: 'streak'; weeks: number; open: boolean }
   /** The `share` of its commits in the last 52 weeks made from Monday to Friday. */
   | { kind: 'weekday'; share: number }
+  /** It has `stars` stars. */
+  | { kind: 'starred'; stars: number }
+  /** It had commits in `weeks` of the last 52 weeks. */
+  | { kind: 'steady'; weeks: number }
+  /** It has made `releases` releases in all. */
+  | { kind: 'released'; releases: number }
+  /** It was created long ago, at `createdAt`, and has been pushed to lately. */
+  | { kind: 'enduring'; createdAt: Date }
   // A repository's roasts.
   /** It has more issues `open` than `closed`. */
   | { kind: 'backlog'; open: number; closed: number }
@@ -39,6 +47,12 @@ export type Line =
   | { kind: 'resting'; pushedAt: Date }
   /** It has more `forks` than `stars`. */
   | { kind: 'forked'; forks: number; stars: number }
+  /** It has `open` pull requests open, more than the `merged` it has merged. */
+  | { kind: 'waiting'; open: number; merged: number }
+  /** It has made no release, of `commits` in the last 52 weeks. */
+  | { kind: 'unreleased'; commits: number }
+  /** It had commits in only `weeks` of the last 52 weeks, a year or more after it was created. */
+  | { kind: 'quiet'; weeks: number }
   // An organization's toasts.
   /** `pushed` of its `repositories` were pushed to in the last 30 days. */
   | { kind: 'busy'; pushed: number; repositories: number }
@@ -49,6 +63,10 @@ export type Line =
    * pushed to last do (FR-ORG-08).
    */
   | { kind: 'stars'; stars: number; repositories: number; truncated: boolean }
+  /** Its repositories have `forks` forks, or the `repositories` pushed to last do, as `stars`. */
+  | { kind: 'spread'; forks: number; repositories: number; truncated: boolean }
+  /** Its `repositories` are written mostly in `languages` languages, as many as they have. */
+  | { kind: 'polyglot'; languages: number; repositories: number }
   // An organization's roasts.
   /** `older` of its `repositories` were last pushed to more than a year ago. */
   | { kind: 'attic'; older: number; repositories: number }
@@ -56,6 +74,10 @@ export type Line =
   | { kind: 'archived'; archived: number; repositories: number }
   /** `forks` of its `repositories` are forks. */
   | { kind: 'forks'; forks: number; repositories: number }
+  /** `undescribed` of its `repositories` have no description. */
+  | { kind: 'undescribed'; undescribed: number; repositories: number }
+  /** `starless` of its `repositories` have no stars. */
+  | { kind: 'starless'; starless: number; repositories: number }
   /** Nothing of the `tone` holds, which claims no figure. */
   | { kind: 'nothing'; tone: Tone };
 
@@ -76,12 +98,27 @@ const MIN_RELEASES = 3;
 const MIN_STREAK_WEEKS = 12;
 /** The fewest forks worth a roast for outnumbering stars. */
 const MIN_FORKS = 10;
-/** The fewest stars of an organization worth a toast. */
+/** The fewest stars of a repository or an organization worth a toast. */
 const MIN_STARS = 1_000;
+/** The fewest forks of an organization worth a toast. */
+const MIN_ORGANIZATION_FORKS = 1_000;
+/** The fewest of the 52 weeks with commits worth a toast for keeping steady. */
+const MIN_STEADY_WEEKS = 40;
+/** The most of the 52 weeks with commits, but one, for a quiet year. */
+const MAX_QUIET_WEEKS = 4;
+/** The fewest releases in all worth a toast. */
+const MIN_RELEASES_IN_ALL = 25;
+/** The fewest commits in the 52 weeks worth a roast for making no release. */
+const MIN_UNRELEASED_COMMITS = 100;
+/** The fewest years since a repository was created worth a toast for going on. */
+const MIN_YEARS = 5;
+/** The fewest primary languages of an organization's repositories worth a toast. */
+const MIN_LANGUAGES = 5;
 
 /** What a repository's Overview has read of it, each part unless it has not. */
 export interface RepositoryFigures {
   archived: boolean;
+  createdAt: Date | undefined;
   pushedAt: Date | undefined;
   stats: Stats | undefined;
   issues: IssuesAndPullRequests | undefined;
@@ -142,6 +179,11 @@ function closedPulls(issues: IssuesAndPullRequests | undefined) {
   return pulls && total >= MIN_ISSUES ? { merged: pulls.merged, total } : undefined;
 }
 
+/** How many of the 52 weeks had commits, if the activity loaded. */
+function weeksWithCommits(activity: CommitActivity | undefined): number | undefined {
+  return activity?.weeks.filter((week) => week.commits > 0).length;
+}
+
 /** A repository's issues, if worth telling. */
 function issueCounts(issues: IssuesAndPullRequests | undefined) {
   const counts = issues?.issues;
@@ -193,6 +235,28 @@ const REPOSITORY_TOASTS: Rule<RepositoryFigures>[] = [
       ? { kind: 'weekday', share: weekdaysOnly / counted.total }
       : undefined;
   },
+  // Well starred: 1,000 stars or more.
+  ({ stats }) =>
+    stats && stats.stars >= MIN_STARS ? { kind: 'starred', stars: stats.stars } : undefined,
+  // Steady: commits in 40 or more of the 52 weeks.
+  ({ activity }) => {
+    const weeks = weeksWithCommits(activity);
+    return weeks !== undefined && weeks >= MIN_STEADY_WEEKS ? { kind: 'steady', weeks } : undefined;
+  },
+  // A seasoned shipper: 25 releases or more in all.
+  ({ releases }) =>
+    releases && releases.count >= MIN_RELEASES_IN_ALL
+      ? { kind: 'released', releases: releases.count }
+      : undefined,
+  // Still going: not archived, created 5 years ago or more, and pushed to in the last 30 days.
+  ({ archived, createdAt, pushedAt }, now) =>
+    !archived &&
+    createdAt &&
+    pushedAt &&
+    now - createdAt.getTime() >= MIN_YEARS * 365 * DAY_MS &&
+    now - pushedAt.getTime() <= 30 * DAY_MS
+      ? { kind: 'enduring', createdAt }
+      : undefined,
 ];
 
 const REPOSITORY_ROASTS: Rule<RepositoryFigures>[] = [
@@ -237,6 +301,27 @@ const REPOSITORY_ROASTS: Rule<RepositoryFigures>[] = [
     stats && stats.forks > stats.stars && stats.forks >= MIN_FORKS
       ? { kind: 'forked', forks: stats.forks, stars: stats.stars }
       : undefined,
+  // Pull requests piling up: more of 20 or more open than merged.
+  ({ issues }) => {
+    const pulls = issues?.pullRequests;
+    return pulls && pulls.open + pulls.merged >= MIN_ISSUES && pulls.open > pulls.merged
+      ? { kind: 'waiting', open: pulls.open, merged: pulls.merged }
+      : undefined;
+  },
+  // No release yet: not one release, of 100 or more commits in the 52 weeks.
+  ({ releases, activity }) =>
+    releases && releases.count === 0 && activity && activity.total >= MIN_UNRELEASED_COMMITS
+      ? { kind: 'unreleased', commits: activity.total }
+      : undefined,
+  // A quiet year: created a year ago or more, not archived, and commits in 1 to 4 of the 52
+  // weeks, so that a new repository is not teased for weeks before it was.
+  ({ activity, archived, createdAt }, now) => {
+    const yearOld = createdAt !== undefined && now - createdAt.getTime() >= 365 * DAY_MS;
+    const weeks = archived || !yearOld ? undefined : weeksWithCommits(activity);
+    return weeks !== undefined && weeks > 0 && weeks <= MAX_QUIET_WEEKS
+      ? { kind: 'quiet', weeks }
+      : undefined;
+  },
 ];
 
 /** The repositories that the organization's shares are of, unless they are too few to tell. */
@@ -295,6 +380,24 @@ const ORGANIZATION_TOASTS: Rule<OrganizationFigures>[] = [
           truncated: stats.truncated,
         }
       : undefined,
+  // Widely forked: 1,000 forks or more across its repositories, as well starred tells stars.
+  ({ stats }) =>
+    stats && stats.forks >= MIN_ORGANIZATION_FORKS
+      ? {
+          kind: 'spread',
+          forks: stats.forks,
+          repositories: stats.repositories,
+          truncated: stats.truncated,
+        }
+      : undefined,
+  // Polyglot: 5 or more primary languages among 4 or more repositories.
+  (figures) => {
+    const listed = shareable(figures);
+    const languages = new Set(listed?.flatMap(({ language }) => (language ? [language] : [])));
+    return listed && languages.size >= MIN_LANGUAGES
+      ? { kind: 'polyglot', languages: languages.size, repositories: listed.length }
+      : undefined;
+  },
 ];
 
 const ORGANIZATION_ROASTS: Rule<OrganizationFigures>[] = [
@@ -319,6 +422,22 @@ const ORGANIZATION_ROASTS: Rule<OrganizationFigures>[] = [
     const forks = listed?.filter((repository) => repository.fork).length ?? 0;
     return listed && forks * 5 >= listed.length * 2
       ? { kind: 'forks', forks, repositories: listed.length }
+      : undefined;
+  },
+  // Untold stories: 40% or more of 4 or more repositories with no description.
+  (figures) => {
+    const listed = shareable(figures);
+    const undescribed = listed?.filter((repository) => !repository.description?.trim()).length ?? 0;
+    return listed && undescribed * 5 >= listed.length * 2
+      ? { kind: 'undescribed', undescribed, repositories: listed.length }
+      : undefined;
+  },
+  // Stars are scarce: half or more of 4 or more repositories with no stars.
+  (figures) => {
+    const listed = shareable(figures);
+    const starless = listed?.filter((repository) => repository.stars === 0).length ?? 0;
+    return listed && starless * 2 >= listed.length
+      ? { kind: 'starless', starless, repositories: listed.length }
       : undefined;
   },
 ];

@@ -2,6 +2,8 @@
 // refreshing and pinning it, kept apart from its logic so that it can be translated (NFR-UX-07).
 // Each message says what happened and what to do next (NFR-UX-06).
 
+import { exactNumber } from '../format/format';
+
 /** FR-PAT-08: an organization requires single sign-on, before the link to authorize. */
 export const SSO_REQUIRED =
   "An organization requires single sign-on for this, and hasn't authorized your GitHub " +
@@ -266,6 +268,9 @@ export function tooLittleContrast(part: 'fg' | 'accent', contrast: number): stri
 export const CARD_LAYOUT = 'Layout of the summary card';
 export const LARGE = 'Large';
 export const COMPACT = 'Compact';
+/** FR-SHARE-16: how the card of Highlights is laid out, for a link preview or a story. */
+export const LANDSCAPE = 'Landscape';
+export const PORTRAIT = 'Portrait';
 /** FR-SHARE-09: the code that shows the card elsewhere, which may follow the reader's theme. */
 export const CARD_CODE_FORMAT = "Format of the summary card's embed code";
 export const BOTH_THEMES = 'Both themes';
@@ -279,6 +284,18 @@ export const DOWNLOAD_SVG = 'Download SVG';
 export const NO_CARD =
   'No summary card of this dashboard right now. Cards show only public data that BuhTig ' +
   'fetched without a personal access token, and private instances have none.';
+/** FR-SHARE-15: a comparison that has no card, as when one side was fetched with a PAT. */
+export const NO_COMPARISON_CARD =
+  'No summary card of this comparison right now. Cards show only public data that BuhTig ' +
+  'fetched without a personal access token, and private instances have none.';
+/**
+ * FR-SHARE-16: Highlights that have no card, as when what they show was fetched with a PAT, or
+ * is no longer fresh.
+ */
+export const NO_HIGHLIGHTS_CARD =
+  'No summary card of these Highlights right now. Cards show only public data that BuhTig ' +
+  'fetched lately without a personal access token, and private instances have none. Try again ' +
+  'once the Highlights have loaded.';
 
 /** FR-SHARE-09: a repository's badges, and the code that shows one on another site. */
 export const BADGE = 'Badge';
@@ -289,6 +306,8 @@ export const STARS = 'Stars';
 export const COMMITS = 'Commits';
 export const RELEASE = 'Release';
 export const PULLS = 'Pull requests';
+/** FR-SHARE-19: the badge of a repository's commits per week, as a line. */
+export const HEARTBEAT = 'Heartbeat';
 export const EMBED_CODE = 'Embed code';
 export const CODE_FORMAT = 'Format of the embed code';
 export const MARKDOWN = 'Markdown';
@@ -303,12 +322,16 @@ export const NO_BADGE =
   'without a personal access token, and some instances have them turned off.';
 
 /** FR-SHARE-09: what a badge of `metric` shows of the repository `name`, as its alt text. */
-export function badgeAlt(metric: 'stars' | 'commits' | 'release' | 'pulls', name: string): string {
+export function badgeAlt(
+  metric: 'stars' | 'commits' | 'release' | 'pulls' | 'heartbeat',
+  name: string,
+): string {
   const what = {
     stars: 'Stars',
     commits: 'Commits in the last 4 weeks',
     release: 'Latest release',
     pulls: 'Open pull requests',
+    heartbeat: 'Commits per week in the last 12 weeks',
   }[metric];
   return `${what} of ${name}, on BuhTig`;
 }
@@ -320,4 +343,130 @@ export function cardAlt(kind: 'repository' | 'organization', name: string): stri
         'requests, latest release, and commit activity.'
     : `Summary card of the GitHub organization ${name}: its public repositories, their stars ` +
         'and top language, and the most starred of them.';
+}
+
+/**
+ * FR-SHARE-05, FR-SHARE-16: what the card of the Highlights of a resource shows, as the server says
+ * it in a link preview, naming no account.
+ */
+export function highlightsCardAlt(kind: 'repository' | 'organization', name: string): string {
+  return kind === 'repository'
+    ? `Summary card of the Highlights of the GitHub repository ${name}, over the last 52 weeks: ` +
+        'its commits, busiest week and day, longest streak, releases, and peak hour.'
+    : `Summary card of the Highlights of the GitHub organization ${name}, over the last 52 ` +
+        'weeks: the commits of its repositories, its busiest week, its most active and ' +
+        'fastest-growing repositories, and how many it created.';
+}
+
+/**
+ * FR-SHARE-05, FR-SHARE-15: what the card of a comparison of the resources of `kind`, `first` and
+ * `second`, shows, as the server says it in a link preview, without calling either better
+ * (FR-COMP-06).
+ */
+export function comparisonCardAlt(
+  kind: 'repository' | 'organization',
+  first: string,
+  second: string,
+): string {
+  return kind === 'repository'
+    ? `Summary card of the GitHub repositories ${first} and ${second}, side by side: their ` +
+        'stars, forks, open issues and pull requests, latest releases, and commit activity.'
+    : `Summary card of the GitHub organizations ${first} and ${second}, side by side: their ` +
+        'public repositories, total stars and forks, and top languages.';
+}
+
+/**
+ * FR-SHARE-18: posting what Share shares, with a line of text and the link: through the system's
+ * share sheet, on a social site, or as text to paste anywhere.
+ */
+export const SHARE_SHEET = 'Share…';
+export const SHARE_SHEET_FAILED = "BuhTig couldn't open the share sheet. Copy the text instead.";
+export const POST = 'Post';
+export const COPY_TEXT = 'Copy text';
+export const TEXT_COPIED = 'Text copied';
+export const TEXT_COPY_FAILED = "BuhTig couldn't copy the text. Select it and copy it yourself.";
+export const POST_ON = {
+  x: 'Post on X',
+  bluesky: 'Post on Bluesky',
+  linkedin: 'Share on LinkedIn',
+} as const;
+
+/** `count` of a thing, as "1 star" or "1,234 stars". */
+function counted(count: number, one: string, many: string): string {
+  return `${exactNumber(count)} ${count === 1 ? one : many}`;
+}
+
+/** FR-SHARE-18: the line of a resource whose figures are not known, or not all public. */
+export function plainLine(name: string): string {
+  return `${name} on BuhTig`;
+}
+
+/**
+ * FR-SHARE-18: the line of a repository's dashboard, such as "acme/rocket: 1,234 stars, 567
+ * commits in the last 52 weeks", of the figures that are known.
+ */
+export function repositoryLine(name: string, stars?: number, commits?: number): string {
+  const figures = [
+    stars === undefined ? undefined : counted(stars, 'star', 'stars'),
+    commits === undefined
+      ? undefined
+      : `${counted(commits, 'commit', 'commits')} in the last 52 weeks`,
+  ].filter((figure) => figure !== undefined);
+  return figures.length === 0 ? plainLine(name) : `${name}: ${figures.join(', ')}`;
+}
+
+/**
+ * FR-SHARE-18: the line of an organization's dashboard, such as "acme: 42 public repositories,
+ * 12,345 stars".
+ */
+export function organizationLine(name: string, repositories: number, stars: number): string {
+  return (
+    `${name}: ${counted(repositories, 'public repository', 'public repositories')}, ` +
+    counted(stars, 'star', 'stars')
+  );
+}
+
+/**
+ * FR-SHARE-18: the line of a repository's Highlights, such as "acme/rocket's last 52 weeks: 567
+ * commits, in 40 of 52 weeks".
+ */
+export function repositoryHighlightsLine(name: string, commits: number, weeks: number): string {
+  return (
+    `${name}'s last 52 weeks: ${counted(commits, 'commit', 'commits')}, ` +
+    `in ${exactNumber(weeks)} of 52 weeks`
+  );
+}
+
+/**
+ * FR-SHARE-18: the line of an organization's Highlights, such as "acme's last 52 weeks: 4,321
+ * commits across 25 repositories".
+ */
+export function organizationHighlightsLine(
+  name: string,
+  commits: number,
+  repositories: number,
+): string {
+  return (
+    `${name}'s last 52 weeks: ${counted(commits, 'commit', 'commits')} across ` +
+    counted(repositories, 'repository', 'repositories')
+  );
+}
+
+/**
+ * FR-SHARE-18: the line of a milestone's card, such as "acme/rocket: Passed 1,000 stars today",
+ * with `milestone` as the dashboard's callout says it.
+ */
+export function milestoneLine(name: string, milestone: string): string {
+  return `${name}: ${milestone}`;
+}
+
+/** FR-SHARE-18, FR-COMP-06: the line of a comparison, which calls neither side better. */
+export function comparisonLine(
+  kind: 'repository' | 'organization',
+  first: string,
+  second: string,
+): string {
+  return kind === 'repository'
+    ? `${first} and ${second}, side by side: stars, forks, releases and commit activity`
+    : `${first} and ${second}, side by side: public repositories, stars and top languages`;
 }

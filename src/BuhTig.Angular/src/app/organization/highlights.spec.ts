@@ -20,8 +20,10 @@ import {
   period,
   truncatedHighlights,
   weeksDescription,
+  PLAY_REVIEW,
 } from '../highlights/messages';
 import { weekOf } from '../repository/messages';
+import { LeavingReview } from '../highlights/play';
 import { Load } from '../widget/load';
 import {
   OrganizationFastestGrowing,
@@ -278,6 +280,26 @@ describe("An organization's Highlights", () => {
       expect(element().querySelector('.notice')?.textContent?.trim()).toBe(
         truncatedHighlights('Acme'),
       );
+    });
+
+    it('links to their year in review, outside the panel (FR-HIGH-10)', () => {
+      const link = element().querySelector<HTMLAnchorElement>('.hl-play a');
+      expect(link?.textContent?.trim()).toBe(PLAY_REVIEW);
+      expect(link?.getAttribute('href')).toBe('/orgs/acme/insights/review');
+      expect(link?.closest('.hl')).toBeNull();
+      expect(document.activeElement).not.toBe(link);
+    });
+
+    it('gives focus back to that link as the year in review closes', async () => {
+      fixture.destroy();
+      TestBed.inject(LeavingReview).leave();
+      fixture = TestBed.createComponent(OrganizationHighlightsTab);
+      document.body.append(fixture.nativeElement);
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(element().querySelector('.hl-play a'));
+      fixture.nativeElement.remove();
+      // Only once.
+      expect(TestBed.inject(LeavingReview).take()).toBe(false);
     });
   });
 });

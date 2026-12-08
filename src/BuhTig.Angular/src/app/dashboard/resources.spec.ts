@@ -225,6 +225,65 @@ describe('Resources', () => {
     expect(none.value?.latestRelease).toBeUndefined();
   });
 
+  it('gives the round numbers that figures passed, of those the server tells in full (FR-STRK-08)', () => {
+    const stats = outcome(resources.stats('acme', 'widget'));
+    http.expectOne(`${WIDGET}/stats`).flush({
+      stars: 1001,
+      forks: 2,
+      watchers: 3,
+      open_issues: 4,
+      open_pull_requests: 5,
+      latest_release: null,
+      passed: {
+        stars: { round: 1000, at: '2026-12-02T09:30:00.000Z' },
+        forks: { round: 'many', at: '2026-12-02T09:30:00.000Z' },
+        watchers: { round: 10, at: 'never' },
+      },
+    });
+    expect(stats.value?.passed).toEqual({
+      stars: { round: 1000, at: new Date('2026-12-02T09:30:00Z') },
+    });
+
+    const contributors = outcome(resources.contributors('acme', 'widget'));
+    http.expectOne(`${WIDGET}/contributors`).flush({
+      contributors: [],
+      too_large: false,
+      count: 52,
+      passed: { contributors: { round: 50, at: '2026-12-01T00:00:00.000Z' } },
+    });
+    expect(contributors.value?.passed).toEqual({
+      contributors: { round: 50, at: new Date('2026-12-01T00:00:00Z') },
+    });
+
+    const organization = outcome(resources.organizationStats('acme'));
+    http.expectOne('/-/api/organizations/acme/stats').flush({
+      repositories: 100,
+      private: 0,
+      internal: 0,
+      stars: 0,
+      forks: 0,
+      open_issues_and_pull_requests: 0,
+      top_language: null,
+      truncated: false,
+      passed: {},
+    });
+    expect(organization.value?.passed).toEqual({});
+
+    // An older server says nothing of them.
+    const older = outcome(resources.organizationStats('acme'));
+    http.expectOne('/-/api/organizations/acme/stats').flush({
+      repositories: 100,
+      private: 0,
+      internal: 0,
+      stars: 0,
+      forks: 0,
+      open_issues_and_pull_requests: 0,
+      top_language: null,
+      truncated: false,
+    });
+    expect(older.value).not.toHaveProperty('passed');
+  });
+
   it('fails with Computing while GitHub computes a part (FR-REPO-10)', () => {
     const seen = outcome(resources.commitActivity('acme', 'widget'));
     http

@@ -13,6 +13,7 @@ import {
   LastPush,
   ListedRepository,
   Members,
+  Organization,
   OrganizationHighlights,
   OrganizationStats,
   Releases,
@@ -50,6 +51,8 @@ export abstract class OrganizationData {
   abstract readonly login: Signal<string>;
   /** The name it goes by, or else its login. */
   abstract readonly displayName: Signal<string>;
+  /** What the dashboard's head shows of it, once known. */
+  abstract readonly organization: Signal<Organization | undefined>;
   abstract readonly stats: () => Loader<OrganizationStats>;
   abstract readonly repositories: () => Loader<ListedRepository[]>;
   abstract readonly languages: () => Loader<LanguageCounts>;

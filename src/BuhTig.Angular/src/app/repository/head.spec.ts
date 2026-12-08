@@ -1,12 +1,19 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Component, Signal, signal } from '@angular/core';
+import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { RepositoryData } from '../dashboard/data';
 import { OPEN_ON_GITHUB, SHARE } from '../dashboard/messages';
-import { Repository } from '../dashboard/resources';
+import { CommitActivity, Highlights, Repository, Stats } from '../dashboard/resources';
+import { Clock } from '../format/clock';
 import { Resource } from '../search/parse';
+import { Playful } from '../surprise/playful';
+import { Load } from '../widget/load';
 import { RepositoryHead } from './head';
+
+/** Midday UTC on 6 December 2026. */
+const NOW = Date.UTC(2026, 11, 6, 12);
 
 @Component({
   imports: [RepositoryHead],
@@ -14,6 +21,7 @@ import { RepositoryHead } from './head';
     [repository]="repository()"
     [asked]="asked()"
     [fetchedAt]="fetchedAt()"
+    [highlights]="highlights()"
     (refreshed)="refreshed = refreshed + 1"
   />`,
 })
@@ -21,6 +29,7 @@ class Host {
   readonly repository = signal<Repository>(WIDGET);
   readonly asked = signal<Resource | undefined>(undefined);
   readonly fetchedAt = signal<Date | undefined>(undefined);
+  readonly highlights = signal(false);
   refreshed = 0;
 }
 
@@ -48,7 +57,12 @@ describe('RepositoryHead', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Clock, useValue: { now: signal(NOW) } },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Host);
@@ -59,6 +73,7 @@ describe('RepositoryHead', () => {
     http.match('/-/api/session');
     http.match('/-/api/shortcuts');
     http.verify();
+    localStorage.clear();
   });
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -145,8 +160,157 @@ describe('RepositoryHead', () => {
     expect(await card()).toBe('/-/card/acme/widget?theme=light');
   });
 
+  it('offers the card of its Highlights on them, where the dashboard asked for it (FR-SHARE-16)', async () => {
+    fixture.componentInstance.asked.set({ kind: 'repository', owner: 'acme', repo: 'widget' });
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(await card()).toBe('/-/card/acme/widget/pulse?theme=light');
+  });
+
   it('offers no summary card of a private repository (FR-SHARE-03)', async () => {
     await show({ visibility: 'private' });
     expect(await card()).toBeUndefined();
   });
+
+  it("offers no card of a private repository's Highlights either (FR-SHARE-16)", async () => {
+    fixture.componentInstance.highlights.set(true);
+    await show({ visibility: 'private' });
+    expect(await card()).toBeUndefined();
+  });
+
+  describe('on its anniversary (FR-PLAY-04)', () => {
+    /** The party hat over the avatar, once it has loaded, if it wears one. */
+    async function hat(): Promise<Element | null> {
+      for (const block of await fixture.getDeferBlocks()) {
+        await block.render(DeferBlockState.Complete);
+      }
+      return element().querySelector('.party-at app-season');
+    }
+
+    it('wears a party hat over the avatar in playful mode, for the eye alone', async () => {
+      TestBed.inject(Playful).set(true);
+      await show({ createdAt: new Date('2016-12-06T21:00:00Z') });
+      const decoration = await hat();
+      expect(decoration?.querySelector('svg.hat')).not.toBeNull();
+      expect(decoration?.getAttribute('aria-hidden')).toBe('true');
+      // Its name reads as it always does.
+      expect(element().querySelector('h1')?.textContent?.trim()).toBe('Widget');
+    });
+
+    it('wears none out of playful mode, nor on other days', async () => {
+      await show({ createdAt: new Date('2016-12-06T21:00:00Z') });
+      expect(await hat()).toBeNull();
+      TestBed.inject(Playful).set(true);
+      await show({ createdAt: new Date('2016-12-05T21:00:00Z') });
+      expect(await hat()).toBeNull();
+      // Nor on the day it was created.
+      await show({ createdAt: new Date('2026-12-06T01:00:00Z') });
+      expect(await hat()).toBeNull();
+    });
+  });
 });
+
+describe('RepositoryHead, posting with Share (FR-SHARE-18)', () => {
+  let fixture: ComponentFixture<Host>;
+  let http: HttpTestingController;
+  const stats = signal<Load<Stats>>({ status: 'loading' });
+  const activity = signal<Load<CommitActivity>>({ status: 'loading' });
+  const highlights = signal<Load<Highlights>>({ status: 'loading' });
+  /** How often the head asked the dashboard for each part, which loads it if no tab has. */
+  const asked = { activity: 0, highlights: 0 };
+
+  beforeEach(async () => {
+    stats.set({ status: 'ready', data: { ...STATS, stars: 1234 } });
+    activity.set({ status: 'loading' });
+    highlights.set({ status: 'loading' });
+    Object.assign(asked, { activity: 0, highlights: 0 });
+    const loader = <T>(state: Signal<Load<T>>) => ({ state, retry: () => {} });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Clock, useValue: { now: signal(NOW) } },
+        {
+          provide: RepositoryData,
+          useValue: {
+            repository: signal(WIDGET),
+            stats: () => loader(stats),
+            contributors: () => loader(signal({ status: 'empty' })),
+            releases: () => loader(signal({ status: 'empty' })),
+            activity: () => {
+              asked.activity++;
+              return loader(activity);
+            },
+            highlights: () => {
+              asked.highlights++;
+              return loader(highlights);
+            },
+          },
+        },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(Host);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    http.match('/-/api/session');
+    http.match('/-/api/shortcuts');
+    http.verify();
+    localStorage.clear();
+  });
+
+  const element = () => fixture.nativeElement as HTMLElement;
+  /** What Share posts, without its link, once it has opened, if it posts anything. */
+  const posted = () =>
+    element().querySelector<HTMLInputElement>('input[id$="-post"]')?.value.replace(/ \S+$/, '');
+
+  async function share(): Promise<void> {
+    [...element().querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.trim() === SHARE)!
+      .click();
+    await fixture.whenStable();
+  }
+
+  it('posts its stars, then its commits too once Share has asked for them', async () => {
+    expect(asked.activity).toBe(0);
+    await share();
+    expect(asked.activity).toBe(1);
+    expect(posted()).toBe('Acme/Widget: 1,234 stars');
+    activity.set({ status: 'ready', data: { weeks: [], total: 567 } });
+    await fixture.whenStable();
+    expect(posted()).toBe('Acme/Widget: 1,234 stars, 567 commits in the last 52 weeks');
+  });
+
+  it('posts its Highlights on them', async () => {
+    fixture.componentInstance.highlights.set(true);
+    await fixture.whenStable();
+    expect(asked.highlights).toBe(0);
+    await share();
+    expect(asked.highlights).toBe(1);
+    // Its stars, until the Highlights have loaded.
+    expect(posted()).toBe('Acme/Widget: 1,234 stars');
+    highlights.set({ status: 'ready', data: { commits: 567, activeWeeks: 40 } as Highlights });
+    await fixture.whenStable();
+    expect(posted()).toBe("Acme/Widget's last 52 weeks: 567 commits, in 40 of 52 weeks");
+  });
+
+  it('posts nothing of a private repository, nor asks for what it would tell', async () => {
+    fixture.componentInstance.repository.set({ ...WIDGET, visibility: 'private' });
+    await fixture.whenStable();
+    await share();
+    expect(posted()).toBeUndefined();
+    expect(asked).toEqual({ activity: 0, highlights: 0 });
+  });
+});
+
+const STATS: Stats = {
+  stars: 0,
+  forks: 0,
+  watchers: 0,
+  openIssues: 0,
+  openPullRequests: 0,
+  latestRelease: undefined,
+};

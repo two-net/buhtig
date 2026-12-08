@@ -16,7 +16,7 @@ import { RoastOrToast } from './tone';
   imports: [RoastPanel],
   template: `
     @if (shown(); as shown) {
-      <app-roast-panel [lines]="shown.lines" />
+      <app-roast-panel [lines]="shown.lines" [name]="name()" />
     }
   `,
 })
@@ -24,6 +24,9 @@ export class RepositoryRoast {
   private readonly data = inject(RepositoryData);
   private readonly clock = inject(Clock);
   private readonly tone = inject(RoastOrToast).shown;
+
+  /** `owner/repo`, as GitHub spells it, which Share names (FR-ROAST-07). */
+  protected readonly name = this.data.name;
 
   private readonly stats = this.data.stats();
   private readonly issues = this.data.issues();
@@ -41,12 +44,14 @@ export class RepositoryRoast {
     const now = this.clock.now();
     return shownOf(
       this.tone(),
-      // Its head too, which tells whether it is archived and when it was last pushed to.
+      // Its head too, which tells whether it is archived, and when it was created and last
+      // pushed to.
       repository === undefined ? [{ status: 'loading' }] : states,
       (tone) =>
         repositoryLines(
           {
             archived: repository?.archived === true,
+            createdAt: repository?.createdAt,
             pushedAt: repository?.pushedAt,
             stats: ready(states[0]),
             issues: ready(states[1]),

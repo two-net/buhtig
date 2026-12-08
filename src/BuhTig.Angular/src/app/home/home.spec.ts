@@ -1,8 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { Clock } from '../format/clock';
 import { Glide } from '../motion/glide';
 import { Home } from './home';
 import { HEADLINE } from './messages';
@@ -22,6 +23,8 @@ describe('Home', () => {
         provideRouter([{ path: 'acme', component: Elsewhere }]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        // Not in December, when the home pages offer a year in review too.
+        { provide: Clock, useValue: { now: signal(new Date(2026, 9, 22, 12).getTime()) } },
       ],
       // The signed-in home page's code comes as it is needed, at once.
       deferBlockBehavior: DeferBlockBehavior.Playthrough,

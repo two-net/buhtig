@@ -103,7 +103,32 @@ pub fn router(
         )
         .route(
             "/-/card/{owner}/{repo}",
-            get(card::repository).with_state(cards),
+            get(card::repository).with_state(cards.clone()),
+        )
+        // The cards of Highlights, at the paths of their tabs (FR-SHARE-16). An owner named
+        // `orgs` keeps the card of each of its repositories at `/-/card/orgs/{repo}`, and of
+        // their Highlights at `/-/card/orgs/{repo}/pulse`.
+        .route(
+            "/-/card/{owner}/{repo}/pulse",
+            get(card::repository_highlights).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/orgs/{org}/insights",
+            get(card::organization_highlights).with_state(cards.clone()),
+        )
+        // Milestone cards (FR-SHARE-17), under `-`, which is no account's name, so that an
+        // organization's cannot be taken for a repository's.
+        .route(
+            "/-/card/-/milestone/{org}",
+            get(card::organization_milestone).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/-/milestone/{owner}/{repo}",
+            get(card::repository_milestone).with_state(cards.clone()),
+        )
+        .route(
+            "/-/card/-/compare/{*sides}",
+            get(card::comparison).with_state(cards),
         )
         .route(
             "/-/badge/{owner}/{repo}/{file}",
@@ -334,14 +359,22 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
         Some(previews) => previews.of(uri.path()).await,
         None => None,
     };
-    // The UI's build names each kind of dashboard's code after it, and comparisons' too.
+    // The UI's build names each kind of dashboard's code after it, a year in review's and
+    // comparisons' too.
     let preload = match navigation::dashboard_at(uri.path()) {
-        Some((dashboard, _)) => ui::dashboard_preload::<Ui>(match dashboard {
-            Dashboard::Repository { .. } => "repository",
-            Dashboard::Organization { .. } => "organization",
-        }),
+        Some((dashboard, tab)) => {
+            let code = match dashboard {
+                Dashboard::Repository { .. } => "repository",
+                Dashboard::Organization { .. } => "organization",
+            };
+            if tab.is_review() {
+                ui::dashboard_preload::<Ui>(&[code, "review"])
+            } else {
+                ui::dashboard_preload::<Ui>(&[code])
+            }
+        }
         None => navigation::comparison_at(uri.path())
-            .and_then(|_| ui::dashboard_preload::<Ui>("compare")),
+            .and_then(|_| ui::dashboard_preload::<Ui>(&["compare"])),
     };
     let tags = preview.map(|preview| preview.tags());
     let head = head(preload, tags, pages.animations, pages.embeds);

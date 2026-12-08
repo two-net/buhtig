@@ -21,6 +21,7 @@ import {
   TOKEN_TEXTS,
 } from './signed-in-messages';
 import { TRY_DEMO } from './messages';
+import { LOOK_BACK } from './signed-in-messages';
 
 @Component({
   imports: [SignedInHome],
@@ -44,6 +45,8 @@ const WIDGET: RecentRepository = {
 
 describe('SignedInHome', () => {
   const NOW = new Date('2026-10-22T12:00:00Z').getTime();
+  /** What time it is, as the page knows it: in October, unless a test moves it. */
+  const now = signal(NOW);
   let fixture: ComponentFixture<Host>;
   let http: HttpTestingController;
 
@@ -53,9 +56,10 @@ describe('SignedInHome', () => {
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: Clock, useValue: { now: signal(NOW) } },
+        { provide: Clock, useValue: { now } },
       ],
     });
+    now.set(NOW);
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Host);
     await fixture.whenStable();
@@ -266,6 +270,64 @@ describe('SignedInHome', () => {
     expect(note.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${NOTHING_RECENT} ${TRY_DEMO}`);
     // With a demo on sample data to try instead (FR-DEMO-01).
     expect(note.querySelector('a')?.getAttribute('href')).toBe('/-/demo');
+  });
+
+  describe('in December (FR-HIGH-15)', () => {
+    const reviews = () =>
+      [...element().querySelectorAll('section[aria-labelledby="review-heading"] a')].map((link) => [
+        link.textContent?.trim(),
+        link.getAttribute('href'),
+      ]);
+
+    beforeEach(() => now.set(new Date(2026, 11, 8, 12).getTime()));
+
+    it("offers the years in review of the user's dashboards, pins first, 3 at most", async () => {
+      await session();
+      await shortcuts(
+        [repository('acme/widget'), organization('github')],
+        [repository('acme/gadget'), repository('acme/gizmo')],
+      );
+      const review = card('review-heading');
+      expect(review.querySelector('h2')!.textContent?.trim()).toBe('Year in review');
+      expect(review.querySelector('p')!.textContent?.trim()).toBe(LOOK_BACK);
+      expect(reviews()).toEqual([
+        ['acme/widget', '/acme/widget/pulse/review'],
+        ['github', '/orgs/github/insights/review'],
+        ['acme/gadget', '/acme/gadget/pulse/review'],
+      ]);
+      // First of its column.
+      expect(element().querySelector('.dash-aside > section')).toBe(review);
+    });
+
+    it('offers those of the repositories opened here lately, or else of the demo', async () => {
+      await session();
+      await shortcuts([], []);
+      expect(reviews()).toEqual([]);
+      fixture.componentInstance.recent.set([WIDGET]);
+      await fixture.whenStable();
+      expect(reviews()).toEqual([['acme/widget', '/acme/widget/pulse/review']]);
+      fixture.componentInstance.recent.set([]);
+      await fixture.whenStable();
+      expect(reviews()).toEqual([[TRY_DEMO, '/-/demo/orgs/acme/insights/review']]);
+    });
+
+    it("offers none while the user's dashboards load", async () => {
+      await session();
+      fixture.componentInstance.recent.set([WIDGET]);
+      await fixture.whenStable();
+      expect(element().querySelector('section[aria-labelledby="review-heading"]')).toBeNull();
+      await shortcuts([repository('acme/widget')], []);
+      expect(reviews()).toEqual([['acme/widget', '/acme/widget/pulse/review']]);
+    });
+
+    it('offers none in the rest of the year', async () => {
+      await session();
+      await shortcuts([repository('acme/widget')], []);
+      expect(reviews()).toHaveLength(1);
+      now.set(new Date(2027, 0, 1, 0, 0).getTime());
+      await fixture.whenStable();
+      expect(element().querySelector('section[aria-labelledby="review-heading"]')).toBeNull();
+    });
   });
 
   it('says what a personal access token would add, by the state of the one saved (FR-PAT-01)', async () => {

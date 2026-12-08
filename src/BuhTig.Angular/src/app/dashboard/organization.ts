@@ -15,6 +15,9 @@ import { Tab, Tabs } from '../header/tabs';
 import { Glide } from '../motion/glide';
 import { DashboardStyles } from '../styles/styles';
 import { TipHost } from '../tip/tip';
+import { OrganizationReview } from '../review/review';
+import { BACK_TO_HIGHLIGHTS, REVIEW_FAILED } from '../highlights/messages';
+import { LOADING } from '../widget/messages';
 import { OrganizationHead } from '../organization/head';
 import { OrganizationHighlightsTab } from '../organization/highlights';
 import { OrganizationOverview } from '../organization/overview';
@@ -64,6 +67,7 @@ import { UserAccount } from './user-account';
     OrganizationUniverseTab,
     Tabs,
     TipHost,
+    OrganizationReview,
     UserAccount,
   ],
   templateUrl: './organization.html',
@@ -76,7 +80,7 @@ import { UserAccount } from './user-account';
 export class OrganizationDashboard implements OrganizationData {
   private readonly resources = inject(Resources);
   private readonly injector = inject(Injector);
-  private readonly header = viewChild.required(Header);
+  private readonly header = viewChild(Header);
 
   /** Where the search box was on the home page, if the dashboard is opened from there. */
   protected readonly glidingFrom = inject(Glide).take();
@@ -103,7 +107,7 @@ export class OrganizationDashboard implements OrganizationData {
   protected readonly summary = this.followed.summary;
   protected readonly refreshing = this.followed.refreshing;
 
-  protected readonly organization = computed(() => this.summary()?.organization);
+  readonly organization = computed(() => this.summary()?.organization);
   readonly login = computed(() => this.organization()?.login ?? this.org());
   readonly displayName = computed(() => this.organization()?.displayName ?? this.login());
 
@@ -155,6 +159,22 @@ export class OrganizationDashboard implements OrganizationData {
     return !summary?.invalid && !summary?.notFound && !summary?.failure;
   });
 
+  /**
+   * Whether the dashboard shows the year in review of its Highlights, full screen, and nothing
+   * else (FR-HIGH-10): on its page, from the start, so that no other tab loads meanwhile, unless
+   * what is known of the resource keeps it from showing.
+   */
+  protected readonly reviewing = computed(() => {
+    const summary = this.summary();
+    return (
+      this.tab() === 'review' &&
+      !summary?.invalid &&
+      !summary?.notFound &&
+      !summary?.failure &&
+      !summary?.denied
+    );
+  });
+
   protected readonly tabs = computed((): Tab[] => {
     const counts: Partial<Record<OrganizationTab, number>> = {
       repositories: ready(this.counted.stats)?.repositories,
@@ -174,13 +194,17 @@ export class OrganizationDashboard implements OrganizationData {
     const from = this.glidingFrom;
     if (from !== undefined) {
       // Before the first paint, so that the search box is never seen in its place too soon.
-      afterNextRender(() => this.header().search().glideFrom(from));
+      afterNextRender(() => this.header()?.search().glideFrom(from));
     }
   }
 
   protected retry(): void {
     this.followed.retry();
   }
+
+  protected readonly BACK_TO_HIGHLIGHTS = BACK_TO_HIGHLIGHTS;
+  protected readonly LOADING = LOADING;
+  protected readonly REVIEW_FAILED = REVIEW_FAILED;
 
   /**
    * A part of the organization, loaded once its first tab asks for it, and again on each refresh,

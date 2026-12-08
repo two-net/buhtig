@@ -7,6 +7,14 @@ export const LEDE =
 export const TRY = 'Try';
 /** FR-DEMO-01: the demo, offered while this BuhTig has nothing else to try. */
 export const TRY_DEMO = 'Try a demo on sample data';
+/**
+ * FR-HIGH-15: in December, the invitation to look back on a repository opened here lately, or on
+ * the demo's organization, one figure at a time.
+ */
+export function playReviewOf(name: string): string {
+  return `Play the year in review of ${name}`;
+}
+export const PLAY_DEMO_REVIEW = 'Play a year in review on sample data';
 /** What BuhTig shows, in three. */
 export const FEATURES = [
   {

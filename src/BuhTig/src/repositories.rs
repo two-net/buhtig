@@ -21,6 +21,7 @@ use url::Url;
 use crate::accounts::is_account_name;
 use crate::cache::{self, Cache, Cached, Outcome, Refused, Shape, Stale, Viewer};
 use crate::github::{self, List};
+use crate::milestones::Passed;
 
 /// The longest repository name GitHub allows.
 const MAX_LENGTH: usize = 100;
@@ -31,8 +32,8 @@ const WEEKS: usize = 52;
 /// FR-REPO-04: the languages the chart names. The rest are "Other".
 const LANGUAGES: usize = 8;
 
-/// FR-REPO-05: the contributors the widget lists.
-const CONTRIBUTORS: usize = 10;
+/// FR-REPO-05: the contributors the widget lists, as many as the cache keeps of them.
+pub(crate) const CONTRIBUTORS: usize = 10;
 
 /// FR-REPO-06: the issues and pull requests the widget lists, and the issues and pull
 /// requests tabs too.
@@ -47,10 +48,10 @@ const RELEASES: usize = 5;
 /// The releases read of a repository: one page of GitHub's, from which the widget lists the
 /// latest (FR-REPO-08) and Highlights count those of the period (FR-HIGH-04). Past it, they
 /// are counted apart.
-const RELEASE_PAGE: usize = 100;
+pub(crate) const RELEASE_PAGE: usize = 100;
 
 /// What is kept of each release read: what the widget and Highlights show of it.
-const RELEASE_FIELDS: [&str; 8] = [
+pub(crate) const RELEASE_FIELDS: [&str; 8] = [
     "tag_name",
     "name",
     "draft",
@@ -152,13 +153,16 @@ pub async fn summary(
 ///
 /// ```json
 /// {"stars": …, "forks": …, "watchers": …, "open_issues": …, "open_pull_requests": …,
-///  "latest_release": {"tag": …, "published_at": …, "url": …} | null}
+///  "latest_release": {"tag": …, "published_at": …, "url": …} | null,
+///  "passed": {"stars": {"round": 1000, "at": "2026-12-02T10:00:00.000Z"}}}
 /// ```
 ///
 /// Watchers are those who get the repository's notifications, not its stargazers, whom
 /// GitHub also calls watchers. Open issues and open pull requests are apart, though
 /// GitHub counts both as open issues. The latest release is the one GitHub marks as such,
 /// which is never a draft or a prerelease, and `url` its page on GitHub (FR-REPO-12).
+/// `passed` is, of its stars and forks, the highest round number that BuhTig saw each pass,
+/// and when, as the cache keeps them (FR-STRK-08), or `{}`.
 ///
 /// Its statuses are those of [`summary`], since it reads the repository first. A failure
 /// to read the rest is 502.
@@ -182,7 +186,10 @@ pub async fn stats(
         (Err(code), _) | (_, Err(code)) => return status(code),
     };
     match figures(&repository.data, &pulls, latest.as_ref()) {
-        Some(figures) => respond(figures),
+        Some(mut figures) => {
+            figures["passed"] = repository.passed.answer();
+            respond(figures)
+        }
         None => status(StatusCode::BAD_GATEWAY),
     }
 }
@@ -268,7 +275,8 @@ pub async fn languages(
 ///
 /// ```json
 /// {"contributors": [{"login": …, "avatar_url": …, "url": …, "commits": …}, …],
-///  "count": 42 | null, "too_large": false}
+///  "count": 42 | null, "too_large": false,
+///  "passed": {"contributors": {"round": 10, "at": "2026-12-02T10:00:00.000Z"}}}
 /// ```
 ///
 /// `url` is the account's page on GitHub (FR-REPO-12). Bots count too, as on GitHub. What
@@ -277,6 +285,8 @@ pub async fn languages(
 /// when there are more than 10. GitHub does not list the contributors of its largest
 /// repositories: `too_large` then says so, there are none, and `count` is `null`, as it is
 /// when GitHub lists them but will not count them. An empty repository has none (FR-REPO-11).
+/// `passed` is the highest round number that BuhTig saw their count pass, and when, as the
+/// cache keeps it with the list or the count (FR-STRK-08), or `{}`.
 ///
 /// Its statuses are those of [`commit_activity`]. A failure to count the contributors is
 /// 502.
@@ -298,12 +308,17 @@ pub async fn contributors(
             CONTRIBUTORS,
         )
         .await;
-    let list = match list {
+    let (list, mut passed) = match list {
         Err(error) if too_large(&error) => {
-            return respond(json!({ "contributors": [], "count": null, "too_large": true }));
+            return respond(json!({
+                "contributors": [],
+                "count": null,
+                "too_large": true,
+                "passed": {},
+            }));
         }
         list => match data(list) {
-            Ok(list) => list.data,
+            Ok(list) => (list.data, list.passed),
             Err(code) => return status(code),
         },
     };
@@ -314,7 +329,10 @@ pub async fn contributors(
         match count {
             Err(error) if too_large(&error) => None,
             count => match data(count) {
-                Ok(count) => Some(count.data.max(listed(&list))),
+                Ok(count) => {
+                    passed = passed.merged(&count.passed);
+                    Some(count.data.max(listed(&list)))
+                }
                 Err(code) => return status(code),
             },
         }
@@ -325,7 +343,12 @@ pub async fn contributors(
     contributors.sort_by(|(one, _), (other, _)| other.cmp(one));
     contributors.truncate(CONTRIBUTORS);
     let contributors: Vec<Value> = contributors.into_iter().map(|(_, data)| data).collect();
-    respond(json!({ "contributors": contributors, "count": count, "too_large": false }))
+    respond(json!({
+        "contributors": contributors,
+        "count": count,
+        "too_large": false,
+        "passed": passed.answer(),
+    }))
 }
 
 /// Whether GitHub refused to list or count a repository's contributors, as it does when the
@@ -468,6 +491,13 @@ pub async fn releases(
     } else {
         listed(&list)
     };
+    respond(json!({ "releases": numbered(&list, count), "count": count }))
+}
+
+/// The releases that the widget lists (FR-REPO-08), of the page `list` of the `count` that
+/// GitHub lists, each with its `number`, its place among them, as [`releases`] tells it: so
+/// that milestone cards find the milestones that the dashboard marks (FR-STRK-04).
+pub(crate) fn numbered(list: &List, count: u64) -> Vec<Value> {
     // The releases that the widget would list of all those counted: none of the drafts and
     // releases without a tag of the page read.
     let left_out = list
@@ -476,8 +506,7 @@ pub async fn releases(
         .filter(|release| listed_release(release).is_none())
         .count();
     let listable = count.saturating_sub(u64::try_from(left_out).unwrap_or(u64::MAX));
-    let releases: Vec<Value> = list
-        .items
+    list.items
         .iter()
         .filter_map(listed_release)
         .take(RELEASES)
@@ -486,8 +515,7 @@ pub async fn releases(
             release["number"] = listable.checked_sub(newer).filter(|n| *n > 0).into();
             release
         })
-        .collect();
-    respond(json!({ "releases": releases, "count": count }))
+        .collect()
 }
 
 /// The repository's latest releases, as GitHub lists them, newest first: one page, with
@@ -733,6 +761,8 @@ struct Under {
     name: String,
     /// The repository, as GitHub gave it.
     data: Value,
+    /// The round numbers that its stars and forks passed (FR-STRK-08).
+    passed: Passed,
 }
 
 impl Under {
@@ -752,6 +782,13 @@ pub(crate) fn path_under(name: &str, segments: &[&str]) -> github::Path {
     let path = ["repos", owner, repo].into_iter();
     github::Path::new(path.chain(segments.iter().copied()))
         .expect("names are neither empty nor dots")
+}
+
+/// The path of the releases of the repository `name`, as GitHub spells it, one page of
+/// which its releases widget and Highlights read, and so does the card of its Highlights
+/// (FR-SHARE-16).
+pub(crate) fn releases_path(name: &str) -> github::Path {
+    path_under(name, &["releases"])
 }
 
 /// The path of the latest release of the repository `name`, as GitHub spells it, that its
@@ -787,7 +824,7 @@ async fn under(
     if !is_account_name(owner) || !is_repository_name(repo) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let data = repository(cache, &viewer, owner, repo).await?.data;
+    let Cached { data, passed, .. } = repository(cache, &viewer, owner, repo).await?;
     let name = data
         .get("full_name")
         .and_then(Value::as_str)
@@ -799,6 +836,7 @@ async fn under(
         dashboard: format!("/{owner}/{repo}"),
         name,
         data,
+        passed,
     })
 }
 
@@ -1078,7 +1116,7 @@ pub(crate) fn period_from(last: DateTimeUtc) -> DateTimeUtc {
 
 /// What Highlights tell of the repository's `weeks` of commit activity and its `releases`,
 /// as [`highlights`] answers. `now` is only for the period of a repository without weeks.
-fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
+pub(crate) fn year(weeks: &[Week], releases: &List, now: DateTimeUtc) -> Value {
     let (from, to) = match (weeks.first(), weeks.last()) {
         (Some(first), Some(last)) => (first.start, last.start),
         _ => {
@@ -1349,7 +1387,7 @@ pub(crate) fn punch_hours(card: &Value) -> Option<[[u64; 24]; 7]> {
 }
 
 /// What [`hours`] answers, from GitHub's punch card, as [`punch_hours`] reads it.
-fn punch_card(card: &Value) -> Option<Value> {
+pub(crate) fn punch_card(card: &Value) -> Option<Value> {
     let hours = punch_hours(card)?;
     /// The first of the counts with the most commits, unless none has any.
     fn busiest<K>(counts: impl Iterator<Item = (K, u64)>) -> Option<(K, u64)> {
@@ -2351,6 +2389,7 @@ mod tests {
                 "published_at": "2026-10-01T12:00:00Z",
                 "url": "https://github.com/Acme/Widget/releases/tag/v2.1.0",
             },
+            "passed": {},
         });
         assert_eq!(
             ask(&cache, Api::Stats, "acme", "widget").await,
@@ -2388,6 +2427,7 @@ mod tests {
             "open_issues": 0,
             "open_pull_requests": 0,
             "latest_release": null,
+            "passed": {},
         });
         assert_eq!(
             ask(&cache, Api::Stats, "acme", "bare").await,
@@ -2584,6 +2624,7 @@ mod tests {
                     // on one page, so they are not counted apart.
                     "count": 6,
                     "too_large": false,
+                    "passed": {},
                 })
             )
         );
@@ -2679,7 +2720,7 @@ mod tests {
             ask(&cache, Api::Contributors, "acme", "huge").await,
             (
                 StatusCode::OK,
-                json!({"contributors": [], "count": null, "too_large": true})
+                json!({"contributors": [], "count": null, "too_large": true, "passed": {}})
             )
         );
     }
@@ -3372,7 +3413,7 @@ mod tests {
             ask(&cache, Api::Contributors, "acme", "bare").await,
             (
                 StatusCode::OK,
-                json!({"contributors": [], "count": 0, "too_large": false})
+                json!({"contributors": [], "count": 0, "too_large": false, "passed": {}})
             )
         );
         assert_eq!(

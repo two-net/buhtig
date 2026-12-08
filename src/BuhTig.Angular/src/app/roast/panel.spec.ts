@@ -1,6 +1,8 @@
-import { WritableSignal, signal } from '@angular/core';
+import { Provider, WritableSignal, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { OrganizationData, RepositoryData } from '../dashboard/data';
+import { SAMPLE_DATA } from '../dashboard/links';
 import {
   CommitActivity,
   IssuesAndPullRequests,
@@ -54,12 +56,18 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
     for (const state of [stats, issues, releases, activity] as const) {
       state.set({ status: 'loading' });
     }
+    await create([]);
+  });
+
+  /** Roast or toast of the repository, turned on with Toast, as `providers` provide more. */
+  async function create(providers: Provider[]): Promise<void> {
     TestBed.configureTestingModule({
       providers: [
         { provide: Clock, useValue: { now: signal(NOW) } },
         {
           provide: RepositoryData,
           useValue: {
+            name: signal('acme/rocket'),
             repository,
             stats: loader(stats),
             issues: loader(issues),
@@ -67,13 +75,14 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
             activity: loader(activity),
           },
         },
+        ...providers,
       ],
     });
     TestBed.inject(Playful).set(true);
     TestBed.inject(RoastOrToast).set('toast');
     fixture = TestBed.createComponent(RepositoryRoast);
     await fixture.whenStable();
-  });
+  }
 
   afterEach(() => localStorage.clear());
 
@@ -85,6 +94,10 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
     [...element().querySelectorAll<HTMLInputElement>('.seg input')].find(
       (input) => input.parentElement?.textContent?.trim() === label,
     )!;
+  const button = (label: string) =>
+    [...element().querySelectorAll<HTMLButtonElement>('.roast-acts button')].find(
+      (button) => button.textContent?.trim() === label,
+    );
 
   /** Every part loaded, with what this test says of each. */
   async function settle(): Promise<void> {
@@ -152,6 +165,53 @@ describe('RepositoryRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
     expect(element().querySelector('.roast')).toBeNull();
   });
 
+  it('offers Share once its lines are known (FR-ROAST-07)', async () => {
+    expect(button('Share')).toBeUndefined();
+    await settle();
+    expect(button('Share')).toBeDefined();
+    // Not to close, unless a link opened it.
+    expect(button('Close')).toBeUndefined();
+  });
+
+  it('offers no Share on sample data (FR-DEMO-05)', async () => {
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    await create([{ provide: SAMPLE_DATA, useValue: true }]);
+    await settle();
+    expect(lines()).toEqual(['Nothing to toast yet: no figure stands out.']);
+    expect(button('Share')).toBeUndefined();
+  });
+
+  it("shows a link's tone, out of playful mode, in the URL alone, and closes (FR-ROAST-08)", async () => {
+    const router = TestBed.inject(Router);
+    router.resetConfig([{ path: '**', children: [] }]);
+    TestBed.inject(Playful).set(false);
+    TestBed.inject(RoastOrToast).set(undefined);
+    await settle();
+    expect(element().querySelector('.roast')).toBeNull();
+    await router.navigateByUrl('/acme/rocket?tone=roast');
+    await fixture.whenStable();
+    expect(radio('Roast').checked).toBe(true);
+    expect(lines()).toEqual([
+      'The backlog is winning: 30 issues open, 10 closed.',
+      'Tough crowd: 6.3% of its closed pull requests were merged, 2 of 32.',
+    ]);
+    radio('Toast').click();
+    await vi.waitFor(() => expect(router.url).toBe('/acme/rocket?tone=toast'));
+    await fixture.whenStable();
+    expect(radio('Toast').checked).toBe(true);
+    expect(lines()).toEqual(['Nothing to toast yet: no figure stands out.']);
+    expect(localStorage.length).toBe(0);
+    const heading = document.createElement('h1');
+    document.body.append(heading);
+    button('Close')!.click();
+    expect(document.activeElement).toBe(heading);
+    await vi.waitFor(() => expect(router.url).toBe('/acme/rocket'));
+    await fixture.whenStable();
+    expect(element().querySelector('.roast')).toBeNull();
+    heading.remove();
+  });
+
   it('shows nothing once turned off, or out of playful mode (FR-PLAY-01)', async () => {
     await settle();
     TestBed.inject(Playful).set(false);
@@ -176,6 +236,7 @@ describe('OrganizationRoast (FR-ROAST-01 to FR-ROAST-05)', () => {
         {
           provide: OrganizationData,
           useValue: {
+            login: signal('acme'),
             stats: loader(stats),
             repositories: loader(repositories),
             lastPush: loader(lastPush),

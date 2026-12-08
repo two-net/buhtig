@@ -3,7 +3,9 @@
 //! its tabs is a page of its own, at the path of GitHub's page about the same: a
 //! repository's `/{owner}/{repo}/activity`, `/pulse`, `/issues`, `/pulls`,
 //! `/graphs/contributors` and `/releases`, and an organization's `/orgs/{org}/insights`,
-//! `/orgs/{org}/repositories` and `/orgs/{org}/people`.
+//! `/orgs/{org}/repositories` and `/orgs/{org}/people`. Highlights are also told as a story,
+//! their year in review, a page of its own below theirs: `/{owner}/{repo}/pulse/review` and
+//! `/orgs/{org}/insights/review` (FR-HIGH-10).
 //! The dashboard's own path is its overview. The paths of GitHub's other pages about them
 //! lead to the tab that shows the most of what they show, or else to the overview, so that
 //! replacing `github.com` with BuhTig's host in a GitHub link opens the matching page
@@ -125,9 +127,14 @@ pub enum Tab {
     Contributors,
     /// A repository's releases.
     Releases,
+    /// A repository's highlights told as a story, one figure at a time: their year in review
+    /// (FR-HIGH-10), below them.
+    HighlightsReview,
     /// An organization's highlights of the last 52 weeks (FR-HIGH-01), at GitHub's Insights,
     /// its summary of a period.
     OrganizationHighlights,
+    /// An organization's highlights told as a story (FR-HIGH-10), below them.
+    OrganizationHighlightsReview,
     /// An organization's repositories.
     Repositories,
     /// An organization's members.
@@ -144,17 +151,39 @@ impl Tab {
         let beneath = match self {
             Tab::Overview => return dashboard.to_owned(),
             Tab::OrganizationHighlights => return format!("/orgs{dashboard}/insights"),
+            Tab::OrganizationHighlightsReview => {
+                return format!("/orgs{dashboard}/insights/review");
+            }
             Tab::Repositories => return format!("/orgs{dashboard}/repositories"),
             Tab::People => return format!("/orgs{dashboard}/people"),
             Tab::OrganizationUniverse => return format!("/orgs{dashboard}/universe"),
             Tab::Activity => "activity",
             Tab::Highlights => "pulse",
+            Tab::HighlightsReview => "pulse/review",
             Tab::Issues => "issues",
             Tab::Pulls => "pulls",
             Tab::Contributors => "graphs/contributors",
             Tab::Releases => "releases",
         };
         format!("{dashboard}/{beneath}")
+    }
+
+    /// The Highlights that the tab shows, as a story or as they are: the tab itself, or the
+    /// Highlights whose year in review it is (FR-HIGH-10). `None` for a tab of anything else.
+    pub fn highlights(self) -> Option<Tab> {
+        match self {
+            Tab::Highlights | Tab::HighlightsReview => Some(Tab::Highlights),
+            Tab::OrganizationHighlights | Tab::OrganizationHighlightsReview => {
+                Some(Tab::OrganizationHighlights)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the tab is a year in review, a dashboard's Highlights told as a story, whose
+    /// page loads its code at once (FR-HIGH-10).
+    pub fn is_review(self) -> bool {
+        matches!(self, Tab::HighlightsReview | Tab::OrganizationHighlightsReview)
     }
 }
 
@@ -219,6 +248,9 @@ fn page(path: &str) -> Option<(Dashboard<'_>, Tab)> {
             [tab, page] if is(tab, "insights") && is(page, "activity") => {
                 Tab::OrganizationHighlights
             }
+            [tab, page] if is(tab, "insights") && is(page, "review") => {
+                Tab::OrganizationHighlightsReview
+            }
             [tab] if is(tab, "repositories") => Tab::Repositories,
             [tab] if is(tab, "people") => Tab::People,
             [tab] if is(tab, "universe") => Tab::OrganizationUniverse,
@@ -258,7 +290,12 @@ fn tab(segments: &[&str]) -> Tab {
     if is("activity") || is("commits") || is("commit") {
         Tab::Activity
     } else if is("pulse") {
-        Tab::Highlights
+        // Of the pages beneath, only the year in review is one of BuhTig's. GitHub's, such as
+        // `monthly`, are the Highlights.
+        match segments.get(1) {
+            Some(page) if page.eq_ignore_ascii_case("review") => Tab::HighlightsReview,
+            _ => Tab::Highlights,
+        }
     } else if is("issues") {
         Tab::Issues
     } else if is("pulls") || is("pull") {
@@ -324,6 +361,16 @@ mod tests {
                 ],
             ),
             (
+                "/owner/repo/pulse/review",
+                &[
+                    "/owner/repo/pulse/review/",
+                    "/owner/repo/Pulse/Review",
+                    "/owner/repo/pulse/REVIEW/",
+                    "/owner/repo/pulse/review/x",
+                    "/owner/repo.git/pulse/review",
+                ],
+            ),
+            (
                 "/owner/repo/issues",
                 &[
                     "/owner/repo/issues/",
@@ -382,6 +429,7 @@ mod tests {
             "/orgs/acme/people/alice",
             "/orgs/acme/insights/dependencies",
             "/orgs/acme/insights/activity/x",
+            "/orgs/acme/insights/review/x",
             "/acme/",
             "//acme",
         ] {
@@ -402,6 +450,8 @@ mod tests {
             // Where GitHub's Insights open.
             ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
             ("/orgs/acme/Insights/Activity/", "/orgs/acme/insights"),
+            ("/orgs/acme/insights/Review", "/orgs/acme/insights/review"),
+            ("/Orgs/acme/Insights/REVIEW/", "/orgs/acme/insights/review"),
         ] {
             assert_eq!(redirect(path).as_deref(), Some(tab), "{path}");
         }
@@ -471,12 +521,14 @@ mod tests {
             "/owner/repo",
             "/owner/repo/activity",
             "/owner/repo/pulse",
+            "/owner/repo/pulse/review",
             "/owner/repo/issues",
             "/owner/repo/pulls",
             "/owner/repo/graphs/contributors",
             "/owner/repo/releases",
             "/Owner/Repo/issues",
             "/orgs/acme/insights",
+            "/orgs/acme/insights/review",
             "/orgs/acme/repositories",
             "/orgs/acme/people",
             "/orgs/acme/universe",
@@ -546,6 +598,7 @@ mod tests {
         for (path, tab) in [
             ("/Acme/Widget/activity", Tab::Activity),
             ("/Acme/Widget/pulse", Tab::Highlights),
+            ("/Acme/Widget/pulse/review", Tab::HighlightsReview),
             ("/Acme/Widget/issues", Tab::Issues),
             ("/Acme/Widget/pulls", Tab::Pulls),
             ("/Acme/Widget/graphs/contributors", Tab::Contributors),
@@ -556,6 +609,7 @@ mod tests {
         }
         for (path, tab) in [
             ("/orgs/Acme/insights", Tab::OrganizationHighlights),
+            ("/orgs/Acme/insights/review", Tab::OrganizationHighlightsReview),
             ("/orgs/Acme/repositories", Tab::Repositories),
             ("/orgs/Acme/people", Tab::People),
             ("/orgs/Acme/universe", Tab::OrganizationUniverse),
@@ -569,6 +623,36 @@ mod tests {
         }
         assert_eq!(widget().path(), "/Acme/Widget");
         assert_eq!(Tab::Overview.path("/Acme/Widget"), "/Acme/Widget");
+    }
+
+    #[test]
+    fn a_year_in_review_shows_its_highlights() {
+        for (tab, highlights) in [
+            (Tab::Highlights, Some(Tab::Highlights)),
+            (Tab::HighlightsReview, Some(Tab::Highlights)),
+            (Tab::OrganizationHighlights, Some(Tab::OrganizationHighlights)),
+            (
+                Tab::OrganizationHighlightsReview,
+                Some(Tab::OrganizationHighlights),
+            ),
+            (Tab::Overview, None),
+            (Tab::Activity, None),
+            (Tab::Repositories, None),
+        ] {
+            assert_eq!(tab.highlights(), highlights, "{tab:?}");
+            assert_eq!(
+                tab.is_review(),
+                matches!(tab, Tab::HighlightsReview | Tab::OrganizationHighlightsReview),
+                "{tab:?}"
+            );
+        }
+        for path in [
+            "/owner/repo/pulse/review/",
+            "/owner/repo/Pulse/review",
+            "/orgs/acme/insights/Review",
+        ] {
+            assert_eq!(dashboard_at(path), None, "{path}");
+        }
     }
 
     #[test]

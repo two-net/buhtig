@@ -44,7 +44,7 @@ describe('CheatSheet (FR-KEY-04)', () => {
   it('lists every shortcut in a dialog', () => {
     expect(dialog()?.getAttribute('aria-modal')).toBe('true');
     expect(dialog()?.querySelector('h2')?.textContent).toBe('Keyboard shortcuts');
-    expect(dialog()?.querySelectorAll('app-key-list section').length).toBe(6);
+    expect(dialog()?.querySelectorAll('app-key-list section').length).toBe(7);
   });
 
   it('puts the focus first on the switch of single-key shortcuts, which turns them off (FR-KEY-06)', async () => {
@@ -56,7 +56,7 @@ describe('CheatSheet (FR-KEY-04)', () => {
     box().click();
     await fixture.whenStable();
     expect(TestBed.inject(CharacterKeys).enabled()).toBe(false);
-    expect(dialog()?.querySelectorAll('app-key-list section').length).toBe(4);
+    expect(dialog()?.querySelectorAll('app-key-list section').length).toBe(5);
     box().click();
     await fixture.whenStable();
     expect(TestBed.inject(CharacterKeys).enabled()).toBe(true);
