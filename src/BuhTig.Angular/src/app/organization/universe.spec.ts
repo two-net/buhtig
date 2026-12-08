@@ -17,6 +17,7 @@ function repo(overrides: Partial<ListedRepository> & { name: string }): ListedRe
     forks: 1,
     openIssuesAndPullRequests: 0,
     pushedAt: new Date('2026-11-01'),
+    createdAt: undefined,
     fork: false,
     archived: false,
     visibility: 'public',
