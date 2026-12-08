@@ -1,0 +1,108 @@
+/*
+ * A repository's fingerprint (§4.23), on a page of its dashboard: the picture beside its genome
+ * and its key, one above the other below 1012 px (UI-05), and its downloads below them.
+ */
+.fp {
+  padding-top: 8px;
+}
+.fp-intro h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.fp-intro h2 .label {
+  font-weight: 400;
+  vertical-align: middle;
+}
+.fp-intro p {
+  margin: 4px 0 20px;
+  max-width: 72ch;
+}
+.fp h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.fp-grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 1012px) {
+  .fp-grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: start;
+  }
+}
+.fp-picture,
+.fp-skel {
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 1;
+  justify-self: center;
+}
+.fp-skel {
+  display: block;
+  border-radius: 50%;
+}
+.fp-side p {
+  margin: 0 0 8px;
+}
+.fp-genome {
+  margin-bottom: 20px;
+}
+/* The key is words, not figures: it wraps, and reads from the left. */
+.fp-key {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.fp-key table {
+  font-size: 14px;
+}
+.fp-key th,
+.fp-key td {
+  text-align: left;
+  vertical-align: top;
+}
+.fp-key tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fp-key tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.fp-download {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-muted);
+  max-width: 760px;
+}
+.fp-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 8px 0 16px;
+  padding: 0;
+  border: 0;
+}
+.fp-sizes legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+.fp-sizes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fp-preview {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-muted, transparent);
+}
+.fp-preview app-scene {
+  margin: 0 auto;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.fp-note {
+  margin: 8px 0 16px;
+}

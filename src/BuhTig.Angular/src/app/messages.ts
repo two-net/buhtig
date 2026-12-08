@@ -19,6 +19,20 @@ export const TITLES = {
  */
 export const YEAR_IN_REVIEW = 'Year in review';
 
+/**
+ * FR-FING-02: what a repository's picture drawn from its figures is called, in its page's title
+ * too (UI-04). Here, in the main bundle, so that titles need none of its code.
+ */
+export const FINGERPRINT = 'Fingerprint';
+
+/**
+ * What the fingerprint of `name` is called, as an image's title and as the head's link says it
+ * (FR-FING-05, FR-FING-07). Here, so that the head needs none of the page's words.
+ */
+export function fingerprintOf(name: string): string {
+  return `Fingerprint of ${name}`;
+}
+
 /** FR-DEMO-04: what labels the demo's dashboards, whose data is made up. */
 export const SAMPLE_DATA_LABEL = 'Sample data';
 

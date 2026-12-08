@@ -6,6 +6,7 @@ import { HeadActions } from '../dashboard/head-actions';
 import { dashboardLinks } from '../dashboard/links';
 import { readyData, repositoryShareLine } from '../dashboard/post';
 import { CommitActivity, Highlights, Repository } from '../dashboard/resources';
+import { FingerprintMark } from '../fingerprint/mark';
 import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
 import { isAnniversary, latest } from '../milestones/milestones';
@@ -23,14 +24,15 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
  * its visibility, and for Archived and Template, and for Fork, with a link from Fork to the
  * parent's dashboard. Then when its data was fetched, Refresh and Pin, Share, with its summary card
  * if it is public (FR-SHARE-06), and its latest milestone's while it is recent (FR-SHARE-17), and a
- * line to post with it (FR-SHARE-18), and its page on GitHub.
+ * line to post with it (FR-SHARE-18), and its page on GitHub. On the Overview, its fingerprint,
+ * small, leads to its page (FR-FING-07).
  *
  * On the day it turns a year older, the avatar wears a party hat, as the wordmark does on BuhTig's
  * own (FR-PLAY-04), for the eye alone: the Overview's callout says it in words.
  */
 @Component({
   selector: 'app-repository-head',
-  imports: [Avatar, HeadActions, Icon, RouterLink, SeasonArt],
+  imports: [Avatar, FingerprintMark, HeadActions, Icon, RouterLink, SeasonArt],
   template: `
     @let shown = repository();
     <div class="repohead">
@@ -52,6 +54,9 @@ export const VISIBILITY = { public: 'Public', private: 'Private', internal: 'Int
         }
         @if (shown.template) {
           <span class="label"><app-icon name="template" />Template</span>
+        }
+        @if (mark()) {
+          <app-fingerprint-mark />
         }
       </div>
       <app-head-actions
@@ -102,6 +107,8 @@ export class RepositoryHead {
   readonly roast = input(false);
   /** Whether the dashboard shows its Highlights, whose own card Share offers (FR-SHARE-16). */
   readonly highlights = input(false);
+  /** Whether to show its fingerprint, small, as on the Overview (FR-FING-07). */
+  readonly fingerprint = input(false);
   readonly refreshed = output();
 
   protected readonly owner = computed(() => this.repository().name.split('/')[0]);
@@ -120,6 +127,14 @@ export class RepositoryHead {
     this.repository().visibility === 'public'
       ? dashboardPath(this.asked() ?? this.resource())
       : undefined,
+  );
+
+  /**
+   * Whether the head shows the repository's fingerprint, small, leading to its page: on the
+   * Overview, of a public repository, in a dashboard (FR-FING-07).
+   */
+  protected readonly mark = computed(
+    () => this.fingerprint() && this.data !== null && this.repository().visibility === 'public',
   );
 
   /** The latest of its recent milestones, whose card Share offers, if it is public. */

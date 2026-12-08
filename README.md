@@ -164,6 +164,16 @@ rarest first, and list the others that hold; with none, it is The Free Spirit. I
 the Overview reads anyway, and names no one. The Night Owl, from a repository's punch card,
 holds only once its Highlights have fetched it, since only they ask GitHub for it.
 
+A public repository also has a fingerprint, for fun: a picture drawn from its figures by fixed
+rules, the same every time for the same figures, at `/{owner}/{repo}/fingerprint`, which a
+small copy beside its name on the Overview links to. A ring for each of the last 52 weeks,
+heavier for more commits, twists round with when they were made, is colored by its languages,
+swells at the hours of the day with the most commits, has a strand for every so many
+contributors, and has a dot for each recent release. The page says which figure shaped which
+part, in words, beside a labelled genome of its languages, weeks and contributors, and offers
+the picture as SVG or PNG, drawn in your browser, as a README banner, a social banner, a phone or
+desktop wallpaper, or a 16 × 24 inch poster.
+
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
 their figures in pairs, with the difference between them, both commit activities on one chart

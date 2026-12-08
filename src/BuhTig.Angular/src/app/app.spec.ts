@@ -222,6 +222,7 @@ describe('routes', () => {
       ['/vercel/next.js', 'vercel/next.js · BuhTig'],
       ['/vercel/next.js/pulse', 'Highlights · vercel/next.js · BuhTig'],
       ['/vercel/next.js/pulse/review', 'Year in review · vercel/next.js · BuhTig'],
+      ['/vercel/next.js/fingerprint', 'Fingerprint · vercel/next.js · BuhTig'],
       ['/vercel/next.js/issues', 'Issues · vercel/next.js · BuhTig'],
       ['/vercel/next.js/pulls', 'Pull requests · vercel/next.js · BuhTig'],
       ['/vercel/next.js/graphs/contributors', 'Contributors · vercel/next.js · BuhTig'],

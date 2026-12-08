@@ -43,6 +43,8 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/owner/repo/commit/a1b2c3d", "/owner/repo/activity"),
         ("/owner/repo/pulse/monthly", "/owner/repo/pulse"),
         ("/owner/repo/Pulse/Review/", "/owner/repo/pulse/review"),
+        ("/owner/repo/Fingerprint/", "/owner/repo/fingerprint"),
+        ("/owner/repo/fingerprint/x", "/owner/repo/fingerprint"),
         ("/owner/repo/graphs/commit-activity", "/owner/repo/activity"),
         ("/owner/repo/graphs", "/owner/repo/activity"),
         (
@@ -90,6 +92,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/owner/repo/activity",
         "/owner/repo/pulse",
         "/owner/repo/pulse/review",
+        "/owner/repo/fingerprint",
         "/owner/repo/issues",
         "/owner/repo/pulls",
         "/owner/repo/graphs/contributors",
@@ -113,6 +116,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/-/demo",
         "/-/demo/acme/rocket/issues",
         "/-/demo/acme/rocket/pulse/review",
+        "/-/demo/acme/rocket/fingerprint",
         "/-/demo/orgs/acme/repositories?language=Rust",
     ] {
         let response = running.get(path);

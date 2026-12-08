@@ -15,14 +15,15 @@ export const DEMO_PATH = '/-/demo';
 export const DEMO_ORGANIZATION = 'acme';
 
 /**
- * The tabs of a repository's dashboard, and the year in review of its Highlights (FR-HIGH-10), a
- * page of the dashboard below them that its tab bar does not show.
+ * The tabs of a repository's dashboard, and the year in review of its Highlights (FR-HIGH-10) and
+ * its fingerprint (FR-FING-02), pages of the dashboard that its tab bar does not show.
  */
 export type RepositoryTab =
   | 'overview'
   | 'activity'
   | 'highlights'
   | 'review'
+  | 'fingerprint'
   | 'issues'
   | 'pulls'
   | 'contributors'
@@ -43,6 +44,7 @@ const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
   activity: 'activity',
   highlights: 'pulse',
   review: 'pulse/review',
+  fingerprint: 'fingerprint',
   issues: 'issues',
   pulls: 'pulls',
   contributors: 'graphs/contributors',

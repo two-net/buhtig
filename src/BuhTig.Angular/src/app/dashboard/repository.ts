@@ -15,6 +15,7 @@ import { Glide } from '../motion/glide';
 import { DashboardStyles } from '../styles/styles';
 import { TipHost } from '../tip/tip';
 import { RepositoryReview } from '../review/review';
+import { RepositoryFingerprint } from '../fingerprint/fingerprint';
 import { BACK_TO_HIGHLIGHTS, REVIEW_FAILED } from '../highlights/messages';
 import { LOADING } from '../widget/messages';
 import { RepositoryActivityTab } from '../repository/activity-tab';
@@ -34,6 +35,7 @@ import { Hours, Resources } from './resources';
 import { followSummary } from './summary';
 import { dashboardLinks } from './links';
 import { REPOSITORY_TABS, RepositoryTab } from './tabs';
+import { FINGERPRINT_FAILED } from './messages';
 
 /**
  * A repository's dashboard, at `/{owner}/{repo}` and its tabs below (FR-NAV-01): the header with
@@ -67,6 +69,7 @@ import { REPOSITORY_TABS, RepositoryTab } from './tabs';
     RepositoryReleasesTab,
     Tabs,
     TipHost,
+    RepositoryFingerprint,
     RepositoryReview,
   ],
   templateUrl: './repository.html',
@@ -207,6 +210,7 @@ export class RepositoryDashboard implements RepositoryData {
   protected readonly BACK_TO_HIGHLIGHTS = BACK_TO_HIGHLIGHTS;
   protected readonly LOADING = LOADING;
   protected readonly REVIEW_FAILED = REVIEW_FAILED;
+  protected readonly FINGERPRINT_FAILED = FINGERPRINT_FAILED;
 
   /**
    * A part of the repository, loaded once its first tab asks for it, and again on each refresh,

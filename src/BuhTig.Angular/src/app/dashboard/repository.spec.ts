@@ -295,6 +295,13 @@ describe('RepositoryDashboard', () => {
       '/acme/widget/pulls': ['app-repository-issues-tab', 'issues'],
       '/acme/widget/graphs/contributors': ['app-repository-contributors-tab'],
       '/acme/widget/releases': ['app-repository-releases-tab'],
+      // What the dashboard reads, and the punch card, as Highlights do (FR-FING-03).
+      '/acme/widget/fingerprint': [
+        'app-repository-fingerprint',
+        'commit-activity',
+        'highlights/hours',
+        'languages',
+      ],
     };
     for (const [url, [content, ...parts]] of Object.entries(tabsAt)) {
       // Each anew, so that it asks for its parts anew.

@@ -5,7 +5,9 @@
 //! `/graphs/contributors` and `/releases`, and an organization's `/orgs/{org}/insights`,
 //! `/orgs/{org}/repositories` and `/orgs/{org}/people`. Highlights are also told as a story,
 //! their year in review, a page of its own below theirs: `/{owner}/{repo}/pulse/review` and
-//! `/orgs/{org}/insights/review` (FR-HIGH-10).
+//! `/orgs/{org}/insights/review` (FR-HIGH-10). A repository's fingerprint, a picture drawn
+//! from its figures, is a page of BuhTig's own below it: `/{owner}/{repo}/fingerprint`
+//! (FR-FING-02).
 //! The dashboard's own path is its overview. The paths of GitHub's other pages about them
 //! lead to the tab that shows the most of what they show, or else to the overview, so that
 //! replacing `github.com` with BuhTig's host in a GitHub link opens the matching page
@@ -130,6 +132,8 @@ pub enum Tab {
     /// A repository's highlights told as a story, one figure at a time: their year in review
     /// (FR-HIGH-10), below them.
     HighlightsReview,
+    /// A repository's fingerprint, a picture drawn from its figures (FR-FING-02).
+    Fingerprint,
     /// An organization's highlights of the last 52 weeks (FR-HIGH-01), at GitHub's Insights,
     /// its summary of a period.
     OrganizationHighlights,
@@ -160,6 +164,7 @@ impl Tab {
             Tab::Activity => "activity",
             Tab::Highlights => "pulse",
             Tab::HighlightsReview => "pulse/review",
+            Tab::Fingerprint => "fingerprint",
             Tab::Issues => "issues",
             Tab::Pulls => "pulls",
             Tab::Contributors => "graphs/contributors",
@@ -184,6 +189,17 @@ impl Tab {
     /// page loads its code at once (FR-HIGH-10).
     pub fn is_review(self) -> bool {
         matches!(self, Tab::HighlightsReview | Tab::OrganizationHighlightsReview)
+    }
+
+    /// The name of the code that the tab's page loads at once, besides its dashboard's, as the
+    /// UI's build names it: a year in review's (FR-HIGH-15), or a fingerprint's (FR-FING-08).
+    /// `None` for a tab whose code comes with its dashboard's.
+    pub fn own_code(self) -> Option<&'static str> {
+        match self {
+            _ if self.is_review() => Some("review"),
+            Tab::Fingerprint => Some("fingerprint"),
+            _ => None,
+        }
     }
 }
 
@@ -302,6 +318,9 @@ fn tab(segments: &[&str]) -> Tab {
         Tab::Pulls
     } else if is("releases") || is("tags") {
         Tab::Releases
+    } else if is("fingerprint") {
+        // A page of BuhTig's own, which GitHub has none of, and anything beneath it is.
+        Tab::Fingerprint
     } else {
         Tab::Overview
     }
@@ -368,6 +387,16 @@ mod tests {
                     "/owner/repo/pulse/REVIEW/",
                     "/owner/repo/pulse/review/x",
                     "/owner/repo.git/pulse/review",
+                ],
+            ),
+            (
+                "/owner/repo/fingerprint",
+                &[
+                    "/owner/repo/fingerprint/",
+                    "/owner/repo/Fingerprint",
+                    "/owner/repo/FINGERPRINT/",
+                    "/owner/repo/fingerprint/x",
+                    "/owner/repo.git/fingerprint",
                 ],
             ),
             (
@@ -522,6 +551,7 @@ mod tests {
             "/owner/repo/activity",
             "/owner/repo/pulse",
             "/owner/repo/pulse/review",
+            "/owner/repo/fingerprint",
             "/owner/repo/issues",
             "/owner/repo/pulls",
             "/owner/repo/graphs/contributors",
@@ -599,6 +629,7 @@ mod tests {
             ("/Acme/Widget/activity", Tab::Activity),
             ("/Acme/Widget/pulse", Tab::Highlights),
             ("/Acme/Widget/pulse/review", Tab::HighlightsReview),
+            ("/Acme/Widget/fingerprint", Tab::Fingerprint),
             ("/Acme/Widget/issues", Tab::Issues),
             ("/Acme/Widget/pulls", Tab::Pulls),
             ("/Acme/Widget/graphs/contributors", Tab::Contributors),
@@ -637,6 +668,7 @@ mod tests {
             ),
             (Tab::Overview, None),
             (Tab::Activity, None),
+            (Tab::Fingerprint, None),
             (Tab::Repositories, None),
         ] {
             assert_eq!(tab.highlights(), highlights, "{tab:?}");
@@ -645,6 +677,16 @@ mod tests {
                 matches!(tab, Tab::HighlightsReview | Tab::OrganizationHighlightsReview),
                 "{tab:?}"
             );
+        }
+        for (tab, code) in [
+            (Tab::HighlightsReview, Some("review")),
+            (Tab::OrganizationHighlightsReview, Some("review")),
+            (Tab::Fingerprint, Some("fingerprint")),
+            (Tab::Overview, None),
+            (Tab::Highlights, None),
+            (Tab::OrganizationUniverse, None),
+        ] {
+            assert_eq!(tab.own_code(), code, "{tab:?}");
         }
         for path in [
             "/owner/repo/pulse/review/",

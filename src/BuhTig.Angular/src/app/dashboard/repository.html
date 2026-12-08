@@ -44,6 +44,7 @@
             [asked]="resource()"
             [fetchedAt]="known?.fetchedAt"
             [roast]="tab() === 'overview'"
+            [fingerprint]="tab() === 'overview'"
             [highlights]="tab() === 'highlights'"
             (refreshed)="refreshing.set(true)"
           />
@@ -63,6 +64,16 @@
             }
             @case ('review') {
               <app-repository-highlights-tab />
+            }
+            @case ('fingerprint') {
+              <!-- In a chunk of its own, which the server preloads on its page (FR-FING-08). -->
+              @defer (on immediate) {
+                <app-repository-fingerprint />
+              } @placeholder {
+                <p class="sr" role="status">{{ LOADING }}</p>
+              } @error {
+                <p class="pad" role="alert">{{ FINGERPRINT_FAILED }}</p>
+              }
             }
             @case ('issues') {
               <app-repository-issues-tab kind="issue" />

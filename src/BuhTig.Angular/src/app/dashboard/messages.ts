@@ -280,6 +280,9 @@ export const CARD_COPY_FAILED = "BuhTig couldn't copy the card. Download it inst
 export const DOWNLOAD_PNG = 'Download PNG';
 export const DOWNLOAD_SVG = 'Download SVG';
 
+/** FR-FING-08: when a fingerprint's code fails to load. */
+export const FINGERPRINT_FAILED = "The fingerprint couldn't open. Reload the page to try again.";
+
 /** FR-SHARE-03: a dashboard that has no card, such as one fetched with a PAT. */
 export const NO_CARD =
   'No summary card of this dashboard right now. Cards show only public data that BuhTig ' +

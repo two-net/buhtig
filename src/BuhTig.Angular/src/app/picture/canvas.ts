@@ -1,5 +1,5 @@
-// What images drawn in the browser share: Roast or toast's (FR-ROAST-09) and the slides of a year
-// in review (FR-HIGH-13). They are drawn on a canvas, in the page's colors and faces, and sent to
+// What images drawn in the browser share: Roast or toast's (FR-ROAST-09), the slides of a year
+// in review (FR-HIGH-13) and a repository's fingerprint (FR-FING-06). They are drawn on a canvas, in the page's colors and faces, and sent to
 // no one; the page offers them to copy or download, but never shows them from an address of the
 // browser's own making, which its Content Security Policy forbids (NFR-SEC-06).
 
@@ -33,6 +33,18 @@ export const FACES: Faces = {
   ui: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif",
 };
 
+/** The series of charts, in order, and the gray of "Other": the page's, in its theme (UI-07). */
+export interface Series {
+  colors: readonly string[];
+  other: string;
+}
+
+/** The page's series in its light theme, where the page says no other, as `styles.css` has them. */
+export const LIGHT_SERIES: Series = {
+  colors: ['#2a78d6', '#eb6834', '#1aa775', '#c68600', '#d97399', '#008300', '#6250d6', '#e34948'],
+  other: '#8e949c',
+};
+
 /** How wide `text` is, set in `font`, as a canvas would set it. */
 export type Measure = (text: string, font: string) => number;
 
@@ -55,6 +67,10 @@ export type Context = Pick<
   | 'closePath'
   | 'stroke'
 >;
+
+/** What drawing curves and dots needs of a canvas's 2D context besides, as a fingerprint does. */
+export type PathContext = Context &
+  Pick<CanvasRenderingContext2D, 'arc' | 'fill' | 'lineCap' | 'lineJoin' | 'setLineDash'>;
 
 /** How `context` measures text, in the font given. */
 export function measurer(context: Context): Measure {
@@ -152,6 +168,16 @@ export function pageColors(style: CSSStyleDeclaration): Colors {
   };
 }
 
+/** The page's series of charts, from its custom properties, in its light or dark theme (UI-07). */
+export function pageSeries(style: CSSStyleDeclaration): Series {
+  const read = (property: string, fallback: string) =>
+    style.getPropertyValue(property).trim() || fallback;
+  return {
+    colors: LIGHT_SERIES.colors.map((color, index) => read(`--s${index + 1}`, color)),
+    other: read('--s-other', LIGHT_SERIES.other),
+  };
+}
+
 /** The page's faces, from its custom properties. */
 export function pageFaces(style: CSSStyleDeclaration): Faces {
   return {
@@ -169,7 +195,7 @@ export async function drawPng(
   canvas: HTMLCanvasElement,
   width: number,
   height: number,
-  paint: (context: Context, colors: Colors, faces: Faces) => void,
+  paint: (context: CanvasRenderingContext2D, colors: Colors, faces: Faces) => void,
 ): Promise<Blob> {
   const context = canvas.getContext('2d');
   if (context === null) {

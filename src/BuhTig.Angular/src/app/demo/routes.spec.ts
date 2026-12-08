@@ -73,6 +73,8 @@ describe('the demo (FR-DEMO-02)', () => {
     expect(title()).toBe(`People · acme · ${SAMPLE_DATA_LABEL} · BuhTig`);
     await open('/-/demo/acme/rocket/pulse/review');
     expect(title()).toBe(`Year in review · acme/rocket · ${SAMPLE_DATA_LABEL} · BuhTig`);
+    await open('/-/demo/acme/rocket/fingerprint');
+    expect(title()).toBe(`Fingerprint · acme/rocket · ${SAMPLE_DATA_LABEL} · BuhTig`);
   });
 
   it('moves to the names as the sample spells them (FR-NAV-04)', async () => {
@@ -117,6 +119,8 @@ describe('the demo (FR-DEMO-02)', () => {
     const pages = [
       ...ORGANIZATION_TABS.map(({ tab }) => `/-/demo${organizationTabPath('acme', tab)}`),
       ...REPOSITORY_TABS.map(({ tab }) => `/-/demo${repositoryTabPath('acme/rocket', tab)}`),
+      // A page that no tab shows, drawn in the browser alone (FR-FING-02).
+      `/-/demo${repositoryTabPath('acme/rocket', 'fingerprint')}`,
       ...world.repositories.map(({ path }) => `/-/demo${path}`),
     ];
 

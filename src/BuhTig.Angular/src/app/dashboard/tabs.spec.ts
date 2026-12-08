@@ -49,6 +49,7 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
       ['activity', 'activity'],
       ['pulse', 'highlights'],
       ['pulse/review', 'review'],
+      ['fingerprint', 'fingerprint'],
       ['issues', 'issues'],
       ['pulls', 'pulls'],
       ['graphs/contributors', 'contributors'],
@@ -81,6 +82,8 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
       '/acme/widget/pulse/x',
       '/acme/widget/review',
       '/acme/widget/pulse/review/x',
+      '/acme/widget/fingerprint/x',
+      '/acme/widget/Fingerprint',
     ]) {
       expect(match(repositoryMatcher, path), path).toBeNull();
     }
@@ -203,6 +206,12 @@ describe("a dashboard's tabs", () => {
     expect(ORGANIZATION_TABS.map(({ tab }) => tab)).not.toContain('review');
     expect(dashboardOf('/acme/widget/pulse/review')).toBe('repository:acme/widget');
     expect(dashboardOf('/orgs/acme/insights/review')).toBe('organization:acme');
+  });
+
+  it("have a fingerprint below a repository's, which the tab bar does not show (FR-FING-02)", () => {
+    expect(repositoryTabPath('acme/widget', 'fingerprint')).toBe('/acme/widget/fingerprint');
+    expect(REPOSITORY_TABS.map(({ tab }) => tab)).not.toContain('fingerprint');
+    expect(dashboardOf('/acme/widget/fingerprint')).toBe('repository:acme/widget');
   });
 
   it('are matched back to themselves at their paths', () => {

@@ -575,6 +575,9 @@ mod tests {
                 "/acme/gadget/graphs/contributors",
                 "/Acme/Widget/graphs/contributors",
             ),
+            // A page of BuhTig's own, with the dashboard's card: the fingerprint is drawn in
+            // the browser alone (FR-FING-06).
+            ("/acme/gadget/fingerprint", "/Acme/Widget/fingerprint"),
         ] {
             let mut expected = preview("/acme/gadget", "Acme/Widget", widget).unwrap();
             expected.url = Url::parse(&format!("https://buhtig.example.com{url}")).unwrap();
