@@ -359,14 +359,22 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
         Some(previews) => previews.of(uri.path()).await,
         None => None,
     };
-    // The UI's build names each kind of dashboard's code after it, and comparisons' too.
+    // The UI's build names each kind of dashboard's code after it, a year in review's and
+    // comparisons' too.
     let preload = match navigation::dashboard_at(uri.path()) {
-        Some((dashboard, _)) => ui::dashboard_preload::<Ui>(match dashboard {
-            Dashboard::Repository { .. } => "repository",
-            Dashboard::Organization { .. } => "organization",
-        }),
+        Some((dashboard, tab)) => {
+            let code = match dashboard {
+                Dashboard::Repository { .. } => "repository",
+                Dashboard::Organization { .. } => "organization",
+            };
+            if tab.is_review() {
+                ui::dashboard_preload::<Ui>(&[code, "review"])
+            } else {
+                ui::dashboard_preload::<Ui>(&[code])
+            }
+        }
         None => navigation::comparison_at(uri.path())
-            .and_then(|_| ui::dashboard_preload::<Ui>("compare")),
+            .and_then(|_| ui::dashboard_preload::<Ui>(&["compare"])),
     };
     let tags = preview.map(|preview| preview.tags());
     let head = head(preload, tags, pages.animations, pages.embeds);

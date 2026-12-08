@@ -30,7 +30,7 @@ use crate::accounts::is_account_name;
 use crate::cache::Cache;
 use crate::card;
 use crate::github;
-use crate::navigation::{self, Comparison, Dashboard, Tab};
+use crate::navigation::{self, Comparison, Dashboard};
 use crate::repositories::is_repository_name;
 
 /// The most characters of a description that a preview shows.
@@ -103,7 +103,8 @@ impl Previews {
     /// The preview of the dashboard's tab at `path`, or of the comparison at `path`, or
     /// `None` if `path` is neither's own, or if the shared cache holds nothing fresh about its
     /// resources. Each of a dashboard's tabs is previewed as the dashboard is, but for its URL,
-    /// and Highlights for their own card, if they have one.
+    /// and Highlights for their own card, if they have one, as is their year in review
+    /// (FR-HIGH-10).
     ///
     /// The names are GitHub's, from what it returned, so a repository that was renamed or
     /// transferred is previewed under its new name (FR-NAV-05).
@@ -119,14 +120,18 @@ impl Previews {
         // `/-/card` is, with the names the cache holds the resource under (FR-SHARE-16). An
         // organization's needs its compared repositories' commit activities, some 25 reads
         // that its tab makes again at once.
-        let highlights = matches!(tab, Tab::Highlights | Tab::OrganizationHighlights)
-            && card::has_highlights(&self.cache, &dashboard).await;
+        let highlights = match tab.highlights() {
+            Some(highlights) if card::has_highlights(&self.cache, &dashboard).await => {
+                Some(highlights)
+            }
+            _ => None,
+        };
         let image = match highlights {
-            true => Image {
-                url: card::image_url(&self.public_url, &tab.path(&dashboard.path()))?,
+            Some(highlights) => Image {
+                url: card::image_url(&self.public_url, &highlights.path(&dashboard.path()))?,
                 alt: card::highlights_preview_alt(&dashboard, &name),
             },
-            false => Image {
+            None => Image {
                 url: card::image_url(&self.public_url, &dashboard.path())?,
                 alt: resource.alt,
             },
@@ -693,11 +698,16 @@ mod tests {
         view(&cache, "/acme/gadget", &["repos", "acme", "gadget"]).await;
         let widget = "<b>\"Widgets\" & 'more'</b> for all";
         let url = "/Acme/Widget/pulse";
+        let review = "/Acme/Widget/pulse/review";
         // Only the dashboard was opened.
         let dashboards = card::repository_preview_alt("Acme/Widget");
         assert_eq!(
             previews.of("/acme/gadget/pulse").await,
             highlights_preview("Acme/Widget", widget, url, "/acme/gadget", &dashboards)
+        );
+        assert_eq!(
+            previews.of("/acme/gadget/pulse/review").await,
+            highlights_preview("Acme/Widget", widget, review, "/acme/gadget", &dashboards)
         );
         // And then the Highlights.
         let activity = ["repos", "Acme", "Widget", "stats", "commit_activity"];
@@ -709,6 +719,11 @@ mod tests {
         assert_eq!(
             previews.of("/acme/gadget/pulse").await,
             highlights_preview("Acme/Widget", widget, url, "/acme/gadget/pulse", alt)
+        );
+        // Their year in review shows their card too, at its own URL (FR-HIGH-10).
+        assert_eq!(
+            previews.of("/acme/gadget/pulse/review").await,
+            highlights_preview("Acme/Widget", widget, review, "/acme/gadget/pulse", alt)
         );
         // Other tabs still show the dashboard's card.
         let issues = "/Acme/Widget/issues";
@@ -757,6 +772,16 @@ mod tests {
         assert_eq!(
             previews.of("/orgs/acme/insights").await,
             highlights_preview("Acme", acme, url, "/orgs/acme/insights", alt)
+        );
+        assert_eq!(
+            previews.of("/orgs/acme/insights/review").await,
+            highlights_preview(
+                "Acme",
+                acme,
+                "/orgs/Acme/insights/review",
+                "/orgs/acme/insights",
+                alt
+            )
         );
         assert_eq!(stub.urls(), read);
     }

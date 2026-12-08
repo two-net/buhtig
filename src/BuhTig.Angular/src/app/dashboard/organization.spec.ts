@@ -297,6 +297,33 @@ describe('OrganizationDashboard', () => {
     expect(parts()).not.toContain('/-/api/organizations/acme/highlights');
   });
 
+  it('tells its Highlights as a story on a page of their own, asking for no more than they do (FR-HIGH-10)', async () => {
+    await harness.navigateByUrl('/orgs/acme/insights/review');
+    http.expectOne('/-/api/organizations/acme').flush(ACME);
+    await harness.fixture.whenStable();
+    await vi.waitFor(() => expect(page().querySelector('app-organization-review')).not.toBeNull());
+    // What the Highlights tab asks for, and no more (FR-HIGH-14): theirs, and the tabs' counts.
+    expect((await answerParts()).sort()).toEqual(['highlights', 'languages', 'members', 'stats']);
+    expect(page().querySelector('app-header')).toBeNull();
+    expect(page().querySelector('main#main app-story')).not.toBeNull();
+    expect(page().querySelector('app-organization-overview')).toBeNull();
+    expect(page().querySelector('.rv-close')?.getAttribute('href')).toBe('/orgs/acme/insights');
+  });
+
+  it('opens the story of Highlights it has loaded already, asking for them no more', async () => {
+    await harness.navigateByUrl('/orgs/acme/insights');
+    await answerParts();
+    http.expectOne('/-/api/organizations/acme').flush(ACME);
+    await harness.fixture.whenStable();
+    expect(main().querySelector('.hl-play a')?.getAttribute('href')).toBe(
+      '/orgs/acme/insights/review',
+    );
+    await harness.navigateByUrl('/orgs/acme/insights/review');
+    await vi.waitFor(() => expect(page().querySelector('app-organization-review')).not.toBeNull());
+    expect(parts()).toEqual([]);
+    http.expectNone('/-/api/organizations/acme');
+  });
+
   it("shares the card of the Highlights on their tab, and the dashboard's elsewhere (FR-SHARE-16)", async () => {
     /** The card that the Share dialog offers. */
     async function shared(): Promise<string | null | undefined> {

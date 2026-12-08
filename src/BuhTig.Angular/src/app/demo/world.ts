@@ -25,6 +25,7 @@ import {
   Week,
   YearCount,
 } from '../dashboard/resources';
+import { DEMO_ORGANIZATION } from '../dashboard/tabs';
 import { busiestWeek, longestStreak, weekStart } from '../streaks/streaks';
 
 // The demo's world (FR-DEMO-03): a made-up organization and its repositories and people, made
@@ -39,7 +40,7 @@ const WEEK = 7 * DAY;
 const WEEKS = 52;
 
 /** The demo's organization, which `/-/demo` opens (FR-DEMO-02). */
-export const SAMPLE_ORGANIZATION = 'acme';
+export const SAMPLE_ORGANIZATION = DEMO_ORGANIZATION;
 
 /** How busy a repository has been in the last 52 weeks. */
 type Pace = 'record' | 'busy' | 'steady' | 'quiet' | 'none';

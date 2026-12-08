@@ -74,6 +74,14 @@ describe('KeyList (FR-KEY-04)', () => {
         ],
       ],
       [
+        'In a year in review',
+        [
+          ['← →', 'Go to the previous or the next slide'],
+          ['Home End', 'Go to the first or the last slide'],
+          ['Esc', 'Go back to Highlights'],
+        ],
+      ],
+      [
         'In the command palette',
         [
           ['↑ ↓', 'Choose a command'],
@@ -107,6 +115,7 @@ describe('KeyList (FR-KEY-04)', () => {
       'Anywhere',
       'In the search box',
       'In a chart',
+      'In a year in review',
       'In the command palette',
     ]);
     expect(groups()[0][1]).toEqual([['Ctrl K', 'Open the command palette']]);

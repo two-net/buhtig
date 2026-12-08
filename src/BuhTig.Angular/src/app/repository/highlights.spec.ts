@@ -15,7 +15,9 @@ import {
   period,
   runOf,
   weekdaysDescription,
+  PLAY_REVIEW,
 } from '../highlights/messages';
+import { LeavingReview } from '../highlights/play';
 import { Load } from '../widget/load';
 import { FAILED } from '../widget/messages';
 import { RepositoryHighlightsTab, RepositoryWeekdays, RepositoryYear } from './highlights';
@@ -241,6 +243,26 @@ describe("A repository's Highlights", () => {
       expect(element().querySelector('.hl-period')?.textContent?.trim()).toBe(
         period(YEAR.from!, new Date('2026-11-07')),
       );
+    });
+
+    it('links to their year in review, outside the panel (FR-HIGH-10)', () => {
+      const link = element().querySelector<HTMLAnchorElement>('.hl-play a');
+      expect(link?.textContent?.trim()).toBe(PLAY_REVIEW);
+      expect(link?.getAttribute('href')).toBe('/acme/widget/pulse/review');
+      expect(link?.closest('.hl')).toBeNull();
+      expect(document.activeElement).not.toBe(link);
+    });
+
+    it('gives focus back to that link as the year in review closes', async () => {
+      fixture.destroy();
+      TestBed.inject(LeavingReview).leave();
+      fixture = TestBed.createComponent(RepositoryHighlightsTab);
+      document.body.append(fixture.nativeElement);
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(element().querySelector('.hl-play a'));
+      fixture.nativeElement.remove();
+      // Only once.
+      expect(TestBed.inject(LeavingReview).take()).toBe(false);
     });
   });
 });

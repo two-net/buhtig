@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import { Avatar } from '../avatar/avatar';
+import { Clock } from '../format/clock';
 import { CompactNumber } from '../format/compact-number';
 import { RelativeTime } from '../format/relative-time';
 import { DEMO_PATH } from '../dashboard/tabs';
@@ -21,6 +22,7 @@ import { pick } from '../shortcuts/pick';
 import {
   FIND_DASHBOARD,
   KEYBOARD,
+  LOOK_BACK,
   NOTHING_RECENT,
   NO_DASHBOARDS,
   NO_MATCHES,
@@ -32,13 +34,16 @@ import {
   TOKEN_TEXTS,
   TOP_DASHBOARDS,
 } from './signed-in-messages';
+import { YEAR_IN_REVIEW } from '../messages';
 import { TRY_DEMO } from './messages';
+import { DEMO_REVIEW, inDecember, reviewPath } from './review';
 
 /**
  * The signed-in user's home page: their dashboards, pinned ones first, then those they opened
  * lately, which they can find by name (FR-SRCH-08); the search box; the public repositories
  * opened on this BuhTig lately, or, when there are none, a demo on sample data (FR-DEMO-01); and
- * what a personal access token would add, and the keys BuhTig answers to.
+ * what a personal access token would add, and the keys BuhTig answers to; and in December, years
+ * in review to play (FR-HIGH-15).
  */
 @Component({
   selector: 'app-signed-in-home',
@@ -97,6 +102,37 @@ export class SignedInHome {
     return (language: string) => colors.get(language) ?? 'var(--s-other)';
   });
 
+  private readonly clock = inject(Clock);
+
+  /**
+   * In December, up to 3 years in review to play (FR-HIGH-15): of the user's dashboards, pinned
+   * first, or else of the repositories opened here lately, or else of the demo's organization,
+   * once those are known.
+   */
+  protected readonly reviews = computed(() => {
+    if (!inDecember(this.clock.now())) {
+      return [];
+    }
+    const dashboards = this.dashboards();
+    if (dashboards === undefined) {
+      return [];
+    }
+    if (dashboards !== null && dashboards.length > 0) {
+      return dashboards
+        .slice(0, 3)
+        .map(({ kind, name }) => ({ link: reviewPath(kind, name), label: name }));
+    }
+    const recent = this.recent();
+    if (recent === undefined) {
+      return [];
+    }
+    return recent.length > 0
+      ? recent
+          .slice(0, 3)
+          .map(({ name }) => ({ link: reviewPath('repository', name), label: name }))
+      : [{ link: DEMO_REVIEW, label: TRY_DEMO }];
+  });
+
   protected readonly token = computed(() => {
     const token = this.session.token();
     return !token ? 'none' : token.status;
@@ -121,6 +157,8 @@ export class SignedInHome {
   protected readonly DEMO_PATH = DEMO_PATH;
   protected readonly PRIVATE_REPOSITORIES = PRIVATE_REPOSITORIES;
   protected readonly KEYBOARD = KEYBOARD;
+  protected readonly LOOK_BACK = LOOK_BACK;
+  protected readonly YEAR_IN_REVIEW = YEAR_IN_REVIEW;
   protected readonly PALETTE = PALETTE;
   protected readonly ALL_SHORTCUTS = ALL_SHORTCUTS;
   protected readonly SHOW_ALL_SHORTCUTS = SHOW_ALL_SHORTCUTS;

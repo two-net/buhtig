@@ -20,7 +20,7 @@ fn assert_status(response: &str, status: u16) {
     );
 }
 
-/// FR-NAV-01, FR-NAV-02, FR-NAV-03, FR-NAV-07.
+/// FR-NAV-01, FR-NAV-02, FR-NAV-03, FR-NAV-07, FR-HIGH-10.
 #[test]
 fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
     let cluster = cluster();
@@ -42,6 +42,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/owner/repo/commits/main", "/owner/repo/activity"),
         ("/owner/repo/commit/a1b2c3d", "/owner/repo/activity"),
         ("/owner/repo/pulse/monthly", "/owner/repo/pulse"),
+        ("/owner/repo/Pulse/Review/", "/owner/repo/pulse/review"),
         ("/owner/repo/graphs/commit-activity", "/owner/repo/activity"),
         ("/owner/repo/graphs", "/owner/repo/activity"),
         (
@@ -70,6 +71,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ("/orgs/acme/repositories/extra?q=api", "/acme"),
         ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
         ("/orgs/acme/insights/dependencies", "/acme"),
+        ("/orgs/acme/Insights/Review", "/orgs/acme/insights/review"),
         ("/acme/", "/acme"),
     ] {
         let response = running.get(path);
@@ -86,6 +88,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/owner/repo",
         "/owner/repo/activity",
         "/owner/repo/pulse",
+        "/owner/repo/pulse/review",
         "/owner/repo/issues",
         "/owner/repo/pulls",
         "/owner/repo/graphs/contributors",
@@ -93,6 +96,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/Owner/Repo/issues",
         "/acme",
         "/orgs/acme/insights",
+        "/orgs/acme/insights/review",
         "/orgs/acme/repositories",
         "/orgs/acme/people",
         "/owner/repo?tab=x",
@@ -106,6 +110,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         // The demo's dashboards are BuhTig's own pages too, on sample data (FR-DEMO-02).
         "/-/demo",
         "/-/demo/acme/rocket/issues",
+        "/-/demo/acme/rocket/pulse/review",
         "/-/demo/orgs/acme/repositories?language=Rust",
     ] {
         let response = running.get(path);

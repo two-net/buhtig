@@ -6,6 +6,7 @@ import { dashboardLinks } from '../dashboard/links';
 import { CompactNumber } from '../format/compact-number';
 import { exactNumber, weekdayName } from '../format/format';
 import { HighlightsFrame } from '../highlights/frame';
+import { PlayReview } from '../highlights/play';
 import {
   ACTIVE_WEEKS,
   BUSIEST_WEEK,
@@ -218,13 +219,14 @@ export class RepositoryWeekdays {
 }
 
 /**
- * A repository's Highlights tab, at the path of its Pulse on GitHub (FR-HIGH-01): its last 52
- * weeks in figures, its commits by day of the week, its top committers of the period, and when
- * its commits are made, in a panel that screenshots well, in light and dark. Each part loads
- * apart from the others, and only on this tab (FR-HIGH-08).
+ * A repository's Highlights (FR-HIGH-01): its last 52 weeks in figures, its commits by day of the
+ * week, its top committers of the period, and when its commits are made, in a panel that
+ * screenshots well, in light and dark. Each part loads apart from the others, and only once the
+ * panel shows (FR-HIGH-08). Its tab shows it, and so does the end of its year in review
+ * (FR-HIGH-10).
  */
 @Component({
-  selector: 'app-repository-highlights-tab',
+  selector: 'app-repository-highlights-panel',
   imports: [
     HighlightsFrame,
     RepositoryHours,
@@ -248,7 +250,7 @@ export class RepositoryWeekdays {
     </app-highlights-frame>
   `,
 })
-export class RepositoryHighlightsTab {
+export class RepositoryHighlightsPanel {
   protected readonly data = inject(RepositoryData);
   private readonly highlights = this.data.highlights();
 
@@ -258,4 +260,22 @@ export class RepositoryHighlightsTab {
     const state = this.highlights.state();
     return state.status === 'ready' ? state.data : undefined;
   });
+}
+
+/**
+ * A repository's Highlights tab, at the path of its Pulse on GitHub (FR-HIGH-01): a link to their
+ * year in review (FR-HIGH-10), then their panel.
+ */
+@Component({
+  selector: 'app-repository-highlights-tab',
+  imports: [PlayReview, RepositoryHighlightsPanel],
+  template: `
+    <app-play-review [link]="review()" />
+    <app-repository-highlights-panel />
+  `,
+})
+export class RepositoryHighlightsTab {
+  private readonly data = inject(RepositoryData);
+  private readonly links = dashboardLinks();
+  protected readonly review = computed(() => this.links.repository(this.data.name(), 'review'));
 }

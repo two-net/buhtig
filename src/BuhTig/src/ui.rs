@@ -163,26 +163,39 @@ fn weight<'a>(parameters: impl Iterator<Item = &'a str>) -> Option<u16> {
 
 /// What a dashboard's page adds to its `<head>`, so that the browser fetches the dashboard's
 /// code along with the app's, rather than once the app has started and found that it needs
-/// it (NFR-PERF-03): the chunk that the build names after the `dashboard`, such as
-/// `repository-Ds_EGg7j.js` for `"repository"`, and the chunks that it imports, which browsers
-/// would only fetch once they have it. `None` if the build has no such chunk.
-pub fn dashboard_preload<A: RustEmbed>(dashboard: &str) -> Option<String> {
-    let prefix = format!("{dashboard}-");
-    let name = A::iter()
-        .find(|name| name.starts_with(&prefix) && name.ends_with(".js") && is_hashed(name))?;
-    let code = A::get(&name)?.data;
-    let mut chunks = vec![name.to_string()];
-    for import in imports(&String::from_utf8_lossy(&code)) {
-        if !chunks.contains(&import) && A::get(&import).is_some() {
-            chunks.push(import);
+/// it (NFR-PERF-03): for each of `names`, in turn, the chunk that the build names after it,
+/// such as `repository-Ds_EGg7j.js` for `"repository"`, and the chunks that it imports, which
+/// browsers would only fetch once they have it, each once. A year in review's page names its
+/// dashboard and `"review"`, whose code it loads at once too (FR-HIGH-10). `None` if the build
+/// has none of those chunks.
+pub fn dashboard_preload<A: RustEmbed>(names: &[&str]) -> Option<String> {
+    let mut chunks: Vec<String> = Vec::new();
+    for name in names {
+        let prefix = format!("{name}-");
+        let Some(chunk) = A::iter()
+            .find(|file| file.starts_with(&prefix) && file.ends_with(".js") && is_hashed(file))
+        else {
+            continue;
+        };
+        let Some(code) = A::get(&chunk) else {
+            continue;
+        };
+        let chunk = chunk.to_string();
+        if !chunks.contains(&chunk) {
+            chunks.push(chunk);
+        }
+        for import in imports(&String::from_utf8_lossy(&code.data)) {
+            if !chunks.contains(&import) && A::get(&import).is_some() {
+                chunks.push(import);
+            }
         }
     }
-    Some(
+    (!chunks.is_empty()).then(|| {
         chunks
             .iter()
             .map(|chunk| format!("<link rel=\"modulepreload\" href=\"/{chunk}\">\n"))
-            .collect(),
-    )
+            .collect()
+    })
 }
 
 /// The chunks that the build's `code` imports at once, as it writes them:
@@ -461,7 +474,7 @@ mod tests {
     #[test]
     fn dashboards_preload_their_code_and_what_it_imports() {
         assert_eq!(
-            dashboard_preload::<Built>("repository").as_deref(),
+            dashboard_preload::<Built>(&["repository"]).as_deref(),
             Some(
                 "<link rel=\"modulepreload\" href=\"/repository-Ds_EGg7j.js\">\n\
                  <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n\
@@ -469,14 +482,33 @@ mod tests {
             )
         );
         assert_eq!(
-            dashboard_preload::<Built>("organization").as_deref(),
+            dashboard_preload::<Built>(&["organization"]).as_deref(),
             Some(
                 "<link rel=\"modulepreload\" href=\"/organization-Bq3_Xy9z.js\">\n\
                  <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n"
             )
         );
-        assert_eq!(dashboard_preload::<Built>("settings"), None);
-        assert_eq!(dashboard_preload::<NotBuilt>("repository"), None);
+        assert_eq!(dashboard_preload::<Built>(&["settings"]), None);
+        assert_eq!(dashboard_preload::<NotBuilt>(&["repository"]), None);
+    }
+
+    #[test]
+    fn a_year_in_review_preloads_its_code_too_and_each_chunk_once() {
+        assert_eq!(
+            dashboard_preload::<Built>(&["organization", "review"]).as_deref(),
+            Some(
+                "<link rel=\"modulepreload\" href=\"/organization-Bq3_Xy9z.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/review-Cr3v_9Ab.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/main-ABCDEFGH.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/chunk-R3vi3w00.js\">\n"
+            )
+        );
+        // A build without it preloads the dashboard's alone.
+        assert_eq!(
+            dashboard_preload::<Built>(&["repository", "settings"]),
+            dashboard_preload::<Built>(&["repository"])
+        );
     }
 
     #[tokio::test]

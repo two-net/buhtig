@@ -1,5 +1,6 @@
 import { pictureAlt } from './messages';
-import { Context, HEIGHT, Picture, WIDTH, draw, fit, layout, paint, wrap } from './picture';
+import { Context } from '../picture/canvas';
+import { HEIGHT, Picture, WIDTH, draw, layout, paint } from './picture';
 
 /** A canvas's context that records what is drawn, and sets each character half its size wide. */
 class Recorder {
@@ -42,35 +43,6 @@ const PICTURE: Picture = {
   day: 'Dec 5, 2026',
   address: 'buhtig.example/acme/rocket',
 };
-
-describe('wrap', () => {
-  const chars = (text: string) => text.length;
-
-  it('breaks text between words, into rows no wider than asked', () => {
-    expect(wrap('the backlog is  winning', 12, chars)).toEqual(['the backlog', 'is winning']);
-    expect(wrap('short', 12, chars)).toEqual(['short']);
-    expect(wrap('', 12, chars)).toEqual([]);
-  });
-
-  it('breaks a word too long for a row of its own', () => {
-    expect(wrap('a supercalifragilistic word', 8, chars)).toEqual([
-      'a',
-      'supercal',
-      'ifragili',
-      'stic',
-      'word',
-    ]);
-  });
-});
-
-describe('fit', () => {
-  const chars = (text: string) => text.length;
-
-  it('cuts text short with an ellipsis only if it must', () => {
-    expect(fit('acme/rocket', 11, chars)).toBe('acme/rocket');
-    expect(fit('acme/rocket', 8, chars)).toBe('acme/ro…');
-  });
-});
 
 describe('layout (FR-ROAST-09)', () => {
   it('sets a few short lines at the largest size, in the middle of their room', () => {

@@ -1,3 +1,17 @@
+import {
+  Colors,
+  Context,
+  FACES,
+  Faces,
+  LIGHT,
+  Measure,
+  drawPng,
+  fit,
+  measurer,
+  pill,
+  rule,
+  wrap,
+} from '../picture/canvas';
 import { TONES, pictureFooter } from './messages';
 import type { Tone } from './tone';
 
@@ -32,38 +46,6 @@ const LINES_BOTTOM = 524;
 const LINE_SIZES = [40, 38, 36, 34, 32, 30, 28, 26, 24, 22];
 /** The sizes the name may take, the largest first, until it fits. */
 const NAME_SIZES = [48, 44, 40, 36, 32, 28];
-
-/** The colors of the image: the page's, in its light or dark theme (UI-07). */
-export interface Colors {
-  bg: string;
-  fg: string;
-  muted: string;
-  accent: string;
-  border: string;
-}
-
-/** The faces of the image: BuhTig's display face for the wordmark, the page's for text. */
-export interface Faces {
-  display: string;
-  ui: string;
-}
-
-/** The page's light theme, where the page says no other. */
-const LIGHT: Colors = {
-  bg: '#ffffff',
-  fg: '#1f2328',
-  muted: '#59636e',
-  accent: '#0969da',
-  border: '#d1d9e0',
-};
-
-const FACES: Faces = {
-  display: "'BuhTig Display', ui-rounded, system-ui, sans-serif",
-  ui: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif",
-};
-
-/** How wide `text` is, set in `font`, as a canvas would set it. */
-export type Measure = (text: string, font: string) => number;
 
 /** Where the lines go, and at what size (FR-ROAST-09). */
 export interface Layout {
@@ -124,73 +106,6 @@ function wrapAt(
 }
 
 /**
- * `text` in rows no wider than `width`, broken between words, or within a word too long for a row
- * of its own.
- */
-export function wrap(text: string, width: number, measure: (text: string) => number): string[] {
-  const rows: string[] = [];
-  let row = '';
-  for (const word of text.split(/\s+/).filter((part) => part !== '')) {
-    const longer = row === '' ? word : `${row} ${word}`;
-    if (measure(longer) <= width) {
-      row = longer;
-      continue;
-    }
-    if (row !== '') {
-      rows.push(row);
-    }
-    row = '';
-    // A word too long for a row, broken where it must be.
-    let rest = word;
-    while (measure(rest) > width) {
-      let end = rest.length - 1;
-      while (end > 1 && measure(rest.slice(0, end)) > width) {
-        end--;
-      }
-      rows.push(rest.slice(0, end));
-      rest = rest.slice(end);
-    }
-    row = rest;
-  }
-  if (row !== '') {
-    rows.push(row);
-  }
-  return rows;
-}
-
-/** `text`, cut short with an ellipsis if need be, so as to be no wider than `width`. */
-export function fit(text: string, width: number, measure: (text: string) => number): string {
-  if (measure(text) <= width) {
-    return text;
-  }
-  let end = text.length;
-  while (end > 0 && measure(`${text.slice(0, end)}…`) > width) {
-    end--;
-  }
-  return `${text.slice(0, end)}…`;
-}
-
-/** What of a canvas's 2D context drawing the image needs, so that tests can stand in for it. */
-export type Context = Pick<
-  CanvasRenderingContext2D,
-  | 'fillStyle'
-  | 'strokeStyle'
-  | 'lineWidth'
-  | 'font'
-  | 'textAlign'
-  | 'textBaseline'
-  | 'fillRect'
-  | 'fillText'
-  | 'measureText'
-  | 'beginPath'
-  | 'moveTo'
-  | 'lineTo'
-  | 'arcTo'
-  | 'closePath'
-  | 'stroke'
->;
-
-/**
  * Draws `picture` on `context`, of `WIDTH` × `HEIGHT`: BuhTig's wordmark and the tone, in words
  * (NFR-UX-05), atop the resource's name; the lines, each after a bullet; and a footer with the
  * day they were told and where they are from. Text is drawn as text, never read as markup
@@ -202,10 +117,7 @@ export function paint(
   colors: Colors = LIGHT,
   faces: Faces = FACES,
 ): void {
-  const measure: Measure = (text, font) => {
-    context.font = font;
-    return context.measureText(text).width;
-  };
+  const measure = measurer(context);
   const right = WIDTH - PAD_X;
 
   context.fillStyle = colors.bg;
@@ -237,7 +149,7 @@ export function paint(
   const name = fit(picture.name, right - PAD_X, (text) => measure(text, nameFont(nameSize, faces)));
   context.font = nameFont(nameSize, faces);
   context.fillText(name, PAD_X, 142);
-  rule(context, colors.border, 190);
+  rule(context, colors.border, PAD_X, right, 190);
 
   // The lines.
   const placed = layout(picture.lines, measure, faces);
@@ -250,7 +162,7 @@ export function paint(
   }
 
   // The footer: the day, and where the lines are from.
-  rule(context, colors.border, 548);
+  rule(context, colors.border, PAD_X, right, 548);
   const footerFont = `400 22px ${faces.ui}`;
   context.font = footerFont;
   context.fillStyle = colors.muted;
@@ -269,79 +181,12 @@ function nameFont(size: number, faces: Faces): string {
   return `600 ${size}px ${faces.ui}`;
 }
 
-/** A rule across the image at `y`. */
-function rule(context: Context, color: string, y: number): void {
-  context.strokeStyle = color;
-  context.lineWidth = 2;
-  context.beginPath();
-  context.moveTo(PAD_X, y);
-  context.lineTo(WIDTH - PAD_X, y);
-  context.stroke();
-}
-
-/** The outline of a pill at `x`, `y`, `width` × `height`, with corners of `radius`. */
-function pill(
-  context: Context,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-): void {
-  context.beginPath();
-  context.moveTo(x + radius, y);
-  context.arcTo(x + width, y, x + width, y + height, radius);
-  context.arcTo(x + width, y + height, x, y + height, radius);
-  context.arcTo(x, y + height, x, y, radius);
-  context.arcTo(x, y, x + width, y, radius);
-  context.closePath();
-}
-
-/** The page's colors, from its custom properties, in its light or dark theme (UI-07). */
-export function pageColors(style: CSSStyleDeclaration): Colors {
-  const read = (property: string, fallback: string) =>
-    style.getPropertyValue(property).trim() || fallback;
-  return {
-    bg: read('--bg', LIGHT.bg),
-    fg: read('--fg', LIGHT.fg),
-    muted: read('--fg-muted', LIGHT.muted),
-    accent: read('--fg-accent', LIGHT.accent),
-    border: read('--border', LIGHT.border),
-  };
-}
-
-/** The page's faces, from its custom properties. */
-export function pageFaces(style: CSSStyleDeclaration): Faces {
-  return {
-    display: style.getPropertyValue('--display').trim() || FACES.display,
-    ui: style.getPropertyValue('--ui').trim() || FACES.ui,
-  };
-}
-
 /**
  * Draws `picture` on `canvas`, in the page's colors and faces, once BuhTig's display face has
  * loaded, and gives it as PNG (FR-ROAST-09). It is drawn in the browser, and sent to no one.
  */
-export async function draw(canvas: HTMLCanvasElement, picture: Picture): Promise<Blob> {
-  const context = canvas.getContext('2d');
-  if (context === null) {
-    throw new Error('This browser cannot draw on a canvas.');
-  }
-  const document = canvas.ownerDocument;
-  const style = getComputedStyle(document.documentElement);
-  const faces = pageFaces(style);
-  try {
-    await document.fonts?.load(`800 40px ${faces.display}`);
-  } catch {
-    // The wordmark falls back to the faces after BuhTig's.
-  }
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
-  paint(context, picture, pageColors(style), faces);
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('The image could not be made.'))),
-      'image/png',
-    ),
+export function draw(canvas: HTMLCanvasElement, picture: Picture): Promise<Blob> {
+  return drawPng(canvas, WIDTH, HEIGHT, (context, colors, faces) =>
+    paint(context, picture, colors, faces),
   );
 }

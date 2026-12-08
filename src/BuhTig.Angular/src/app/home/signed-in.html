@@ -91,6 +91,19 @@
   </div>
 
   <aside class="dash-aside" aria-label="Account">
+    @if (reviews().length > 0) {
+      <section class="aside-card" aria-labelledby="review-heading">
+        <h2 id="review-heading">{{ YEAR_IN_REVIEW }}</h2>
+        <p>{{ LOOK_BACK }}</p>
+        <ul class="reviews">
+          @for (review of reviews(); track review.link) {
+            <li>
+              <a [routerLink]="review.link"><app-icon name="play" />{{ review.label }}</a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
     <section class="aside-card" aria-labelledby="private-heading">
       <h2 id="private-heading">{{ PRIVATE_REPOSITORIES }}</h2>
       <p>{{ tokenText() }}</p>

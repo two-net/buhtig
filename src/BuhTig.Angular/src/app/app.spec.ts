@@ -221,11 +221,13 @@ describe('routes', () => {
     for (const [path, pageTitle] of [
       ['/vercel/next.js', 'vercel/next.js · BuhTig'],
       ['/vercel/next.js/pulse', 'Highlights · vercel/next.js · BuhTig'],
+      ['/vercel/next.js/pulse/review', 'Year in review · vercel/next.js · BuhTig'],
       ['/vercel/next.js/issues', 'Issues · vercel/next.js · BuhTig'],
       ['/vercel/next.js/pulls', 'Pull requests · vercel/next.js · BuhTig'],
       ['/vercel/next.js/graphs/contributors', 'Contributors · vercel/next.js · BuhTig'],
       ['/angular', 'angular · BuhTig'],
       ['/orgs/angular/insights', 'Highlights · angular · BuhTig'],
+      ['/orgs/angular/insights/review', 'Year in review · angular · BuhTig'],
       ['/orgs/angular/repositories', 'Repositories · angular · BuhTig'],
       ['/orgs/angular/people', 'People · angular · BuhTig'],
       ['/-/compare/vercel/next.js...remix-run/remix', 'vercel/next.js vs remix-run/remix · BuhTig'],

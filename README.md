@@ -124,6 +124,14 @@ the longest run of weeks with commits, releases, top committers and peak hours, 
 organization, its most active and fastest-growing repositories. The panel names what it shows
 and where it is from, in the light or dark theme.
 
+"Play the year in review", above the panel, tells the same figures as a story at
+`/{owner}/{repo}/pulse/review` or `/orgs/{org}/insights/review`: full screen, one figure a
+slide, ending on the whole panel. Step through it with a tap, a swipe, the arrow keys or its
+buttons, or press Play to move on every 6 seconds until you pause it. Each slide downloads as
+a 1080 × 1920 image for a story, drawn in your browser and naming no one. It asks GitHub for
+nothing that Highlights don't, and its code loads apart from the home page's. In December the
+home page offers one to everyone.
+
 Dashboards also call out streaks and milestones, from what they read anyway, so that they cost
 no request to GitHub. A repository's commit activity tells its current run of weeks with
 commits, which the week in progress doesn't break until it ends, and a record week while it is
@@ -174,8 +182,10 @@ BuhTig works by keyboard alone. ⌘K, or Ctrl+K off Apple's systems, opens a com
 any page: type a GitHub URL or `owner/repo` to open its dashboard, or a word to find one of your
 pins or your history, a tab of the dashboard shown, Refresh, Pin, Copy link, Open on GitHub, or
 one of BuhTig's pages. `?` lists every key, and on a dashboard `g` then a letter opens a tab, as
-`g i` for Issues. Keys of a single character, `/`, `?` and `g`, never fire in a text field, and
-one setting, on the About page or in the list of keys, turns them all off.
+`g i` for Issues. In a year in review, ← and → move between slides, Home and End go to the first
+and the last, and Esc goes back to Highlights. Keys of a single character, `/`, `?` and `g`,
+never fire in a text field, and one setting, on the About page or in the list of keys, turns
+them all off.
 
 ## Build
 
@@ -374,8 +384,8 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   chat tools with the repository's or organization's name and its description on GitHub, if
   someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both
   names, and the comparison's card as its image, if both of its dashboards would. A link to
-  Highlights unfurls with their own card as its image while there is one, and with the
-  dashboard's otherwise. Previews
+  Highlights, or to their year in review, unfurls with their own card as its image while there
+  is one, and with the dashboard's otherwise. Previews
   show only public data from the shared cache, and BuhTig never asks GitHub for one. In
   private mode, links have no preview.
 - **Motion:** the UI animates, but keeps still for anyone whose browser asks for reduced

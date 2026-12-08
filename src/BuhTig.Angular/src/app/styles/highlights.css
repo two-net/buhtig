@@ -8,6 +8,13 @@
   border-radius: 12px;
   background: var(--bg-muted);
 }
+/* The link to their year in review (FR-HIGH-10), above the panel, out of its screenshots. */
+.hl-play {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 960px;
+  margin: 0 auto 12px;
+}
 .hl-head {
   display: flex;
   flex-wrap: wrap;

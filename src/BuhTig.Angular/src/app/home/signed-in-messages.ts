@@ -24,3 +24,6 @@ export const TOKEN_TEXTS = {
 } as const;
 
 export const KEYBOARD = 'Keyboard shortcuts';
+
+/** FR-HIGH-15: in December, what the card of years in review says, above their links. */
+export const LOOK_BACK = 'Look back on the last 52 weeks, one figure at a time.';

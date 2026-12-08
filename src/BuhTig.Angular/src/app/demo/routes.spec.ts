@@ -71,6 +71,8 @@ describe('the demo (FR-DEMO-02)', () => {
     expect(title()).toBe(`Issues · acme/rocket · ${SAMPLE_DATA_LABEL} · BuhTig`);
     await open('/-/demo/orgs/acme/people');
     expect(title()).toBe(`People · acme · ${SAMPLE_DATA_LABEL} · BuhTig`);
+    await open('/-/demo/acme/rocket/pulse/review');
+    expect(title()).toBe(`Year in review · acme/rocket · ${SAMPLE_DATA_LABEL} · BuhTig`);
   });
 
   it('moves to the names as the sample spells them (FR-NAV-04)', async () => {

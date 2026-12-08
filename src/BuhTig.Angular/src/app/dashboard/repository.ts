@@ -14,6 +14,9 @@ import { Tab, Tabs } from '../header/tabs';
 import { Glide } from '../motion/glide';
 import { DashboardStyles } from '../styles/styles';
 import { TipHost } from '../tip/tip';
+import { RepositoryReview } from '../review/review';
+import { BACK_TO_HIGHLIGHTS, REVIEW_FAILED } from '../highlights/messages';
+import { LOADING } from '../widget/messages';
 import { RepositoryActivityTab } from '../repository/activity-tab';
 import { RepositoryContributorsTab } from '../repository/contributors';
 import { RepositoryHead } from '../repository/head';
@@ -64,6 +67,7 @@ import { REPOSITORY_TABS, RepositoryTab } from './tabs';
     RepositoryReleasesTab,
     Tabs,
     TipHost,
+    RepositoryReview,
   ],
   templateUrl: './repository.html',
   providers: [{ provide: RepositoryData, useExisting: forwardRef(() => RepositoryDashboard) }],
@@ -71,7 +75,7 @@ import { REPOSITORY_TABS, RepositoryTab } from './tabs';
 export class RepositoryDashboard implements RepositoryData {
   private readonly resources = inject(Resources);
   private readonly injector = inject(Injector);
-  private readonly header = viewChild.required(Header);
+  private readonly header = viewChild(Header);
 
   /**
    * Where the search box was on the home page, if the dashboard is opened from there. Taken as
@@ -141,6 +145,22 @@ export class RepositoryDashboard implements RepositoryData {
     return !summary?.invalid && !summary?.notFound && !summary?.failure;
   });
 
+  /**
+   * Whether the dashboard shows the year in review of its Highlights, full screen, and nothing
+   * else (FR-HIGH-10): on its page, from the start, so that no other tab loads meanwhile, unless
+   * what is known of the resource keeps it from showing.
+   */
+  protected readonly reviewing = computed(() => {
+    const summary = this.summary();
+    return (
+      this.tab() === 'review' &&
+      !summary?.invalid &&
+      !summary?.notFound &&
+      !summary?.failure &&
+      !summary?.denied
+    );
+  });
+
   protected readonly tabs = computed((): Tab[] => {
     const stats = ready(this.counted.stats);
     const contributors = ready(this.counted.contributors);
@@ -165,13 +185,17 @@ export class RepositoryDashboard implements RepositoryData {
     const from = this.glidingFrom;
     if (from !== undefined) {
       // Before the first paint, so that the search box is never seen in its place too soon.
-      afterNextRender(() => this.header().search().glideFrom(from));
+      afterNextRender(() => this.header()?.search().glideFrom(from));
     }
   }
 
   protected retry(): void {
     this.followed.retry();
   }
+
+  protected readonly BACK_TO_HIGHLIGHTS = BACK_TO_HIGHLIGHTS;
+  protected readonly LOADING = LOADING;
+  protected readonly REVIEW_FAILED = REVIEW_FAILED;
 
   /**
    * A part of the repository, loaded once its first tab asks for it, and again on each refresh,

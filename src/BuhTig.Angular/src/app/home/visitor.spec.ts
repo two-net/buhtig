@@ -3,8 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { Clock } from '../format/clock';
 import { RecentRepository } from '../recent/recent';
-import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, TRY_DEMO } from './messages';
+import { FEATURES, HEADLINE, LEDE, NOT_AFFILIATED, PLAY_DEMO_REVIEW, TRY_DEMO } from './messages';
 import { VisitorHome } from './visitor';
 
 @Component({
@@ -31,12 +32,20 @@ function opened(name: string): RecentRepository {
 }
 
 describe('VisitorHome', () => {
+  /** What time it is, as the page knows it: in October, unless a test moves it. */
+  const now = signal(new Date(2026, 9, 22, 12).getTime());
   let fixture: ComponentFixture<Host>;
   let http: HttpTestingController;
 
   beforeEach(async () => {
+    now.set(new Date(2026, 9, 22, 12).getTime());
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Clock, useValue: { now } },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Host);
@@ -114,6 +123,33 @@ describe('VisitorHome', () => {
     fixture.componentInstance.recent.set([opened('acme/a')]);
     await fixture.whenStable();
     expect(tries()).toEqual([['acme/a', '/acme/a']]);
+  });
+
+  it('offers, in December, the year in review of the repository opened here last (FR-HIGH-15)', async () => {
+    await surprise(null, 404);
+    const review = () => element().querySelector('.hero-review');
+    fixture.componentInstance.recent.set(['acme/a', 'acme/b'].map(opened));
+    await fixture.whenStable();
+    expect(review()).toBeNull();
+
+    now.set(new Date(2026, 11, 1, 0, 0).getTime());
+    await fixture.whenStable();
+    expect(links(review()!)).toEqual([
+      ['Play the year in review of acme/a', '/acme/a/pulse/review'],
+    ]);
+    // Apart from what to try.
+    expect(tries()).toEqual([
+      ['acme/a', '/acme/a'],
+      ['acme/b', '/acme/b'],
+    ]);
+
+    // Or else of the demo's organization, once it is known that nothing was opened here.
+    fixture.componentInstance.recent.set(undefined);
+    await fixture.whenStable();
+    expect(review()).toBeNull();
+    fixture.componentInstance.recent.set([]);
+    await fixture.whenStable();
+    expect(links(review()!)).toEqual([[PLAY_DEMO_REVIEW, '/-/demo/orgs/acme/insights/review']]);
   });
 
   it('offers a surprise, beside what to try, once the server has picked one', async () => {

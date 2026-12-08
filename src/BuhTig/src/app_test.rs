@@ -718,7 +718,9 @@ async fn public_highlights_have_cards() {
     }
     for (page, card) in [
         ("/octo/public/pulse", "/octo/public"),
+        ("/octo/public/pulse/review", "/octo/public"),
         ("/orgs/octo/insights", "/octo"),
+        ("/orgs/octo/insights/review", "/octo"),
     ] {
         let page = served.get(&VISITOR, page).await;
         let tag = format!(
@@ -823,6 +825,18 @@ async fn public_highlights_have_cards() {
              weeks: the commits of its repositories, its busiest week, its most active and \
              fastest-growing repositories, and how many it created.",
         ),
+        // Their year in review is previewed as they are (FR-HIGH-10).
+        (
+            "/octo/public/pulse/review",
+            "/octo/public/pulse",
+            "Summary card of the Highlights of the GitHub repository octo/public, over the \
+             last 52 weeks",
+        ),
+        (
+            "/orgs/octo/insights/review",
+            "/orgs/octo/insights",
+            "Summary card of the Highlights of the GitHub organization octo",
+        ),
         (
             "/octo/public/issues",
             "/octo/public",
@@ -841,6 +855,9 @@ async fn public_highlights_have_cards() {
             assert!(page.body.contains(&tag), "{tag}: {page:?}");
         }
     }
+    let review = served.get(&VISITOR, "/octo/public/pulse/review").await;
+    let url = "<meta property=\"og:url\" content=\"https://buhtig.example.com/octo/public/pulse/review\">";
+    assert!(review.body.contains(url), "{url}: {review:?}");
     assert_eq!(served.stub.urls(), read);
 }
 

@@ -971,6 +971,19 @@ kbd {
   border-color: #9198a1;
   text-decoration: none;
 }
+/* In December, a year in review to play (FR-HIGH-15), apart from the repositories to try. */
+.hero-review {
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+.hero-review a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #f0f6fc;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 @media (max-width: 560px) {
   .hero {
     padding: 48px 16px 64px;
