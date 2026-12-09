@@ -24,10 +24,15 @@
 //! shows, which its user chose to share, with the card as its image (FR-SHARE-22), and a
 //! published profile's page, at `/-/u/{login}`, by what its user published, with its card
 //! as its image (FR-SHARE-23).
+//!
+//! Explore, at `/-/explore`, is previewed by its repository of the day, as the page shows
+//! it: from what the shared cache holds however old, as Explore lists it (FR-EXPL-07), with
+//! the repository's summary card as its image while the card would show.
 
 use std::sync::Arc;
 
 use sea_orm::DatabaseConnection;
+use sea_orm::entity::prelude::ChronoUtc;
 use serde_json::Value;
 use tracing::error;
 use url::Url;
@@ -36,6 +41,7 @@ use crate::accounts::is_account_name;
 use crate::cache::Cache;
 use crate::card;
 use crate::dna;
+use crate::explore::Explore;
 use crate::github;
 use crate::navigation::{self, Comparison, Dashboard};
 use crate::profile;
@@ -49,6 +55,13 @@ const REPOSITORY: &str = "A dashboard of the GitHub repository";
 
 /// What a preview says of an organization that does not describe itself, before its name.
 const ORGANIZATION: &str = "A dashboard of the GitHub organization";
+
+/// What Explore's preview is titled, and what it says after the repository of the day, or
+/// alone without one (FR-EXPL-07). It says "on this BuhTig", since it knows only what people
+/// opened on it, never what is trending on GitHub.
+const EXPLORE_TITLE: &str = "Explore what is busy on this BuhTig";
+const EXPLORE: &str = "Public repositories opened on this BuhTig, by their commits in the last 4 \
+                       weeks, their releases and milestones, their stars and their language.";
 
 /// What a comparison's preview says of two repositories, around their names (FR-COMP-04).
 /// Like the comparison, it calls neither better (FR-COMP-06).
@@ -70,6 +83,11 @@ pub struct Previews {
     db: DatabaseConnection,
     /// Where BuhTig is reached, which a preview's URL starts with.
     public_url: Url,
+    /// What Explore shows (§4.26).
+    explore: Option<Arc<Explore>>,
+    /// `sharing.embeds`: whether a summary card shows what the shared cache holds however
+    /// old, rather than only while it is fresh (FR-SHARE-10).
+    embeds: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -106,11 +124,19 @@ struct Described {
 }
 
 impl Previews {
-    pub fn new(cache: Arc<Cache>, db: DatabaseConnection, public_url: Url) -> Previews {
+    pub fn new(
+        cache: Arc<Cache>,
+        db: DatabaseConnection,
+        public_url: Url,
+        explore: Option<Arc<Explore>>,
+        embeds: bool,
+    ) -> Previews {
         Previews {
             cache,
             db,
             public_url,
+            explore,
+            embeds,
         }
     }
 
@@ -123,6 +149,9 @@ impl Previews {
     /// The names are GitHub's, from what it returned, so a repository that was renamed or
     /// transferred is previewed under its new name (FR-NAV-05).
     pub async fn of(&self, path: &str) -> Option<Preview> {
+        if path == "/-/explore" {
+            return self.explore(path).await;
+        }
         if let Some(slug) = path.strip_prefix("/-/dna/") {
             return self.dna(slug).await;
         }
@@ -192,6 +221,51 @@ impl Previews {
             title: format!("{first} vs {second}"),
             url: self.public_url.join(&path).ok()?,
             image: Some(image),
+        })
+    }
+
+    /// The preview of Explore, at `path`, by its repository of the day, if it has one, with
+    /// that repository's summary card as its image while the card shows what the shared
+    /// cache holds of it: whatever its age, unless `sharing.embeds` is off, and then only
+    /// while it is fresh, as the card's own page would (FR-EXPL-07).
+    async fn explore(&self, path: &str) -> Option<Preview> {
+        let explore = self.explore.as_ref()?;
+        let url = self.public_url.join(path).ok()?;
+        let today = match explore.today_at(ChronoUtc::now()).await {
+            Ok(today) => today,
+            Err(error) => {
+                error!("cannot read Explore's link preview: {error}");
+                None
+            }
+        };
+        let Some(today) = today else {
+            return Some(Preview {
+                title: EXPLORE_TITLE.to_owned(),
+                description: EXPLORE.to_owned(),
+                url,
+                image: None,
+            });
+        };
+        let card = format!("/{}", today.held_as());
+        let shown = self.embeds || {
+            let (owner, repo) = today.held_as().split_once('/')?;
+            self.read(&card, ["repos", owner, repo]).await.is_some()
+        };
+        let image = match shown {
+            true => Some(Image {
+                url: card::image_url(&self.public_url, &card)?,
+                alt: card::repository_preview_alt(today.name()),
+            }),
+            false => None,
+        };
+        Some(Preview {
+            title: EXPLORE_TITLE.to_owned(),
+            description: summary(&format!(
+                "Repository of the day: {} {EXPLORE}",
+                today.sentence()
+            )),
+            url,
+            image,
         })
     }
 
@@ -504,7 +578,10 @@ mod tests {
             },
         ));
         let public_url = Url::parse("https://buhtig.example.com").unwrap();
-        (Previews::new(cache.clone(), db, public_url), cache)
+        (
+            Previews::new(cache.clone(), db, public_url, None, true),
+            cache,
+        )
     }
 
     /// Reads what a visitor's dashboard at `dashboard` reads of `segments`, into the shared

@@ -66,6 +66,8 @@ describe('SignedInHome', () => {
   });
 
   afterEach(() => {
+    // The repository of the day, which `explore/today.spec.ts` tests.
+    http.match('/-/api/explore/today');
     http.verify();
   });
 
@@ -328,6 +330,14 @@ describe('SignedInHome', () => {
       await fixture.whenStable();
       expect(element().querySelector('section[aria-labelledby="review-heading"]')).toBeNull();
     });
+  });
+
+  it('shows the repository of the day beside, before the profile (FR-EXPL-03)', async () => {
+    await session(null);
+    await shortcuts([], []);
+    const today = element().querySelector('.dash-aside app-today')!;
+    expect(today.getAttribute('variant')).toBe('aside');
+    expect(today.nextElementSibling).toBe(card('profile-heading'));
   });
 
   it("leads to the user's own profile and Developer DNA (FR-PROF-01, FR-DNA-01)", async () => {

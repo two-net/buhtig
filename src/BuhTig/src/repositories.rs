@@ -525,6 +525,19 @@ pub(crate) fn numbered(list: &List, count: u64) -> Vec<Value> {
         .collect()
 }
 
+/// The releases that the widget lists of the page `list`, numbered as [`numbered`] numbers
+/// them, once their count is known: past a page, GitHub's `count` is cached apart, and
+/// without it they cannot be numbered, so there are none. Milestone cards and Explore find
+/// milestone releases by it (FR-STRK-04).
+pub(crate) fn listed_releases(list: &List, count: Option<u64>) -> Vec<Value> {
+    let listed = u64::try_from(list.items.len()).unwrap_or(u64::MAX);
+    let count = match list.truncated {
+        true => count.map(|count| count.max(listed)),
+        false => Some(listed),
+    };
+    count.map_or_else(Vec::new, |count| numbered(list, count))
+}
+
 /// The repository's latest releases, as GitHub lists them, newest first: one page, with
 /// only what the releases widget and Highlights show of each. Both read the one list, so
 /// they cannot disagree.

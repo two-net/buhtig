@@ -108,6 +108,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/owner/repo/issues?q=bug",
         "/orgs/acme/repositories?q=api&language=C%23&sort=stars&page=2",
         "/-/about",
+        "/-/explore?sort=stars&language=C%23&page=2",
         "/-/x/y/z",
         // Comparisons are BuhTig's own pages (FR-COMP-01), and keep their names' case.
         "/-/compare/owner/repo...Other/Repo",

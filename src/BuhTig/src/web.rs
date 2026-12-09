@@ -35,6 +35,7 @@ use crate::card::badge::{self, Badges};
 use crate::card::{self, Cards};
 use crate::config::AccessMode;
 use crate::dna::{self, Dna};
+use crate::explore::{self, Explore};
 use crate::health::{self, Health};
 use crate::navigation::{self, Dashboard};
 use crate::organizations;
@@ -64,6 +65,8 @@ struct Pages {
     /// `sharing.embeds`: whether other sites may show cards that keep up to date, and
     /// badges (FR-SHARE-10).
     embeds: bool,
+    /// Whether `access.mode` is private, where there is no Explore (FR-EXPL-06).
+    private: bool,
 }
 
 /// The page of the signed-in user's Developer DNA (§4.24), whose code it preloads.
@@ -75,6 +78,9 @@ const PROFILE: &str = "/-/me";
 
 /// What the path of a published profile's page starts with, before its login (FR-PROF-10).
 const PUBLISHED: &str = "/-/u/";
+
+/// The page of Explore (§4.26), whose code it preloads.
+const EXPLORE: &str = "/-/explore";
 
 /// Every request may carry a session, so each has the [`Sessions`] at hand, to tell who
 /// it comes from. In private mode, a gate in front of every route lets visitors through
@@ -89,6 +95,7 @@ pub fn router(
     public_url: &Url,
     health: Arc<Health>,
     cache: Arc<Cache>,
+    explore: Option<Arc<Explore>>,
     previews: Option<Previews>,
     cards: Option<Cards>,
     badges: Option<Badges>,
@@ -106,6 +113,7 @@ pub fn router(
         previews: previews.map(Arc::new),
         animations,
         embeds,
+        private: mode == AccessMode::Private,
     };
     let cards = cards.map(Arc::new);
     let badges = badges.map(Arc::new);
@@ -347,6 +355,14 @@ pub fn router(
             get(surprise::repository).with_state(cache.clone()),
         )
         .route("/-/api/recent", get(recent::list).with_state(cache))
+        .route(
+            "/-/api/explore",
+            get(explore::list).with_state(explore.clone()),
+        )
+        .route(
+            "/-/api/explore/today",
+            get(explore::today).with_state(explore),
+        )
         .fallback(get(page).with_state(pages))
         .with_state(health);
     let router = match mode {
@@ -433,6 +449,7 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
         None if uri.path() == PROFILE || uri.path().starts_with(PUBLISHED) => {
             ui::dashboard_preload::<Ui>(&["profile"])
         }
+        None if uri.path() == EXPLORE => ui::dashboard_preload::<Ui>(&["explore"]),
         None => navigation::comparison_at(uri.path())
             .and_then(|_| ui::dashboard_preload::<Ui>(&["compare"])),
     };
@@ -440,19 +457,28 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
     // A shared Developer DNA card's page, whatever it shows (FR-SHARE-22), and a published
     // profile's, which is listed nowhere (FR-PROF-10).
     let noindex = uri.path().starts_with("/-/dna/") || uri.path().starts_with(PUBLISHED);
-    let head = head(preload, tags, pages.animations, pages.embeds, noindex);
+    let head = head(
+        preload,
+        tags,
+        pages.animations,
+        pages.embeds,
+        noindex,
+        pages.private,
+    );
     ui::app::<Ui>(head.as_deref())
 }
 
 /// What the app's page adds to its `<head>`: a dashboard's `preload` of its code and its
 /// link preview `tags`, [`ui::STILL`] unless `animations` are on, [`ui::NO_EMBEDS`] unless
-/// `embeds` are, and [`ui::NOINDEX`] if it is not to be indexed. `None` if that is nothing.
+/// `embeds` are, [`ui::NOINDEX`] if it is not to be indexed, and [`ui::PRIVATE`] in
+/// `private` mode. `None` if that is nothing.
 fn head(
     preload: Option<String>,
     tags: Option<String>,
     animations: bool,
     embeds: bool,
     noindex: bool,
+    private: bool,
 ) -> Option<String> {
     let mut head = preload.unwrap_or_default();
     head.push_str(&tags.unwrap_or_default());
@@ -464,6 +490,9 @@ fn head(
     }
     if !embeds {
         head.push_str(ui::NO_EMBEDS);
+    }
+    if private {
+        head.push_str(ui::PRIVATE);
     }
     (!head.is_empty()).then_some(head)
 }
@@ -673,19 +702,19 @@ mod tests {
 
     #[test]
     fn pages_say_to_keep_still_only_when_animations_are_off() {
-        assert_eq!(head(None, None, true, true, false), None);
+        assert_eq!(head(None, None, true, true, false, false), None);
         assert_eq!(
-            head(None, None, false, true, false).as_deref(),
+            head(None, None, false, true, false, false).as_deref(),
             Some(ui::STILL)
         );
 
         let tags = "<meta name=\"description\" content=\"x\">\n";
         assert_eq!(
-            head(None, Some(tags.into()), true, true, false).as_deref(),
+            head(None, Some(tags.into()), true, true, false, false).as_deref(),
             Some(tags)
         );
         assert_eq!(
-            head(None, Some(tags.into()), false, true, false),
+            head(None, Some(tags.into()), false, true, false, false),
             Some(format!("{tags}{}", ui::STILL))
         );
     }
@@ -694,11 +723,11 @@ mod tests {
     #[test]
     fn pages_say_when_embeds_are_off() {
         assert_eq!(
-            head(None, None, true, false, false).as_deref(),
+            head(None, None, true, false, false, false).as_deref(),
             Some(ui::NO_EMBEDS)
         );
         assert_eq!(
-            head(None, None, false, false, false),
+            head(None, None, false, false, false, false),
             Some(format!("{}{}", ui::STILL, ui::NO_EMBEDS))
         );
     }
@@ -708,8 +737,28 @@ mod tests {
         let preload = "<link rel=\"modulepreload\" href=\"/repository-ABCDEFGH.js\">\n";
         let tags = "<meta name=\"description\" content=\"x\">\n";
         assert_eq!(
-            head(Some(preload.into()), Some(tags.into()), false, true, false),
+            head(
+                Some(preload.into()),
+                Some(tags.into()),
+                false,
+                true,
+                false,
+                false
+            ),
             Some(format!("{preload}{tags}{}", ui::STILL))
+        );
+    }
+
+    /// FR-EXPL-06: so that the UI offers no Explore in private mode.
+    #[test]
+    fn pages_say_when_the_instance_is_private() {
+        assert_eq!(
+            head(None, None, true, true, false, true).as_deref(),
+            Some(ui::PRIVATE)
+        );
+        assert_eq!(
+            head(None, None, false, false, false, true),
+            Some(format!("{}{}{}", ui::STILL, ui::NO_EMBEDS, ui::PRIVATE))
         );
     }
 
@@ -717,12 +766,12 @@ mod tests {
     #[test]
     fn shared_cards_pages_are_not_indexed() {
         assert_eq!(
-            head(None, None, true, true, true).as_deref(),
+            head(None, None, true, true, true, false).as_deref(),
             Some(ui::NOINDEX)
         );
         let tags = "<meta name=\"description\" content=\"x\">\n";
         assert_eq!(
-            head(None, Some(tags.into()), true, true, true),
+            head(None, Some(tags.into()), true, true, true, false),
             Some(format!("{tags}{}", ui::NOINDEX))
         );
     }

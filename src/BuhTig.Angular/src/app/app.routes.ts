@@ -64,6 +64,13 @@ export const routes: Routes = [
           import('./profile/profile').then((module) => module.PublishedProfilePage),
         title: TITLES.published,
       },
+      // The public repositories opened on this BuhTig, and the repository of the day
+      // (FR-EXPL-01), whose chunk the file name names, which the server preloads.
+      {
+        path: 'explore',
+        loadComponent: () => import('./explore/explore').then((module) => module.ExplorePage),
+        title: TITLES.explore,
+      },
       // Where private mode sends visitors, to sign in and come back (FR-ACC-03).
       {
         path: 'sign-in',

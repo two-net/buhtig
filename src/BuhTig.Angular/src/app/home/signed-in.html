@@ -104,6 +104,9 @@
         </ul>
       </section>
     }
+    @defer (on immediate) {
+      <app-today variant="aside" />
+    }
     <section class="aside-card" aria-labelledby="profile-heading">
       <h2 id="profile-heading">{{ YOUR_PROFILE }}</h2>
       <p>{{ PROFILE_TEASER }}</p>

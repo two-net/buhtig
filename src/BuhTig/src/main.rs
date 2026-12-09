@@ -10,6 +10,7 @@ mod crypto;
 mod db;
 mod dna;
 mod entity;
+mod explore;
 mod github;
 mod health;
 mod housekeeping;
@@ -64,6 +65,7 @@ use crate::card::{Cards, UserImages};
 use crate::config::{AccessMode, Config, LogLevel};
 use crate::crypto::Sealer;
 use crate::dna::Dna;
+use crate::explore::Explore;
 use crate::health::Health;
 use crate::preview::Previews;
 use crate::profile::Profiles;
@@ -231,8 +233,23 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
     // FR-NAV-06. In private mode, visitors see no dashboard (FR-ACC-03), nor a preview,
     // nor a card (FR-SHARE-03).
     let public = config.access.mode == AccessMode::Public;
-    let previews =
-        public.then(|| Previews::new(cache.clone(), db.clone(), config.server.public_url.clone()));
+    // In private mode there is no Explore either (FR-EXPL-06).
+    let explore = public.then(|| {
+        Arc::new(Explore::new(
+            cache.clone(),
+            db.clone(),
+            config.explore.hidden.clone(),
+        ))
+    });
+    let previews = public.then(|| {
+        Previews::new(
+            cache.clone(),
+            db.clone(),
+            config.server.public_url.clone(),
+            explore.clone(),
+            config.sharing.embeds,
+        )
+    });
     // Cards and badges read what they show alike, and ask GitHub for each resource at most
     // once per `cache.ttl` together, unless the operator turns that off (FR-SHARE-10).
     let refresher = public.then(|| {
@@ -283,6 +300,7 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         &config.server.public_url,
         Arc::new(Health::new(db.clone())),
         cache,
+        explore,
         previews,
         cards,
         badges,

@@ -48,6 +48,10 @@ pub const STILL: &str = "<meta name=\"buhtig-animations\" content=\"off\">\n";
 /// up to date (FR-SHARE-10).
 pub const NO_EMBEDS: &str = "<meta name=\"buhtig-embeds\" content=\"off\">\n";
 
+/// What the app's page carries in its `<head>` when `access.mode` is `private`, so that the
+/// UI offers no Explore, which a private instance has not (FR-EXPL-06).
+pub const PRIVATE: &str = "<meta name=\"buhtig-access\" content=\"private\">\n";
+
 /// What the page of a shared Developer DNA card carries in its `<head>`, so that no search
 /// engine indexes it, though anyone with its link may open it (FR-SHARE-22).
 pub const NOINDEX: &str = "<meta name=\"robots\" content=\"noindex\">\n";
@@ -535,6 +539,18 @@ mod tests {
             dashboard_preload::<Built>(&["profile"]).as_deref(),
             Some(
                 "<link rel=\"modulepreload\" href=\"/profile-Pr0f1le_.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n"
+            )
+        );
+    }
+
+    /// §4.26: Explore's page preloads its code, as a dashboard does.
+    #[test]
+    fn the_explore_page_preloads_its_code() {
+        assert_eq!(
+            dashboard_preload::<Built>(&["explore"]).as_deref(),
+            Some(
+                "<link rel=\"modulepreload\" href=\"/explore-Expl0re_.js\">\n\
                  <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n"
             )
         );

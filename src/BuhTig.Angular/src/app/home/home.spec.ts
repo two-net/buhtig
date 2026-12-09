@@ -37,6 +37,8 @@ describe('Home', () => {
   afterEach(() => {
     // What others opened here lately, which `recent.spec.ts` tests.
     http.match('/-/api/recent');
+    // The repository of the day, which `explore/today.spec.ts` tests.
+    http.match('/-/api/explore/today');
     http.verify();
   });
 

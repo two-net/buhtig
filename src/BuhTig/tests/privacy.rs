@@ -47,6 +47,9 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         "/-/u/mona",
         "/-/api/u/mona",
         "/-/card/-/u/mona?format=png",
+        "/-/explore?sort=stars",
+        "/-/api/explore?sort=stars&language=Rust&page=2",
+        "/-/api/explore/today",
         "/-/api/session",
         "/-/health",
     ] {
@@ -70,7 +73,7 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         .iter()
         .filter(|line| line.contains("handled request"))
         .collect();
-    assert_eq!(requests.len(), 25, "{log:#?}");
+    assert_eq!(requests.len(), 28, "{log:#?}");
     for line in requests {
         assert!(!line.contains("ref="), "{line}");
         assert!(!line.contains("tone="), "{line}");

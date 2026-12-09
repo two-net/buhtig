@@ -18,6 +18,9 @@ use sea_orm::sqlx::postgres::PgConnectOptions;
 use toml::{Table, Value};
 use url::Url;
 
+use crate::accounts::is_account_name;
+use crate::repositories::is_repository_name;
+
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
@@ -34,6 +37,7 @@ pub struct Config {
     pub limits: LimitsConfig,
     pub ui: UiConfig,
     pub sharing: SharingConfig,
+    pub explore: ExploreConfig,
     pub log: LogConfig,
 }
 
@@ -113,6 +117,13 @@ pub struct SharingConfig {
     /// Whether public repositories have badges for other sites (FR-SHARE-10). Private mode
     /// has none, whatever this says.
     pub embeds: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ExploreConfig {
+    /// Owners, and repositories as `owner/repo`, in lowercase, that Explore never lists, nor
+    /// picks as the repository of the day (FR-EXPL-05).
+    pub hidden: BTreeSet<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -256,11 +267,15 @@ impl Config {
         let mut sharing = Section::take(&mut root, "sharing");
         let embeds = sharing.optional("embeds", true, boolean);
 
+        let mut explore = Section::take(&mut root, "explore");
+        let hidden = explore.optional("hidden", BTreeSet::new(), hidden_names);
+
         let mut log = Section::take(&mut root, "log");
         let level = log.optional("level", LogLevel::Info, log_level);
 
         let mut issues: Vec<Issue> = [
-            server, database, github, security, access, auth, cache, limits, ui, sharing, log,
+            server, database, github, security, access, auth, cache, limits, ui, sharing, explore,
+            log,
         ]
         .into_iter()
         .flat_map(Section::finish)
@@ -309,6 +324,7 @@ impl Config {
                 },
                 ui: UiConfig { animations },
                 sharing: SharingConfig { embeds },
+                explore: ExploreConfig { hidden },
                 log: LogConfig { level },
             }),
             _ => Err(issues),
@@ -659,6 +675,30 @@ fn github_logins(value: Value) -> Result<BTreeSet<String>, String> {
     Ok(logins)
 }
 
+/// Owners, and repositories as `owner/repo`, in lowercase, so that they match whatever case
+/// GitHub or a URL spells them in (FR-EXPL-05).
+fn hidden_names(value: Value) -> Result<BTreeSet<String>, String> {
+    const PROBLEM: &str = "must be a list of owners and owner/repo names";
+    let Value::Array(entries) = value else {
+        return Err(PROBLEM.to_owned());
+    };
+    let mut names = BTreeSet::new();
+    for entry in entries {
+        let Value::String(name) = entry else {
+            return Err(PROBLEM.to_owned());
+        };
+        let valid = match name.split_once('/') {
+            Some((owner, repo)) => is_account_name(owner) && is_repository_name(repo),
+            None => is_account_name(&name),
+        };
+        if !valid {
+            return Err(format!("{name:?} is neither an owner nor owner/repo"));
+        }
+        names.insert(name.to_ascii_lowercase());
+    }
+    Ok(names)
+}
+
 fn log_level(value: Value) -> Result<LogLevel, String> {
     match string(value)?.as_str() {
         "debug" => Ok(LogLevel::Debug),
@@ -698,13 +738,13 @@ mod tests {
         "security.encryption_key",
     ];
 
-    const SECTIONS: [&str; 11] = [
+    const SECTIONS: [&str; 12] = [
         "server", "database", "github", "security", "access", "auth", "cache", "limits", "ui",
-        "sharing", "log",
+        "sharing", "explore", "log",
     ];
 
     /// Every key in Table 4-3.
-    const KEYS: [&str; 19] = [
+    const KEYS: [&str; 20] = [
         "server.public_url",
         "server.listen",
         "database.url",
@@ -723,6 +763,7 @@ mod tests {
         "limits.visitor_fetches_per_hour",
         "ui.animations",
         "sharing.embeds",
+        "explore.hidden",
         "log.level",
     ];
 
@@ -794,6 +835,7 @@ mod tests {
         assert_eq!(config.limits.visitor_fetches_per_hour, 30);
         assert!(config.ui.animations);
         assert!(config.sharing.embeds);
+        assert!(config.explore.hidden.is_empty());
         assert_eq!(config.log.level, LogLevel::Info);
     }
 
@@ -910,6 +952,12 @@ mod tests {
             ("limits.visitor_fetches_per_hour", (-1).into(), "must be a whole number from 0"),
             ("ui.animations", "false".into(), "must be true or false"),
             ("sharing.embeds", "no".into(), "must be true or false"),
+            ("explore.hidden", "acme".into(), "must be a list of owners and owner/repo"),
+            ("explore.hidden", Value::from(vec![1]), "must be a list of owners and owner/repo"),
+            ("explore.hidden", Value::from(vec!["-"]), r#""-" is neither an owner"#),
+            ("explore.hidden", Value::from(vec!["acme/"]), r#""acme/" is neither"#),
+            ("explore.hidden", Value::from(vec!["a/b/c"]), r#""a/b/c" is neither"#),
+            ("explore.hidden", Value::from(vec!["acme/.."]), r#""acme/.." is neither"#),
             ("log.level", "trace".into(), r#"must be "debug", "info", "warn" or "error""#),
         ];
         for (key, value, problem) in cases {
@@ -950,6 +998,11 @@ mod tests {
         let table = set(table, "limits.visitor_fetches_per_hour", 0);
         let table = set(table, "ui.animations", false);
         let table = set(table, "sharing.embeds", false);
+        let table = set(
+            table,
+            "explore.hidden",
+            vec!["Acme", "octo/Rocket", "octo/rocket", "c-3po/r2.d2"],
+        );
         let table = set(table, "log.level", "debug");
         let config = parse(table).unwrap();
 
@@ -978,6 +1031,14 @@ mod tests {
         assert_eq!(config.limits.visitor_fetches_per_hour, 0);
         assert!(!config.ui.animations);
         assert!(!config.sharing.embeds);
+        assert_eq!(
+            config.explore.hidden,
+            BTreeSet::from([
+                "acme".to_owned(),
+                "c-3po/r2.d2".to_owned(),
+                "octo/rocket".to_owned(),
+            ]),
+        );
         assert_eq!(config.log.level, LogLevel::Debug);
     }
 
@@ -1057,16 +1118,17 @@ mod tests {
     /// a number, a boolean or a list of logins is, `${...}` is simply not one.
     #[test]
     fn substitution_is_not_supported() {
-        const NOT_STRINGS: [&str; 6] = [
+        const NOT_STRINGS: [&str; 7] = [
             "database.max_connections",
             "access.allowed_users",
             "limits.org_repositories",
             "limits.visitor_fetches_per_hour",
             "ui.animations",
             "sharing.embeds",
+            "explore.hidden",
         ];
         for key in KEYS {
-            let value = if key == "access.allowed_users" {
+            let value = if key == "access.allowed_users" || key == "explore.hidden" {
                 Value::from(vec!["${BUHTIG_VALUE}"])
             } else {
                 Value::from("${BUHTIG_VALUE}")

@@ -56,6 +56,8 @@ describe('VisitorHome', () => {
   });
 
   afterEach(() => {
+    // The repository of the day, which `explore/today.spec.ts` tests.
+    http.match('/-/api/explore/today');
     http.verify();
   });
 
@@ -160,6 +162,14 @@ describe('VisitorHome', () => {
     const button = more().querySelector('button')!;
     expect(button.textContent?.trim()).toBe('Surprise me');
     expect(tries()).toEqual([['acme/a', '/acme/a']]);
+  });
+
+  it('shows the repository of the day below the hero, apart from what to try (FR-EXPL-03)', async () => {
+    await surprise(null, 404);
+    const today = element().querySelector('main app-today')!;
+    expect(today.previousElementSibling?.classList).toContain('hero');
+    expect(today.nextElementSibling?.classList).toContain('features');
+    expect(more().querySelector('app-today')).toBeNull();
   });
 
   it('says what BuhTig shows, in three', async () => {

@@ -150,7 +150,7 @@ pub(super) fn growth(before: u64, after: u64) -> String {
 }
 
 /// The day of the week `day`, Sunday `0`, in full or short.
-pub(super) fn weekday(day: u8, short: bool) -> &'static str {
+pub(crate) fn weekday(day: u8, short: bool) -> &'static str {
     const DAYS: [[&str; 2]; 7] = [
         ["Sunday", "Sun"],
         ["Monday", "Mon"],

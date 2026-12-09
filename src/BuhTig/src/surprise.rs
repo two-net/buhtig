@@ -170,7 +170,7 @@ pub async fn organization(State(cache): State<Arc<Cache>>, Path(org): Path<Strin
 
 /// What [`repository`] tells of a repository's `weeks` of commit activity and the `hours`
 /// of its punch card, if any.
-fn repository_insight(weeks: &[Week], hours: Option<&[[u64; 24]; 7]>) -> Option<Value> {
+pub(crate) fn repository_insight(weeks: &[Week], hours: Option<&[[u64; 24]; 7]>) -> Option<Value> {
     if let Some(hours) = hours {
         // From 22:00 to 06:00, as The Night Owl counts them (FR-ARCH-05).
         let (night, commits) = personality::night(hours);

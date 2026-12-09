@@ -7,6 +7,7 @@ import { Clock } from '../format/clock';
 import { CompactNumber } from '../format/compact-number';
 import { RelativeTime } from '../format/relative-time';
 import { DEMO_PATH } from '../dashboard/tabs';
+import { TodayRepository } from '../explore/today';
 import { Header } from '../header/header';
 import { Icon } from '../icon/icon';
 import { RecentRepository } from '../recent/recent';
@@ -46,11 +47,21 @@ import { DEMO_REVIEW, inDecember, reviewPath } from './review';
  * lately, which they can find by name (FR-SRCH-08); the search box; the public repositories
  * opened on this BuhTig lately, or, when there are none, a demo on sample data (FR-DEMO-01); and
  * what a personal access token would add, and the keys BuhTig answers to; and in December, years
- * in review to play (FR-HIGH-15).
+ * in review to play (FR-HIGH-15); and beside them, the repository of the day (FR-EXPL-03).
  */
 @Component({
   selector: 'app-signed-in-home',
-  imports: [Avatar, CompactNumber, Header, HomeStyles, Icon, RelativeTime, RouterLink, Search],
+  imports: [
+    Avatar,
+    CompactNumber,
+    Header,
+    HomeStyles,
+    Icon,
+    RelativeTime,
+    RouterLink,
+    Search,
+    TodayRepository,
+  ],
   templateUrl: './signed-in.html',
 })
 export class SignedInHome {

@@ -96,3 +96,23 @@ export class ProfileStyles {}
   encapsulation: ViewEncapsulation.None,
 })
 export class PageStyles {}
+
+/**
+ * The styles of Explore's page (§4.26): those of pages, with the lists and the skeletons of
+ * dashboards, Share's dialog and choices, and their own.
+ */
+@Component({
+  selector: 'app-explore-styles',
+  template: '',
+  styleUrls: [
+    './pages.css',
+    './notice.css',
+    './dashboard.css',
+    './lists.css',
+    './dialog.css',
+    './share.css',
+    './explore.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
+})
+export class ExploreStyles {}

@@ -6,9 +6,9 @@ import {
   languagesOf,
   matches,
   pageOf,
-  pagesAround,
   sorted,
 } from './table';
+import { pagesAround } from '../widget/pages';
 
 function repository(name: string, details: Partial<ListedRepository> = {}): ListedRepository {
   return {

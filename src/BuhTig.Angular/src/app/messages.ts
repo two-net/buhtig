@@ -13,6 +13,7 @@ export const TITLES = {
   signIn: 'Sign in · BuhTig',
   notAllowed: 'Not allowed · BuhTig',
   signInFailed: 'Sign-in failed · BuhTig',
+  explore: 'Explore · BuhTig',
   notFound: 'Page not found · BuhTig',
 };
 
@@ -47,6 +48,12 @@ export const DEVELOPER_DNA = 'Developer DNA';
  * home page link to it. Here, in the main bundle, so that they need none of its code.
  */
 export const YOUR_PROFILE = 'Your profile';
+
+/**
+ * FR-EXPL-01: Explore, as the command palette and the home pages link to it. Here, in the main
+ * bundle, so that they need none of its code.
+ */
+export const EXPLORE = 'Explore';
 
 /** FR-DEMO-04: what labels the demo's dashboards, whose data is made up. */
 export const SAMPLE_DATA_LABEL = 'Sample data';

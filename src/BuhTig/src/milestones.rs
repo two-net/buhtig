@@ -301,6 +301,27 @@ pub struct Milestone {
     pub day: NaiveDate,
 }
 
+impl Milestone {
+    /// How the UI is told it, as `src/app/milestones/milestones.ts` reads it:
+    /// `{"kind": "anniversary", "years": 10, "day": "2026-12-02"}`,
+    /// `{"kind": "release", "number": 100, "tag": "v3.0.0", "day": …}` or
+    /// `{"kind": "passed", "figure": "stars", "round": 1000, "day": …}`.
+    pub fn value(&self) -> Value {
+        let day = self.day.to_string();
+        match &self.kind {
+            Kind::Anniversary { years } => {
+                json!({ "kind": "anniversary", "years": years, "day": day })
+            }
+            Kind::Release { number, tag } => {
+                json!({ "kind": "release", "number": number, "tag": tag, "day": day })
+            }
+            Kind::Passed { figure, round } => {
+                json!({ "kind": "passed", "figure": figure.name(), "round": round, "day": day })
+            }
+        }
+    }
+}
+
 /// Whether a milestone on `day` is recent on `today`: on it, or on one of the
 /// [`RECENT_DAYS`] that start with it.
 pub fn is_recent(day: NaiveDate, today: NaiveDate) -> bool {

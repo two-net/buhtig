@@ -24,6 +24,7 @@ struct Deleted {
     sessions: u64,
     cache_entries: u64,
     history_entries: u64,
+    explore_picks: u64,
 }
 
 /// A database with BuhTig's schema, and a config file for it that logs at debug level, so
@@ -77,6 +78,7 @@ impl Setup {
             "SELECT string_agg(encode(id_hash, 'hex'), ' ' ORDER BY id_hash) FROM sessions;
              SELECT string_agg(id::text, ' ' ORDER BY id) FROM cache_entries;
              SELECT string_agg(id::text, ' ' ORDER BY id) FROM history_entries;
+             SELECT string_agg(day::text, ' ' ORDER BY day) FROM explore_picks;
              SELECT count(*) FROM users;
              SELECT count(*) FROM pins;",
         )
@@ -101,6 +103,7 @@ fn pass(running: &Running) -> Option<Deleted> {
         sessions: count("sessions"),
         cache_entries: count("cache_entries"),
         history_entries: count("history_entries"),
+        explore_picks: count("explore_picks"),
     })
 }
 
@@ -158,6 +161,13 @@ fn seed(db: &Setup) {
         -- Kept, although the history entry for it goes.
         INSERT INTO pins (user_id, resource_kind, resource_name, position)
             VALUES (1, 'repository', 'alice/repo-25', 0);
+
+        -- The repositories of the day of the last 30 days are kept, and older ones go
+        -- (FR-EXPL-03), a day on either side.
+        INSERT INTO explore_picks (day, name) VALUES
+            ((now() AT TIME ZONE 'UTC')::date, 'octo/today'),
+            ((now() AT TIME ZONE 'UTC')::date - 29, 'octo/kept'),
+            ((now() AT TIME ZONE 'UTC')::date - 31, 'octo/gone');
         "#,
     );
 }
@@ -178,12 +188,17 @@ fn assert_cleaned_up(db: &Setup) {
         db.psql("SELECT (SELECT count(*) FROM users) || ' ' || (SELECT count(*) FROM pins)"),
         "2 1"
     );
+    assert_eq!(
+        db.psql("SELECT string_agg(name, ' ' ORDER BY day) FROM explore_picks"),
+        "octo/kept octo/today"
+    );
 }
 
 const SEEDED: Deleted = Deleted {
     sessions: 3,
     cache_entries: 2,
     history_entries: 5,
+    explore_picks: 1,
 };
 
 #[test]
@@ -235,6 +250,7 @@ retention = "2h"
             sessions: 1,
             cache_entries: 1,
             history_entries: 0,
+            explore_picks: 0,
         })
     );
     assert_eq!(
@@ -309,6 +325,7 @@ fn concurrent_processes_delete_each_row_once() {
             sessions: total.sessions + pass.sessions,
             cache_entries: total.cache_entries + pass.cache_entries,
             history_entries: total.history_entries + pass.history_entries,
+            explore_picks: total.explore_picks + pass.explore_picks,
         });
     assert_eq!(total, SEEDED, "{passes:?}");
     assert_cleaned_up(&db);

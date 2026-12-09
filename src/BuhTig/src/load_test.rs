@@ -407,6 +407,7 @@ impl View {
             View::Home => {
                 calls.push(Call::get("surprise", "/-/api/surprise".to_owned()));
                 calls.push(Call::get("recent", "/-/api/recent".to_owned()));
+                calls.push(Call::get("explore", "/-/api/explore/today".to_owned()));
                 if signed_in {
                     calls.push(Call::get("shortcuts", "/-/api/shortcuts".to_owned()));
                 }

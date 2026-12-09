@@ -103,6 +103,13 @@ encryption_key = "CHANGE-ME"
 # GitHub. In private mode there are none either way.
 # embeds = true
 
+[explore]
+# Owners, and repositories as owner/repo, in any case, that Explore never lists
+# and never picks as the repository of the day, such as
+# ["someone", "acme/internal-tools"]. Explore lists only public repositories
+# whose dashboards were opened here, from the cache, and in private mode none.
+# hidden = []
+
 [log]
 # "debug", "info", "warn" or "error".
 # level = "info"

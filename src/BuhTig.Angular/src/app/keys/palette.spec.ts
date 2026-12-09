@@ -159,7 +159,7 @@ describe('Palette (FR-KEY-01 to 03)', () => {
       ['Dashboards', ['acme/widget', 'octo/cat']],
       ['This dashboard', ['Refresh in 42 s']],
       ['Tabs', ['Go to Issues']],
-      ['Pages', ['Home', 'About', 'Privacy', 'Keyboard shortcuts']],
+      ['Pages', ['Home', 'Explore', 'About', 'Privacy', 'Keyboard shortcuts']],
       ['Account', ['Sign in']],
     ]);
     expect(options()[0].querySelector('.palette-detail')?.textContent).toBe(
@@ -189,6 +189,7 @@ describe('Palette (FR-KEY-01 to 03)', () => {
           'Settings',
           'Your profile',
           'Developer DNA',
+          'Explore',
           'About',
           'Privacy',
           'Keyboard shortcuts',
@@ -197,9 +198,36 @@ describe('Palette (FR-KEY-01 to 03)', () => {
       ['Account', ['Sign out']],
     ]);
     expect(options().map((option) => option.querySelector('.palette-detail')?.textContent)).toEqual(
-      ['Pinned', 'Recently viewed', ...Array(10).fill(undefined)],
+      ['Pinned', 'Recently viewed', ...Array(11).fill(undefined)],
     );
     expect(http.match('/-/api/recent')).toEqual([]);
+  });
+
+  it('offers no Explore where the instance is private (FR-EXPL-06)', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'buhtig-access';
+    meta.content = 'private';
+    document.head.append(meta);
+    try {
+      await open();
+      await recent();
+      expect(groups().find(([group]) => group === 'Pages')).toEqual([
+        'Pages',
+        ['Home', 'About', 'Privacy', 'Keyboard shortcuts'],
+      ]);
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it('leads to Explore (FR-EXPL-01)', async () => {
+    await open();
+    await recent();
+    await type('repository of the day');
+    expect(labels()).toEqual(['Explore']);
+    press('Enter');
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenCalledWith('/-/explore');
   });
 
   it('offers no dashboards when the server cannot say which', async () => {
@@ -212,7 +240,7 @@ describe('Palette (FR-KEY-01 to 03)', () => {
   it('narrows the list as the user types, and says how many it finds', async () => {
     await open();
     await recent('acme/widget');
-    expect(status().textContent).toBe('8 results');
+    expect(status().textContent).toBe('9 results');
     expect(status().classList).toContain('sr');
     // Any word could be an organization's name, which the palette offers last.
     await type('priv');
@@ -231,7 +259,14 @@ describe('Palette (FR-KEY-01 to 03)', () => {
     await open();
     await recent();
     await type('o');
-    expect(labels()).toEqual(['Go to Issues', 'Home', 'About', 'Keyboard shortcuts', 'o']);
+    expect(labels()).toEqual([
+      'Go to Issues',
+      'Home',
+      'Explore',
+      'About',
+      'Keyboard shortcuts',
+      'o',
+    ]);
     expect(activeLabel()).toBe('Go to Issues');
     expect(press('ArrowUp').defaultPrevented).toBe(true);
     await fixture.whenStable();

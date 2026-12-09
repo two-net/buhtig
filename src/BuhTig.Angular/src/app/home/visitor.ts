@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Account } from '../account/account';
+import { TodayRepository } from '../explore/today';
 import { Clock } from '../format/clock';
 import { Icon } from '../icon/icon';
 import { RecentRepository } from '../recent/recent';
@@ -25,12 +26,12 @@ import { DEMO_REVIEW, inDecember, reviewPath } from './review';
  * The visitor's home page (UI-02): BuhTig's wordmark, what it does, and the search box with "Show
  * dashboard", repositories to try that others opened here lately, or, when there are none, a demo
  * on sample data (FR-DEMO-01), and "Surprise me" (FR-SRCH-10), and in December, a year in review
- * to play (FR-HIGH-15). Below, what BuhTig shows, and a footer with About and Privacy, which says that
- * BuhTig is not GitHub's (UI-08).
+ * to play (FR-HIGH-15). Below, the repository of the day (FR-EXPL-03), what BuhTig shows, and a
+ * footer with About and Privacy, which says that BuhTig is not GitHub's (UI-08).
  */
 @Component({
   selector: 'app-visitor-home',
-  imports: [Account, Icon, RouterLink, Search, Surprise, Wordmark],
+  imports: [Account, Icon, RouterLink, Search, Surprise, TodayRepository, Wordmark],
   template: `
     <header class="site-hdr">
       <a class="brandmark" routerLink="/" aria-label="BuhTig home">BuhTig</a>
@@ -67,6 +68,10 @@ import { DEMO_REVIEW, inDecember, reviewPath } from './review';
           </p>
         }
       </section>
+      <!-- Its code comes once the page has shown, apart from the home page's (NFR-PERF-01). -->
+      @defer (on immediate) {
+        <app-today />
+      }
       <section class="features" aria-label="What BuhTig shows">
         @for (feature of FEATURES; track feature.title) {
           <div class="feature">

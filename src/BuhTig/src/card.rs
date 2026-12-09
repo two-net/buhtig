@@ -79,6 +79,10 @@ pub mod refresh;
 mod render;
 mod theme;
 
+// What Explore's link previews say as the cards do (FR-EXPL-07).
+pub(crate) use highlights::weekday;
+pub(crate) use milestone::ordinal;
+
 pub(crate) use render::{HEIGHT, WIDTH};
 
 use std::collections::VecDeque;
@@ -354,7 +358,7 @@ fn listed(parts: &[String]) -> String {
 }
 
 /// `count` with its `one` or `many` noun, as "1 star" or "1,234 stars".
-fn counted(count: u64, one: &str, many: &str) -> String {
+pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
     match count {
         1 => format!("1 {one}"),
         count => format!("{} {many}", grouped(count)),
@@ -1369,7 +1373,7 @@ impl Card {
 }
 
 /// How a card writes a day, such as "1 Dec 2026".
-const DAY: &str = "%-d %b %Y";
+pub(crate) const DAY: &str = "%-d %b %Y";
 
 /// The day of the timestamp `at`, as a card writes it.
 fn day_of(at: &str) -> Option<String> {

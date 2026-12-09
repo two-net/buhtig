@@ -1,0 +1,93 @@
+/* Explore's page (§4.26), with its code. */
+.explore {
+  max-width: 1012px;
+  padding-top: 32px;
+}
+.explore h1 {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.explore-lede {
+  max-width: 68ch;
+  margin-top: 8px;
+  color: var(--fg-muted);
+}
+.explore-today {
+  margin-top: 24px;
+  padding: 16px 20px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.explore-today h2 {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.explore-why {
+  margin-top: 6px;
+  font-size: 16px;
+}
+.explore-today app-explored-row {
+  padding: 12px 0;
+}
+.explore-note {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.explore-list {
+  margin-top: 32px;
+}
+.explore-list .filters {
+  align-items: center;
+  justify-content: space-between;
+}
+.explore-list .seg {
+  flex-wrap: wrap;
+}
+.explore-list .seg label {
+  padding: 4px 12px;
+  font-size: 14px;
+}
+app-explored-row {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+}
+app-explored-row .t {
+  flex: 1;
+  min-width: 0;
+}
+app-explored-row h3 {
+  font-size: 18px;
+}
+app-explored-row .rmeta {
+  margin-top: 8px;
+}
+.explore-as-of {
+  color: var(--fg-muted);
+}
+.explore-skel {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 0 !important;
+}
+.explore-skel .skel.line.lg {
+  width: 40%;
+}
+.explore-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0;
+  color: var(--fg-muted);
+}
+@media (max-width: 560px) {
+  app-explored-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+}

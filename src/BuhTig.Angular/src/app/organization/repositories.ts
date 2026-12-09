@@ -30,7 +30,8 @@ import {
   noMatch,
 } from './messages';
 import { RepositoryRow } from './repository-row';
-import { RepositoryType, Sort, languagesOf, matches, pageOf, pagesAround, sorted } from './table';
+import { pagesAround } from '../widget/pages';
+import { RepositoryType, Sort, languagesOf, matches, pageOf, sorted } from './table';
 import { View, readView, resolveView, sameParams, viewParams, viewQuery } from './view';
 
 /**

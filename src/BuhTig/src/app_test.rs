@@ -579,6 +579,7 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
             "/-/sign-in?return_to=%2Forgs%2Focto%2Fpeople",
         ),
         ("/-/settings", "/-/sign-in?return_to=%2F-%2Fsettings"),
+        ("/-/explore", "/-/sign-in?return_to=%2F-%2Fexplore"),
     ] {
         let answer = served.get(&VISITOR, page).await;
         assert_eq!(
@@ -603,6 +604,8 @@ async fn visitors_in_private_mode_see_only_what_signing_in_needs() {
         "/-/api/surprise/octo",
         "/-/api/surprise/octo/public",
         "/-/api/recent",
+        "/-/api/explore",
+        "/-/api/explore/today",
     ] {
         let answer = served.get(&VISITOR, path).await;
         assert_eq!(answer.status, 401, "{path}: {answer:?}");
@@ -2276,6 +2279,117 @@ async fn what_a_pat_fetched_is_never_a_surprise() {
     assert_eq!(picked().await, ["octo", "octo/public"]);
     let answer = served.get(&VISITOR, "/-/api/surprise/octo/secret").await;
     assert_eq!(answer.status, 404, "{answer:?}");
+}
+
+/// FR-EXPL-01, FR-EXPL-06, FR-DATA-04: Explore lists only what was read without a PAT, picks
+/// the repository of the day from it alone, and asks GitHub nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_pat_fetched_is_never_explored() {
+    let served = serve("public").await;
+    let hubot = served.hubot().await;
+    for viewer in [&hubot, &VISITOR] {
+        for path in [
+            "/-/api/repositories/octo/public",
+            "/-/api/repositories/octo/secret",
+            "/-/api/repositories/octo/inner",
+            "/-/api/repositories/kin/party",
+        ] {
+            served.get(viewer, path).await;
+        }
+    }
+    // Public, but read with a PAT alone, which keeps it to its user.
+    served.get(&hubot, "/-/api/repositories/kin/open").await;
+    let asked = served.stub.urls();
+
+    let listed = served.get(&VISITOR, "/-/api/explore?sort=stars").await;
+    assert_eq!(listed.status, 200, "{listed:?}");
+    let mut names: Vec<String> = listed.json()["repositories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["name"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["kin/party", "octo/public"]);
+
+    // Of those, the one with something to tell: it turned 4 two days ago.
+    let today = served.get(&hubot, "/-/api/explore/today").await;
+    assert_eq!(today.status, 200, "{today:?}");
+    let today = today.json();
+    assert_eq!(today["repository"]["name"], "kin/party");
+    assert_eq!(today["reason"]["milestone"]["kind"], "anniversary");
+    assert_eq!(today["reason"]["milestone"]["years"], 4);
+    assert_eq!(served.stub.urls(), asked);
+}
+
+/// FR-EXPL-05: what the operator hides is neither listed nor picked.
+#[tokio::test(flavor = "multi_thread")]
+async fn operators_may_keep_repositories_off_explore() {
+    let served = serve_with("public", "[explore]\nhidden = [\"KIN/party\"]").await;
+    for path in [
+        "/-/api/repositories/octo/public",
+        "/-/api/repositories/kin/party",
+        "/-/api/repositories/kin/open",
+    ] {
+        served.get(&VISITOR, path).await;
+    }
+    let listed = served.get(&VISITOR, "/-/api/explore?sort=stars").await;
+    let listed = listed.json();
+    let mut names: Vec<&str> = listed["repositories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["kin/open", "octo/public"]);
+    let today = served.get(&VISITOR, "/-/api/explore/today").await.json();
+    assert_ne!(today["repository"]["name"], "kin/party");
+}
+
+/// FR-EXPL-07: Explore's page may be indexed, and is previewed by the repository of the day,
+/// with its summary card.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_explore_page_is_indexed_and_previewed_by_the_repository_of_the_day() {
+    let served = serve("public").await;
+    served.get(&VISITOR, "/-/api/repositories/kin/party").await;
+    let page = served.get(&VISITOR, "/-/explore?sort=stars").await;
+    assert_eq!(page.status, 200, "{page:?}");
+    for tag in [
+        r#"<meta property="og:title" content="Explore what is busy on this BuhTig">"#,
+        r#"<meta property="og:url" content="https://buhtig.example.com/-/explore">"#,
+        r#"<meta property="og:image" content="https://buhtig.example.com/-/card/kin/party?format=png">"#,
+        r#"<meta name="twitter:card" content="summary_large_image">"#,
+    ] {
+        assert!(page.body.contains(tag), "{tag}: {page:?}");
+    }
+    assert!(
+        page.body
+            .contains("Repository of the day: kin/party turned 4 years old on "),
+        "{page:?}"
+    );
+    assert!(!page.body.contains(ui::NOINDEX), "{page:?}");
+    assert!(!page.body.contains(ui::PRIVATE), "{page:?}");
+}
+
+/// FR-EXPL-06: a private instance has no Explore, not even for those signed in, and every
+/// page tells the UI so.
+#[tokio::test(flavor = "multi_thread")]
+async fn private_mode_has_no_explore() {
+    let served = serve("private").await;
+    let mona = served.mona().await;
+    let public = served.get(&mona, "/-/api/repositories/octo/public").await;
+    assert_eq!(public.status, 200, "{public:?}");
+    for path in ["/-/api/explore", "/-/api/explore/today"] {
+        assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
+    }
+    for path in ["/-/explore", "/", "/octo/public"] {
+        let page = served.get(&mona, path).await;
+        assert_eq!(page.status, 200, "{path}: {page:?}");
+        assert!(page.body.contains(ui::PRIVATE), "{path}: {page:?}");
+    }
+    let page = served.get(&mona, "/-/explore").await;
+    assert!(!page.body.contains("og:"), "{page:?}");
 }
 
 /// FR-DATA-04: once visitors, signed-in users and a token user have all looked at

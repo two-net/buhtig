@@ -165,6 +165,10 @@ mod tests {
             "/-/health/../owner/repo",
             "/-/api/surprise",
             "/-/api/recent",
+            // There is no Explore in private mode (FR-EXPL-06).
+            "/-/explore",
+            "/-/api/explore",
+            "/-/api/explore/today",
             "/-/api/users/octocat/repositories",
             "/-/api/organizations/acme/repositories/widget/commit-activity",
             "/-/api/shortcuts",

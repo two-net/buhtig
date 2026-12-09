@@ -220,13 +220,20 @@ let count = 0;
  * some browsers open the sheet only straight from a click. A private resource's Share offers its
  * link alone.
  *
- * The command palette offers to copy the link straight away (FR-KEY-02).
+ * The command palette offers to copy the link straight away (FR-KEY-02), but not of a Share that
+ * shares another page than the one shown, as each of Explore's rows does (FR-EXPL-01).
  */
 @Component({
   selector: 'app-share',
   imports: [Dialog, Icon, ThemeEditor],
   template: `
-    <button type="button" class="btn ghost sm" aria-haspopup="dialog" (click)="show()">
+    <button
+      type="button"
+      class="btn ghost sm"
+      aria-haspopup="dialog"
+      [attr.aria-label]="page() === undefined ? null : heading()"
+      (click)="show()"
+    >
       <app-icon name="share" />{{ SHARE }}
     </button>
     @if (open()) {
@@ -559,6 +566,11 @@ export class Share {
    * (FR-SHARE-18), from its public figures alone; or else, of a public resource, its name.
    */
   readonly line = input<string | undefined>(undefined);
+  /**
+   * The path of the page whose link to share, such as `/Acme/Rocket`, if it is not the page shown,
+   * as of each repository that Explore lists (FR-EXPL-01).
+   */
+  readonly page = input<string | undefined>(undefined);
   /**
    * Told each time the dialog opens, so that the dashboard may then load what its line tells,
    * if no tab has yet.
@@ -981,16 +993,20 @@ export class Share {
 
   constructor() {
     inject(Commands).offer(
-      computed((): Command[] => [
-        {
-          id: 'copy-link',
-          label: COPY_LINK,
-          group: this.compared() ? 'comparison' : 'dashboard',
-          icon: 'link',
-          keywords: ['share', 'url'],
-          run: () => this.copyLink(this.currentLink()),
-        },
-      ]),
+      computed((): Command[] =>
+        this.page() !== undefined
+          ? []
+          : [
+              {
+                id: 'copy-link',
+                label: COPY_LINK,
+                group: this.compared() ? 'comparison' : 'dashboard',
+                icon: 'link',
+                keywords: ['share', 'url'],
+                run: () => this.copyLink(this.currentLink()),
+              },
+            ],
+      ),
     );
 
     // Some browsers open the share sheet only straight from a click, not once a fetch after it
@@ -1198,10 +1214,14 @@ export class Share {
 
   /**
    * The page's own URL, as the address bar has it, with the query of the view that the tab shows,
-   * if it keeps one, and nothing else.
+   * if it keeps one, and nothing else; or the URL of the page it shares, if not the one shown.
    */
   private currentLink(): string {
     const { origin, pathname } = this.document.location;
+    const page = this.page();
+    if (page !== undefined) {
+      return `${origin}${page}`;
+    }
     return `${origin}${pathname}${this.tabView?.query() ?? ''}`;
   }
 

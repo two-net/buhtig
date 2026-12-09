@@ -116,6 +116,19 @@ const MACHINE = toldRepository({ archetype: { kind: 'machine', weeks: 50 }, also
 })
 class ViewHost {}
 
+/** A Share of another page than the one shown, as Explore's rows are. */
+@Component({
+  imports: [Share],
+  template: `<app-share
+    kind="repository"
+    name="Acme/Rocket"
+    card="/acme/rocket"
+    page="/Acme/Rocket"
+  />`,
+  providers: [TabView],
+})
+class PageHost {}
+
 describe('Share', () => {
   let fixture: ComponentFixture<Host>;
 
@@ -269,6 +282,33 @@ describe('Share', () => {
     expect((host.nativeElement as HTMLElement).querySelector('[role="dialog"]')).toBeNull();
     host.destroy();
     expect(TestBed.inject(Commands).list()).toEqual([]);
+  });
+
+  it('shares another page than the one shown, named for it, which the palette does not offer (FR-EXPL-01)', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard({ writeText });
+    fixture.destroy();
+    const host = TestBed.createComponent(PageHost);
+    await host.whenStable();
+    const element = host.nativeElement as HTMLElement;
+    const share = element.querySelector<HTMLButtonElement>('button')!;
+    expect(share.getAttribute('aria-label')).toBe(shareHeading('Acme/Rocket'));
+    expect(TestBed.inject(Commands).list()).toEqual([]);
+    share.click();
+    await host.whenStable();
+    const link = `${location.origin}/Acme/Rocket`;
+    expect(element.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe(link);
+    [...element.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Copy link')!
+      .click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(link));
+    expect(element.querySelector('.share-card img')?.getAttribute('src')).toBe(
+      '/-/card/acme/rocket?theme=light',
+    );
+  });
+
+  it('names its button for the page shown alone by its label', () => {
+    expect(button(SHARE)?.getAttribute('aria-label')).toBeNull();
   });
 
   it('says when the link cannot be copied, so that it is copied by hand (NFR-UX-06)', async () => {

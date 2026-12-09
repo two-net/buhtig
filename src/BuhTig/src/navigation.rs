@@ -581,6 +581,7 @@ mod tests {
             "/-",
             "/-/",
             "/-/about",
+            "/-/explore",
             "/-/settings/x/y",
             "/-/auth/callback",
         ] {

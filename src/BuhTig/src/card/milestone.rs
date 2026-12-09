@@ -76,7 +76,7 @@ fn nouns(figure: Figure) -> (&'static str, &'static str) {
 
 /// `number` as an ordinal, such as "1st", "22nd" or "100th", as the releases widget writes a
 /// milestone release's place (FR-STRK-04).
-pub(super) fn ordinal(number: u64) -> String {
+pub(crate) fn ordinal(number: u64) -> String {
     let suffix = match (number % 10, number % 100) {
         (_, 11..=13) => "th",
         (1, _) => "st",
@@ -158,13 +158,11 @@ async fn repository(
     // count is known: past a page, it is cached apart.
     let releases = match held(listed) {
         Some(list) => {
-            let listed = u64::try_from(list.data.items.len()).unwrap_or(u64::MAX);
             let count = match list.data.truncated {
-                true => held(cache.stored_shared_count(&releases).await)
-                    .map(|count| count.data.max(listed)),
-                false => Some(listed),
+                true => held(cache.stored_shared_count(&releases).await).map(|count| count.data),
+                false => None,
             };
-            count.map_or_else(Vec::new, |count| repositories::numbered(&list.data, count))
+            repositories::listed_releases(&list.data, count)
         }
         None => Vec::new(),
     };

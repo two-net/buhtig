@@ -87,6 +87,14 @@ describe('About', () => {
     ).toBe(false);
   });
 
+  it('says what Explore shows, of this BuhTig alone (FR-EXPL-01)', () => {
+    const main = element().querySelector('main')!;
+    expect(main.querySelector('a[href="/-/explore"]')?.textContent).toBe('Explore');
+    expect(main.textContent?.replace(/\s+/g, ' ')).toContain(
+      'It shows what is busy here, not on GitHub as a whole.',
+    );
+  });
+
   it('offers no playful mode to turn on, as its touches are always there', () => {
     expect(element().querySelectorAll('main input[type="checkbox"]')).toHaveLength(1);
     expect(element().querySelector('main')?.textContent).not.toContain('Playful mode');

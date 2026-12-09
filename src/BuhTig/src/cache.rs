@@ -57,6 +57,10 @@ use crate::{accounts, repositories, session, tokens};
 /// FR-DATA-07: a dashboard may be refreshed at most once a minute.
 const REFRESH_INTERVAL: TimeDelta = TimeDelta::minutes(1);
 
+/// The most entries read by key in one query, or of repositories in one batch, so that
+/// neither a query nor what it brings back grows with the cache.
+const KEYS_AT_ONCE: usize = 500;
+
 /// The time now, which tests set.
 type Clock = dyn Fn() -> DateTimeUtc + Sync;
 
@@ -236,6 +240,18 @@ pub struct Picked {
     pub name: String,
     /// Its primary language, if GitHub names one.
     pub language: Option<String>,
+}
+
+/// A public repository that the shared cache holds, read whole, as Explore lists it
+/// (FR-EXPL-01).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SharedRepository {
+    /// `owner/repo` as its entry is held under, in the case of the path that its dashboard
+    /// was asked for by, which may not be GitHub's: where its summary card is, since a card
+    /// reads its repository by the names in its path (FR-SHARE-03).
+    pub held_as: String,
+    /// The repository as GitHub gave it.
+    pub cached: Cached<Value>,
 }
 
 /// Why a dashboard cannot be refreshed now (FR-DATA-07).
@@ -770,15 +786,25 @@ impl Cache {
     /// safeguard, one that GitHub marks private or internal is never among them, nor is one
     /// whose `visibility` is anything but public.
     pub async fn recent_repositories(&self, limit: usize) -> Result<Vec<Cached<Value>>, DbErr> {
+        let held = self.shared_repositories(limit).await?;
+        Ok(held.into_iter().map(|held| held.cached).collect())
+    }
+
+    /// Up to `limit` of the repositories that the shared cache holds, as
+    /// [`Cache::recent_repositories`] tells them, with the names that each is held under: what
+    /// Explore lists (FR-EXPL-01).
+    pub async fn shared_repositories(&self, limit: usize) -> Result<Vec<SharedRepository>, DbErr> {
         use cache_entry::Column;
 
-        // More than `limit` at a time, since a few may be the same repository. Each is told
-        // apart here, not in the query, so that only the data of those read is.
-        let batch = u64::try_from(limit.max(1).saturating_mul(4)).unwrap_or(u64::MAX);
-        let mut recent = Vec::new();
+        // More than `limit` at a time, since a few may be the same repository, though never
+        // so many that their data weighs much. Each is told apart here, not in the query, so
+        // that only the data of those read is.
+        let batch = limit.max(1).saturating_mul(4).min(KEYS_AT_ONCE);
+        let batch = u64::try_from(batch).unwrap_or(u64::MAX);
+        let mut held = Vec::new();
         let mut names = HashSet::new();
         let mut offset = 0;
-        while recent.len() < limit {
+        while held.len() < limit {
             let entries = cache_entry::Entity::find()
                 .filter(Column::Scope.eq(Scope::Shared.key()))
                 // `/repos/{owner}/{repo}`, and not what is under it, such as its languages.
@@ -796,11 +822,21 @@ impl Cache {
                 let Some(name) = name.filter(|name| repositories::names(name).is_some()) else {
                     continue;
                 };
+                let held_as = entry
+                    .resource_key
+                    .strip_prefix("/repos/")
+                    .filter(|held_as| repositories::names(held_as).is_some());
+                let Some(held_as) = held_as.map(str::to_owned) else {
+                    continue;
+                };
                 if is_public_repository(&entry.data)
                     && names.insert(name.to_ascii_lowercase())
-                    && recent.len() < limit
+                    && held.len() < limit
                 {
-                    recent.push(cached(entry, None));
+                    held.push(SharedRepository {
+                        held_as,
+                        cached: cached(entry, None),
+                    });
                 }
             }
             if last {
@@ -808,7 +844,113 @@ impl Cache {
             }
             offset = offset.saturating_add(batch);
         }
-        Ok(recent)
+        Ok(held)
+    }
+
+    /// The repository `name`, `owner/repo` in any case, as [`Cache::shared_repositories`]
+    /// tells it, if the shared cache holds it: of the entries held under its names in any
+    /// case, the one that GitHub gave or confirmed last.
+    pub async fn shared_repository(&self, name: &str) -> Result<Option<SharedRepository>, DbErr> {
+        // Here alone, as in `random_organizations`.
+        use sea_orm::sea_query::ExprTrait;
+
+        use cache_entry::Column;
+
+        if repositories::names(name).is_none() {
+            return Ok(None);
+        }
+        let key = format!("/repos/{name}").to_ascii_lowercase();
+        let entries = cache_entry::Entity::find()
+            .filter(Column::Scope.eq(Scope::Shared.key()))
+            .filter(Expr::expr(Func::lower(Expr::col(Column::ResourceKey))).eq(key))
+            .order_by_desc(Column::FetchedAt)
+            .order_by_desc(Column::Id)
+            .all(&self.db)
+            .await?;
+        for entry in entries {
+            let named = entry
+                .data
+                .get("full_name")
+                .and_then(Value::as_str)
+                .is_some_and(|full_name| full_name.eq_ignore_ascii_case(name));
+            let held_as = entry
+                .resource_key
+                .strip_prefix("/repos/")
+                .map(str::to_owned);
+            if let Some(held_as) = held_as
+                && named
+                && is_public_repository(&entry.data)
+            {
+                return Ok(Some(SharedRepository {
+                    held_as,
+                    cached: cached(entry, None),
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Each of `paths` as [`Cache::stored_shared`] reads it, however old, in as few queries as
+    /// can be: `None` for each that the shared cache does not hold. Each path must be asked
+    /// for once.
+    pub async fn stored_shared_each(
+        &self,
+        paths: &[Path],
+    ) -> Result<Vec<Option<Cached<Value>>>, DbErr> {
+        let fetches: Vec<Fetch<'_>> = paths.iter().map(Fetch::One).collect();
+        self.stored_shared_values(&fetches).await
+    }
+
+    /// Each of `paths`, resources that may not exist, as
+    /// [`Cache::stored_shared_optional`] reads one, as [`Cache::stored_shared_each`] reads
+    /// them.
+    pub async fn stored_shared_optional_each(
+        &self,
+        paths: &[Path],
+    ) -> Result<Vec<Option<Cached<Option<Value>>>>, DbErr> {
+        let fetches: Vec<Fetch<'_>> = paths.iter().map(Fetch::Optional).collect();
+        let values = self.stored_shared_values(&fetches).await?;
+        Ok(values
+            .into_iter()
+            .map(|value| value.and_then(|value| read_as(value, value_optional)))
+            .collect())
+    }
+
+    /// Each of `paths`, lists, as [`Cache::stored_shared_list_of`] reads one, as
+    /// [`Cache::stored_shared_each`] reads them.
+    pub async fn stored_shared_list_of_each(
+        &self,
+        paths: &[Path],
+        limit: usize,
+        fields: &[&str],
+    ) -> Result<Vec<Option<Cached<List>>>, DbErr> {
+        let fetches: Vec<Fetch<'_>> = paths
+            .iter()
+            .map(|path| Fetch::List {
+                path,
+                limit,
+                fields,
+            })
+            .collect();
+        let values = self.stored_shared_values(&fetches).await?;
+        Ok(values
+            .into_iter()
+            .map(|value| value.and_then(|value| read_as(value, value_list)))
+            .collect())
+    }
+
+    /// How many items each of `paths` has, as [`Cache::stored_shared_count`] reads it, as
+    /// [`Cache::stored_shared_each`] reads them.
+    pub async fn stored_shared_count_each(
+        &self,
+        paths: &[Path],
+    ) -> Result<Vec<Option<Cached<u64>>>, DbErr> {
+        let fetches: Vec<Fetch<'_>> = paths.iter().map(Fetch::Count).collect();
+        let values = self.stored_shared_values(&fetches).await?;
+        Ok(values
+            .into_iter()
+            .map(|value| value.and_then(|value| read_as(value, |data| data.get("count")?.as_u64())))
+            .collect())
     }
 
     /// One resource, for a dashboard, as the shared cache holds it while it is fresh,
@@ -939,6 +1081,41 @@ impl Cache {
         Ok(entry
             .filter(|entry| !marks_private(&entry.data))
             .map(|entry| cached(entry, None)))
+    }
+
+    /// What the shared cache holds for each of `fetches`, by exact key, as
+    /// [`Cache::stored_shared_value`] reads one, in queries of at most [`KEYS_AT_ONCE`] keys.
+    async fn stored_shared_values(
+        &self,
+        fetches: &[Fetch<'_>],
+    ) -> Result<Vec<Option<Cached<Value>>>, DbErr> {
+        use cache_entry::Column;
+
+        let keys: Vec<String> = fetches.iter().map(Fetch::key).collect();
+        let mut entries = HashMap::new();
+        for chunk in keys.chunks(KEYS_AT_ONCE) {
+            let found = cache_entry::Entity::find()
+                .filter(Column::Scope.eq(Scope::Shared.key()))
+                .filter(Column::ResourceKey.is_in(chunk.iter().map(String::as_str)))
+                .all(&self.db)
+                .await?;
+            entries.extend(
+                found
+                    .into_iter()
+                    .map(|entry| (entry.resource_key.clone(), entry)),
+            );
+        }
+        Ok(fetches
+            .iter()
+            .zip(keys)
+            .map(|(fetch, key)| {
+                entries
+                    .remove(&key)
+                    // As a safeguard, as in `shared_value`.
+                    .filter(|entry| fetch.holds(&entry.data) && !marks_private(&entry.data))
+                    .map(|entry| cached(entry, None))
+            })
+            .collect())
     }
 
     async fn shared(
@@ -3480,6 +3657,139 @@ mod tests {
         assert_eq!(
             names,
             HashSet::from(["owner/repo".to_owned(), "acme/widget".to_owned()])
+        );
+    }
+
+    /// What Explore reads (FR-EXPL-01): the public repositories that the shared cache holds,
+    /// with the names each is held under, and what is under them, by exact key.
+    #[tokio::test]
+    async fn explore_reads_the_shared_cache_alone_by_exact_keys() {
+        let setup = setup().await;
+        let cache = &setup.cache;
+        let store = |scope: Scope, key: &'static str, data: Value, minutes: i64| async move {
+            let pat = scope.user_id().map(|_| setup.alice_pat);
+            cache
+                .store(scope, pat, key, plain(&data), at(minutes))
+                .await;
+        };
+        let shared = |key, data, minutes| store(Scope::Shared, key, data, minutes);
+        shared("/repos/Owner/Repo", json!({"full_name": "owner/repo"}), 0).await;
+        shared("/repos/owner/repo", json!({"full_name": "owner/repo"}), 1).await;
+        shared("/repos/acme/widget", json!({"full_name": "Acme/Widget"}), 2).await;
+        let mine = json!({"full_name": "acme/mine"});
+        store(Scope::User(setup.alice), "/repos/acme/mine", mine, 3).await;
+        let secret = json!({"full_name": "acme/secret", "private": true});
+        shared("/repos/acme/secret", secret, 4).await;
+
+        let held = cache.shared_repositories(10).await.unwrap();
+        let held: Vec<(&str, &str)> = held
+            .iter()
+            .map(|held| {
+                (
+                    held.held_as.as_str(),
+                    held.cached.data["full_name"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            held,
+            [("acme/widget", "Acme/Widget"), ("owner/repo", "owner/repo")]
+        );
+        let one = |name: &'static str| async move {
+            let held = cache.shared_repository(name).await.unwrap();
+            held.map(|held| held.held_as)
+        };
+        assert_eq!(one("ACME/WIDGET").await.as_deref(), Some("acme/widget"));
+        assert_eq!(one("Owner/Repo").await.as_deref(), Some("owner/repo"));
+        for name in ["acme/mine", "acme/secret", "acme/none", "../repo", "acme"] {
+            assert_eq!(one(name).await, None, "{name}");
+        }
+
+        shared(
+            "/repos/Acme/Widget/stats/commit_activity",
+            json!([{"week": 1, "total": 2}]),
+            5,
+        )
+        .await;
+        // What a pattern would match, but not the key.
+        shared(
+            "/repos/Acme/Widget/stats/commit_activityX",
+            json!([{"week": 1, "total": 3}]),
+            5,
+        )
+        .await;
+        shared(
+            "/repos/owner/repo/stats/commit_activity",
+            json!([{"private": true}]),
+            5,
+        )
+        .await;
+        let activity = json!([{"week": 1, "total": 9}]);
+        store(
+            Scope::User(setup.alice),
+            "/repos/acme/mine/stats/commit_activity",
+            activity,
+            5,
+        )
+        .await;
+        let paths: Vec<Path> = ["Acme/Widget", "owner/repo", "acme/mine", "acme/none"]
+            .into_iter()
+            .map(repositories::activity)
+            .collect();
+        let read: Vec<Option<Value>> = cache
+            .stored_shared_each(&paths)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|read| read.map(|read| read.data))
+            .collect();
+        assert_eq!(
+            read,
+            [Some(json!([{"week": 1, "total": 2}])), None, None, None]
+        );
+
+        // Each as its fetch stores it, or not at all.
+        let releases = repositories::releases_path("Acme/Widget");
+        let latest = repositories::latest_release("Acme/Widget");
+        shared("/repos/Acme/Widget/releases count", json!({"count": 3}), 6).await;
+        shared("/repos/owner/repo/releases count", json!({"items": []}), 6).await;
+        shared(
+            "/repos/Acme/Widget/releases limit=100 fields=tag_name",
+            json!({"items": [{"tag_name": "v1"}], "truncated": false}),
+            6,
+        )
+        .await;
+        shared(
+            "/repos/Acme/Widget/releases/latest optional",
+            json!({"found": false}),
+            6,
+        )
+        .await;
+        let other = repositories::releases_path("owner/repo");
+        let counts = cache
+            .stored_shared_count_each(&[releases.clone(), other])
+            .await
+            .unwrap();
+        let counts: Vec<Option<u64>> = counts.into_iter().map(|c| c.map(|c| c.data)).collect();
+        assert_eq!(counts, [Some(3), None]);
+        let lists = cache
+            .stored_shared_list_of_each(std::slice::from_ref(&releases), 100, &["tag_name"])
+            .await
+            .unwrap();
+        assert_eq!(
+            lists[0].as_ref().map(|list| list.data.items.clone()),
+            Some(vec![json!({"tag_name": "v1"})])
+        );
+        // Not with other fields than those it was stored with.
+        let lists = cache
+            .stored_shared_list_of_each(&[releases], 100, &[])
+            .await
+            .unwrap();
+        assert_eq!(lists[0], None);
+        let latest = cache.stored_shared_optional_each(&[latest]).await.unwrap();
+        assert_eq!(
+            latest[0].as_ref().map(|latest| latest.data.clone()),
+            Some(None)
         );
     }
 

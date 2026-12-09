@@ -82,8 +82,8 @@ fn first_start_creates_the_schema_and_a_restart_changes_nothing() {
             "SELECT string_agg(table_name, ' ' ORDER BY table_name) \
              FROM information_schema.tables WHERE table_schema = 'public'"
         ),
-        "cache_entries credentials dna_cards history_entries pins profiles schema_versions \
-         sessions users"
+        "cache_entries credentials dna_cards explore_picks history_entries pins profiles \
+         schema_versions sessions users"
     );
 
     let (_running, log) = start(&db.config);

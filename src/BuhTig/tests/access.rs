@@ -85,6 +85,8 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         "/-/api/organizations/acme",
         "/-/api/accounts/acme",
         "/-/api/surprise",
+        "/-/api/explore",
+        "/-/api/explore/today",
         "/-/api/shortcuts",
         "/-/api/me/dna",
         "/-/api/me/dna/card?format=png",

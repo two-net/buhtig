@@ -16,7 +16,7 @@
 use std::time::Duration;
 
 use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
-use sea_orm::sea_query::prelude::chrono::{DateTime, TimeDelta};
+use sea_orm::sea_query::prelude::chrono::{DateTime, Days, TimeDelta};
 use sea_orm::sea_query::{Expr, ExprTrait, Func, Order, Query, WindowStatement};
 use sea_orm::{
     ColumnTrait, Condition, DatabaseConnection, DbErr, DeleteMany, EntityTrait, IsolationLevel,
@@ -27,7 +27,8 @@ use tokio::time::MissedTickBehavior;
 use tracing::{debug, error, info};
 
 use crate::db;
-use crate::entity::{cache_entry, history_entry, session};
+use crate::entity::{cache_entry, explore_pick, history_entry, session};
+use crate::explore;
 
 /// FR-DB-08: at least hourly.
 const INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -45,6 +46,7 @@ pub enum Outcome {
         sessions: u64,
         cache_entries: u64,
         history_entries: u64,
+        explore_picks: u64,
     },
     /// Another BuhTig process is doing housekeeping.
     Skipped,
@@ -72,16 +74,17 @@ fn report(result: Result<Outcome, DbErr>) {
             sessions,
             cache_entries,
             history_entries,
+            explore_picks,
         }) => {
-            if sessions + cache_entries + history_entries > 0 {
+            if sessions + cache_entries + history_entries + explore_picks > 0 {
                 info!(
                     sessions,
-                    cache_entries, history_entries, "housekeeping finished"
+                    cache_entries, history_entries, explore_picks, "housekeeping finished"
                 );
             } else {
                 debug!(
                     sessions,
-                    cache_entries, history_entries, "housekeeping finished"
+                    cache_entries, history_entries, explore_picks, "housekeeping finished"
                 );
             }
         }
@@ -118,11 +121,13 @@ pub async fn run(
         None => 0,
     };
     let history_entries = surplus_history().exec(&txn).await?.rows_affected;
+    let explore_picks = old_picks(now).exec(&txn).await?.rows_affected;
     txn.commit().await?;
     Ok(Outcome::Deleted {
         sessions,
         cache_entries,
         history_entries,
+        explore_picks,
     })
 }
 
@@ -182,6 +187,15 @@ fn surplus_history() -> DeleteMany<history_entry::Entity> {
     history_entry::Entity::delete_many().filter(
         Expr::tuple([Expr::col(Column::Id), Expr::col(Column::LastViewedAt)]).in_subquery(surplus),
     )
+}
+
+/// The repositories of the day of days more than [`explore::KEPT_DAYS`] before the day of
+/// `now`, which no longer keep them from being picked again (FR-EXPL-03).
+fn old_picks(now: DateTimeUtc) -> DeleteMany<explore_pick::Entity> {
+    let kept = Days::new(u64::try_from(explore::KEPT_DAYS).unwrap_or(0));
+    let today = now.date_naive();
+    let cutoff = today.checked_sub_days(kept).unwrap_or(today);
+    explore_pick::Entity::delete_many().filter(explore_pick::Column::Day.lt(cutoff))
 }
 
 /// The time `age` before `now`, or `None` if that is before 1970. Nothing BuhTig stores
@@ -273,6 +287,15 @@ mod tests {
             ..settings()
         };
         assert!(old_cache_entries(now(), &forever).is_none());
+    }
+
+    /// FR-EXPL-03: the repositories of the day of the 30 days before today are kept.
+    #[test]
+    fn repositories_of_the_day_are_deleted_after_30_days() {
+        assert_eq!(
+            sql(old_picks(now())),
+            r#"DELETE FROM "explore_picks" WHERE "explore_picks"."day" < '2026-09-20'"#
+        );
     }
 
     #[test]

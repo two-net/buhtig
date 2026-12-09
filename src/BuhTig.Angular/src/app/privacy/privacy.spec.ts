@@ -73,6 +73,15 @@ describe('Privacy', () => {
     );
   });
 
+  it('says what Explore shows and keeps (FR-EXPL-01, FR-EXPL-03, FR-EXPL-05)', async () => {
+    const shown = await page();
+    const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');
+    expect(shown.querySelector('main a[href="/-/explore"]')?.textContent).toBe('Explore');
+    expect(text).toContain('It lists repositories, never who opened them, and counts no views.');
+    expect(text).toContain("keeps the name of each day's repository for 30 days");
+    expect(text).toContain('a private BuhTig has no Explore at all');
+  });
+
   it("says that the demo's sample data is made up in the browser, and sent to no one (FR-DEMO-03)", async () => {
     const shown = await page();
     const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');

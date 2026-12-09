@@ -4,7 +4,8 @@ import { Router } from '@angular/router';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
-import { DEVELOPER_DNA, YOUR_PROFILE } from '../messages';
+import { exploreOffered } from '../explore/offered';
+import { DEVELOPER_DNA, EXPLORE, YOUR_PROFILE } from '../messages';
 import { LOAD_PAGE } from '../preload/preload';
 import { Recent } from '../recent/recent';
 import { KINDS, problemMessage, resourceName } from '../search/messages';
@@ -146,6 +147,19 @@ export class Palette {
               icon: 'sparkle',
               keywords: ['archetype', 'card', 'personality'],
               run: goTo('/-/me/dna'),
+            } satisfies Command,
+          ]
+        : []),
+      // A private instance has no Explore (FR-EXPL-06).
+      ...(exploreOffered(this.document)
+        ? [
+            {
+              id: 'explore',
+              label: EXPLORE,
+              group: 'pages',
+              icon: 'pulse',
+              keywords: ['repository of the day', 'busy', 'releases', 'stars'],
+              run: goTo('/-/explore'),
             } satisfies Command,
           ]
         : []),

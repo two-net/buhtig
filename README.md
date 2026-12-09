@@ -241,6 +241,15 @@ tone, such as `/owner/repo?tone=roast`, even for someone who has not turned it o
 image of the lines, drawn in the browser, to copy or download with its alt text. Link previews,
 cards and badges never show the lines.
 
+Explore, at `/-/explore`, lists the public repositories that people opened on the instance: by
+their commits in the last 4 weeks, by their releases and milestones of the last 30 days, or by
+their stars, in one language or all, each with its Share. Each day it picks one of them as the
+repository of the day, the same for everyone, and says why it is worth a look, such as a round
+number of stars just passed or a release last week. The visitor's home page shows it below the
+search box, and the signed-in home page beside the dashboards. Explore shows what is busy on the
+instance, from what it has cached however long ago, never what trends on GitHub, and it asks
+GitHub for nothing.
+
 BuhTig works by keyboard alone. ⌘K, or Ctrl+K off Apple's systems, opens a command palette on
 any page: type a GitHub URL or `owner/repo` to open its dashboard, or a word to find one of your
 pins or your history, a tab of the dashboard shown, Refresh, Pin, Copy link, Open on GitHub, or
@@ -368,6 +377,13 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   dashboards were opened on this instance lately, and the visitor's home page suggests the
   first 3 to try. They come from the shared cache alone, never from data fetched with a
   personal access token, and BuhTig asks GitHub nothing for them. The Privacy page says so.
+- **Explore:** in public mode, `/-/explore` lists the public repositories of the shared cache,
+  up to the 2,000 read last, and the database keeps the name of each day's repository of the
+  day for 30 days, so that it stays the same all day, for everyone, and is not picked again soon.
+  It lists repositories, never who opened them, and counts no views. To keep a repository, or
+  all of an owner's, off Explore and the repository of the day, list it in the config file, as
+  `[explore] hidden = ["owner/repo", "owner"]`, whatever its case. Private instances have no
+  Explore.
 - **Deleting data:** in Settings, once they confirm, signed-in users can delete everything
   BuhTig keeps of theirs: their account, sessions, credentials, the data cached with their
   token or for their Developer DNA and profile, their history, their pins, the DNA card they
@@ -453,7 +469,8 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   someone opened the dashboard within `cache.ttl`. A link to a comparison unfurls with both
   names, and the comparison's card as its image, if both of its dashboards would. A link to
   Highlights, or to their year in review, unfurls with their own card as its image while there
-  is one, and with the dashboard's otherwise. Previews
+  is one, and with the dashboard's otherwise. A link to Explore unfurls with the repository of
+  the day, why it is worth a look, and its card, and search engines may index it. Previews
   show only public data from the shared cache, and BuhTig never asks GitHub for one. In
   private mode, links have no preview.
 - **Motion:** the UI animates, but keeps still for anyone whose browser asks for reduced
