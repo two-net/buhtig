@@ -27,7 +27,9 @@ mod compare;
 mod dna;
 mod highlights;
 mod milestone;
+mod profile;
 
+use std::borrow::Cow;
 use std::fmt::Write;
 
 use super::render::{DISPLAY, Face, HEIGHT, REGULAR, SEMIBOLD, TEXT, WIDTH, WORDMARK};
@@ -74,6 +76,14 @@ mod icons {
         &["M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9M12 8v4.2l3 1.8"];
     pub const CALENDAR: &[&str] = &["M4 6.5h16v13.5H4zM4 10.5h16M8.5 4v4M15.5 4v4"];
     pub const UP: &[&str] = &["M7 14l5-5 5 5"];
+    pub const EYE: &[&str] = &[
+        "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z",
+        "M9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0",
+    ];
+    pub const LOCATION: &[&str] = &[
+        "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z",
+        "M9.7 10a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0",
+    ];
     pub const CLOCK: &[&str] = &[
         "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0",
         "M12 7.5V12l3 2",
@@ -275,7 +285,7 @@ struct Content<'a> {
     /// What the card is of, as a large card's top right says.
     kind: &'static str,
     title: Title<'a>,
-    description: Option<&'a str>,
+    description: Option<Cow<'a, str>>,
     figures: Vec<Figure>,
     below: Option<Below<'a>>,
 }
@@ -326,6 +336,8 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         }
         // Large or as a trading card, and still, as its query asks.
         Subject::Dna(dna) => return dna::source(card, dna, palette, layout),
+        // Large and still alone, as its query asks.
+        Subject::Profile(year) => profile::content(year),
     };
     // A dashboard's card comes in no portrait, which its query cannot ask for.
     let layout = match layout {
@@ -361,7 +373,7 @@ pub(super) fn source(card: &Card, palette: Palette, layout: Layout, animated: bo
         Title::MutedFirst(muted, name) => svg.title(muted, name, title_width),
         Title::MutedLast(name, muted) => svg.title_then_muted(name, muted, title_width),
     }
-    svg.description(content.description);
+    svg.description(content.description.as_deref());
     svg.figures(content.figures);
     match content.below {
         Some(Below::Chart(label, weeks)) => {
@@ -411,7 +423,7 @@ fn repository_content(repository: &Repository) -> Content<'_> {
     Content {
         kind: REPOSITORY,
         title: Title::MutedFirst(format!("{}/", repository.owner), &repository.repo),
-        description: repository.description.as_deref(),
+        description: repository.description.as_deref().map(Cow::Borrowed),
         figures,
         below,
     }
@@ -450,7 +462,7 @@ fn organization_content(organization: &Organization) -> Content<'_> {
     Content {
         kind: ORGANIZATION,
         title,
-        description: organization.description.as_deref(),
+        description: organization.description.as_deref().map(Cow::Borrowed),
         figures,
         below: (!top.is_empty()).then_some(Below::Pills(MOST_STARRED, top)),
     }

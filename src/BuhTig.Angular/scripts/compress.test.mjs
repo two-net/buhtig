@@ -153,6 +153,9 @@ test('only the chunks of the modules named load on demand', () => {
   assert.ok(!isOnDemand('animated.js'));
   assert.ok(!isOnDemand('chunk-animated.js'));
   assert.ok(!isOnDemand('review-AbCd1234.js'));
+  // A profile's pages load as they are opened, never ahead of need (FR-PROF-01).
+  assert.ok(isOnDemand('profile-AbCd1234.js'));
+  assert.ok(!isOnDemand('profiles-AbCd1234.js'));
   assert.ok(isOnDemand('review-AbCd1234.js', ['review']));
 });
 

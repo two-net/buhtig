@@ -1,0 +1,166 @@
+/*
+ * A profile's page (§4.25), its user's own and one published: its heading, with the opt-in to
+ * count private contributions, the year in the manner of Highlights, its passport, and the switch
+ * that publishes it.
+ */
+.profile {
+  display: grid;
+  gap: 16px;
+  padding-top: 24px;
+}
+.profile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 32px;
+}
+.profile-head h1 {
+  margin-bottom: 8px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.profile-head .help {
+  margin: 0 0 4px;
+}
+.profile-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.profile-private {
+  max-width: 44ch;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.profile-private .help {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.profile-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profile-skel {
+  height: 480px;
+  margin-top: 16px;
+  border-radius: 6px;
+}
+
+/* The switch that publishes a profile (FR-PROF-09): on, it is filled. */
+.profile-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg-muted);
+  cursor: pointer;
+}
+.switch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+  transition: transform 0.15s ease;
+}
+.switch[aria-checked='true'] {
+  border-color: var(--accent-emph);
+  background: var(--accent-emph);
+}
+.switch[aria-checked='true'] .knob {
+  background: var(--bg);
+  transform: translateX(18px);
+}
+.switch:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.profile-publish .help app-icon {
+  margin-right: 6px;
+  vertical-align: -2px;
+  --icon: 14px;
+}
+.profile-publish h3.share-label {
+  margin: 8px 0 0;
+}
+
+/*
+ * The passport (FR-PROF-06): a stamp for each repository, in rows that wrap, each tilted and
+ * inked as its name says, with its words upright on it.
+ */
+.passport {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.stamp {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 12px 12px 60px;
+  border: 2px dashed color-mix(in srgb, var(--ink) 55%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.stamp-art {
+  position: absolute;
+  top: 12px;
+  left: 10px;
+  width: 40px;
+  height: 40px;
+  transform: rotate(var(--tilt));
+}
+.stamp-art path {
+  fill: color-mix(in srgb, var(--ink) 18%, transparent);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-dasharray: 5 2;
+}
+.stamp-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stamp-day {
+  color: var(--fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.stamp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.passport + .row {
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch .knob {
+    transition: none;
+  }
+}

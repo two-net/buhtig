@@ -1170,8 +1170,8 @@ mod tests {
     }
 
     /// Signs `profile` in on two browsers, and gives them a PAT, data cached with it and
-    /// without it, for their DNA, a history entry, a pin and a shared DNA card. Returns the
-    /// cookies of both browsers, and the user's ID.
+    /// without it, for their DNA, a history entry, a pin, a shared DNA card and a published
+    /// profile. Returns the cookies of both browsers, and the user's ID.
     async fn everything_of(
         db: &DatabaseConnection,
         sessions: &Sessions,
@@ -1179,10 +1179,11 @@ mod tests {
     ) -> (HeaderValue, HeaderValue, i64) {
         use crate::entity::cache_entry::{self, Scope};
         use crate::entity::credential::PatType;
-        use crate::entity::{ResourceKind, dna_card, history_entry, pin};
+        use crate::entity::{ResourceKind, dna_card, history_entry, pin, profile as published};
         use sea_orm::ActiveModelTrait;
 
         let github_id = profile.github_id;
+        let login = profile.login.clone();
         let here = sessions
             .sign_in(profile.clone(), &token("gho_x"), &HeaderMap::new())
             .await
@@ -1228,7 +1229,7 @@ mod tests {
         // Their public DNA, read with what they signed in with (FR-DNA-04).
         cache_entry::ActiveModel {
             scope: Set(scope.key()),
-            resource_key: Set("graphql dna shape=dna-public-1".to_owned()),
+            resource_key: Set("graphql activity shape=activity-public-1".to_owned()),
             user_id: Set(scope.user_id()),
             credential_id: Set(None),
             data: Set(json!({ "viewer": {} })),
@@ -1272,13 +1273,25 @@ mod tests {
         .insert(db)
         .await
         .unwrap();
+        published::ActiveModel {
+            user_id: Set(user_id),
+            login_key: Set(login.to_lowercase()),
+            login: Set(login),
+            snapshot: Set(json!({ "v": 1 })),
+            published_at: Set(at(0)),
+            updated_at: Set(at(0)),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
         (here, elsewhere, user_id)
     }
 
     /// How many rows of the user `user_id` each table holds: users, sessions, credentials,
-    /// cache entries, history entries, pins and shared DNA cards.
-    async fn rows_of(db: &DatabaseConnection, user_id: i64) -> [usize; 7] {
-        use crate::entity::{cache_entry, dna_card, history_entry, pin};
+    /// cache entries, history entries, pins, shared DNA cards and published profiles.
+    async fn rows_of(db: &DatabaseConnection, user_id: i64) -> [usize; 8] {
+        use crate::entity::{cache_entry, dna_card, history_entry, pin, profile};
 
         [
             user::Entity::find_by_id(user_id)
@@ -1322,6 +1335,12 @@ mod tests {
                 .await
                 .unwrap()
                 .len(),
+            profile::Entity::find()
+                .filter(profile::Column::UserId.eq(user_id))
+                .all(db)
+                .await
+                .unwrap()
+                .len(),
         ]
     }
 
@@ -1354,9 +1373,9 @@ mod tests {
                 .unwrap()
                 .len()
         };
-        assert_eq!(rows_of(&db, mona_id).await, [1, 2, 2, 2, 1, 1, 1]);
+        assert_eq!(rows_of(&db, mona_id).await, [1, 2, 2, 2, 1, 1, 1, 1]);
         let bobs = rows_of(&db, bob_id).await;
-        assert_eq!(bobs, [1, 2, 2, 2, 1, 1, 1]);
+        assert_eq!(bobs, [1, 2, 2, 2, 1, 1, 1, 1]);
         let delete = async |headers| delete(Extension(sessions.clone()), headers).await;
 
         // A visitor has no one to delete.
@@ -1368,7 +1387,7 @@ mod tests {
                 String::new()
             )
         );
-        assert_eq!(rows_of(&db, mona_id).await, [1, 2, 2, 2, 1, 1, 1]);
+        assert_eq!(rows_of(&db, mona_id).await, [1, 2, 2, 2, 1, 1, 1, 1]);
 
         // FR-PERS-04, DR-04: all of Mona's goes, and the browser forgets her session.
         let response = delete(carrying(&here)).await;
@@ -1377,7 +1396,7 @@ mod tests {
             parts(response).await,
             (StatusCode::NO_CONTENT, "no-store".to_owned(), String::new())
         );
-        assert_eq!(rows_of(&db, mona_id).await, [0; 7]);
+        assert_eq!(rows_of(&db, mona_id).await, [0; 8]);
         // Bob's and the shared cache stay.
         assert_eq!(rows_of(&db, bob_id).await, bobs);
         assert_eq!(shared().await, 1);
@@ -1403,6 +1422,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_ne!(again.id, mona_id);
-        assert_eq!(rows_of(&db, again.id).await, [1, 1, 1, 0, 0, 0, 0]);
+        assert_eq!(rows_of(&db, again.id).await, [1, 1, 1, 0, 0, 0, 0, 0]);
     }
 }

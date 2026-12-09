@@ -92,6 +92,19 @@ describe('Privacy', () => {
     expect(text).toContain('until you stop sharing it or delete your data');
   });
 
+  it('says what a profile keeps, and what a published one shows (FR-PROF-08, FR-PROF-09)', async () => {
+    const shown = await page();
+    const text = shown.querySelector('main')?.textContent?.replace(/\s+/g, ' ');
+    expect(text).toContain('Your profile. If you open your profile');
+    expect(text).toContain('Only you are shown it, unless you publish it.');
+    expect(text).toContain(
+      'Your published profile. If you publish your profile, what it shows of your public ' +
+        'activity alone',
+    );
+    expect(text).toContain('until you stop publishing it or delete your data');
+    expect(shown.querySelector('main a[href="/-/me"]')?.textContent).toBe('your profile');
+  });
+
   it('says where to delete it all, and where to revoke access on GitHub (FR-PERS-04)', async () => {
     const links = [...(await page()).querySelectorAll('main a')].map((link) => [
       link.textContent?.trim(),

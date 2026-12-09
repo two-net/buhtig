@@ -54,6 +54,7 @@ describe('Comparisons (FR-COMP-01)', () => {
     http.match('/-/api/session');
     http.match('/-/api/shortcuts');
     http.match((request) => request.url.startsWith('/-/api/users/'));
+    http.match((request) => request.url.startsWith('/-/api/u/'));
     http.match(isPart);
     http.verify();
   });

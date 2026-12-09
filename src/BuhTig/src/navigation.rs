@@ -188,7 +188,10 @@ impl Tab {
     /// Whether the tab is a year in review, a dashboard's Highlights told as a story, whose
     /// page loads its code at once (FR-HIGH-10).
     pub fn is_review(self) -> bool {
-        matches!(self, Tab::HighlightsReview | Tab::OrganizationHighlightsReview)
+        matches!(
+            self,
+            Tab::HighlightsReview | Tab::OrganizationHighlightsReview
+        )
     }
 
     /// The name of the code that the tab's page loads at once, besides its dashboard's, as the
@@ -640,7 +643,10 @@ mod tests {
         }
         for (path, tab) in [
             ("/orgs/Acme/insights", Tab::OrganizationHighlights),
-            ("/orgs/Acme/insights/review", Tab::OrganizationHighlightsReview),
+            (
+                "/orgs/Acme/insights/review",
+                Tab::OrganizationHighlightsReview,
+            ),
             ("/orgs/Acme/repositories", Tab::Repositories),
             ("/orgs/Acme/people", Tab::People),
             ("/orgs/Acme/universe", Tab::OrganizationUniverse),
@@ -661,7 +667,10 @@ mod tests {
         for (tab, highlights) in [
             (Tab::Highlights, Some(Tab::Highlights)),
             (Tab::HighlightsReview, Some(Tab::Highlights)),
-            (Tab::OrganizationHighlights, Some(Tab::OrganizationHighlights)),
+            (
+                Tab::OrganizationHighlights,
+                Some(Tab::OrganizationHighlights),
+            ),
             (
                 Tab::OrganizationHighlightsReview,
                 Some(Tab::OrganizationHighlights),
@@ -674,7 +683,10 @@ mod tests {
             assert_eq!(tab.highlights(), highlights, "{tab:?}");
             assert_eq!(
                 tab.is_review(),
-                matches!(tab, Tab::HighlightsReview | Tab::OrganizationHighlightsReview),
+                matches!(
+                    tab,
+                    Tab::HighlightsReview | Tab::OrganizationHighlightsReview
+                ),
                 "{tab:?}"
             );
         }

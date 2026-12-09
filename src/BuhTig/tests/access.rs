@@ -63,6 +63,8 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         ),
         ("/acme", "/-/sign-in?return_to=%2Facme"),
         ("/-/settings", "/-/sign-in?return_to=%2F-%2Fsettings"),
+        ("/-/me", "/-/sign-in?return_to=%2F-%2Fme"),
+        ("/-/u/mona", "/-/sign-in?return_to=%2F-%2Fu%2Fmona"),
         (
             "/-/compare/o/r...p/s",
             "/-/sign-in?return_to=%2F-%2Fcompare%2Fo%2Fr...p%2Fs",
@@ -87,6 +89,9 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         "/-/api/me/dna",
         "/-/api/me/dna/card?format=png",
         "/-/api/dna/AAAAAAAAAAAAAAAAAAAAAA",
+        "/-/api/me/profile",
+        "/-/api/me/profile/card?format=png",
+        "/-/api/u/mona",
     ] {
         let response = running.get(path);
         assert_status(&response, 401);
@@ -102,6 +107,8 @@ fn private_mode_lets_visitors_reach_only_what_signing_in_needs() {
         "DELETE /-/api/user",
         "PUT /-/api/me/dna/share",
         "DELETE /-/api/me/dna/share",
+        "PUT /-/api/me/profile/publish",
+        "DELETE /-/api/me/profile/publish",
     ] {
         let response = send(&running, request);
         assert_status(&response, 401);
@@ -174,6 +181,8 @@ fn public_mode_lets_visitors_view_dashboards() {
         "DELETE /-/api/history",
         "DELETE /-/api/user",
         "DELETE /-/api/me/dna/share",
+        "PUT /-/api/me/profile/publish",
+        "DELETE /-/api/me/profile/publish",
     ] {
         let response = send(&running, request);
         assert_status(&response, 401);
@@ -182,10 +191,19 @@ fn public_mode_lets_visitors_view_dashboards() {
     let shortcuts = running.get("/-/api/shortcuts");
     assert_status(&shortcuts, 401);
     assert_eq!(body(&shortcuts), "");
-    // A Developer DNA is only ever a signed-in user's own (FR-DNA-01).
-    for path in ["/-/api/me/dna", "/-/api/me/dna/card"] {
+    // A Developer DNA and a profile are only ever a signed-in user's own (FR-DNA-01,
+    // FR-PROF-01), and a profile no one published is not found (FR-PROF-10).
+    for path in [
+        "/-/api/me/dna",
+        "/-/api/me/dna/card",
+        "/-/api/me/profile",
+        "/-/api/me/profile/card",
+    ] {
         let response = running.get(path);
         assert_status(&response, 401);
         assert_eq!(body(&response), "", "{path}");
+    }
+    for path in ["/-/api/u/mona", "/-/card/-/u/mona"] {
+        assert_status(&running.get(path), 404);
     }
 }

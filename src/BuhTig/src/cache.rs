@@ -313,9 +313,9 @@ impl Fetch<'_> {
     /// after it if only those members of each item are kept, or
     /// `/orgs/org/public_members count` for how many items a list has, or
     /// `/repos/owner/repo/stats/contributors shape=weeks-52` for what a [`Shape`] keeps of a
-    /// resource, or `graphql dna shape=dna-public-1` for what one keeps of a GraphQL query.
-    /// A path has no spaces, since they are percent-encoded, and starts with `/`, so the
-    /// kinds of key cannot meet.
+    /// resource, or `graphql activity shape=activity-public-1` for what one keeps of a
+    /// GraphQL query. A path has no spaces, since they are percent-encoded, and starts with
+    /// `/`, so the kinds of key cannot meet.
     ///
     /// A GraphQL query's variables are left out of its key, so that an entry stays one as
     /// they move with the day, as the period of the last 52 weeks does: its shape tells

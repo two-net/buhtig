@@ -43,6 +43,10 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         "/-/dna/AAAAAAAAAAAAAAAAAAAAAA",
         "/-/api/dna/AAAAAAAAAAAAAAAAAAAAAA",
         "/-/card/-/dna/AAAAAAAAAAAAAAAAAAAAAA?format=png",
+        "/-/me",
+        "/-/u/mona",
+        "/-/api/u/mona",
+        "/-/card/-/u/mona?format=png",
         "/-/api/session",
         "/-/health",
     ] {
@@ -66,7 +70,7 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
         .iter()
         .filter(|line| line.contains("handled request"))
         .collect();
-    assert_eq!(requests.len(), 21, "{log:#?}");
+    assert_eq!(requests.len(), 25, "{log:#?}");
     for line in requests {
         assert!(!line.contains("ref="), "{line}");
         assert!(!line.contains("tone="), "{line}");
@@ -78,7 +82,8 @@ fn visitors_leave_nothing_behind_but_the_request_log() {
             &database,
             "SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM sessions) \
              + (SELECT count(*) FROM credentials) + (SELECT count(*) FROM history_entries) \
-             + (SELECT count(*) FROM pins) + (SELECT count(*) FROM dna_cards)",
+             + (SELECT count(*) FROM pins) + (SELECT count(*) FROM dna_cards) \
+             + (SELECT count(*) FROM profiles)",
         ),
         "0"
     );

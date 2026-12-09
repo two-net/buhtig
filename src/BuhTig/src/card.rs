@@ -60,8 +60,11 @@
 //! `/-/api/me/dna/card`, and may share, at `/-/card/-/dna/{slug}`, from what it showed when they
 //! shared it ([`crate::dna`]). It comes large or, with `?layout=card`, 750 by 1050 pixels, a
 //! trading card's proportions, in a frame and one of BuhTig's themes, still, as an SVG or a
-//! PNG ([`dna`]). It is drawn apart from the others, by [`DnaImages`], in private mode too,
-//! where only its user sees it.
+//! PNG ([`dna`]). So has a profile (FR-SHARE-23), at `/-/api/me/profile/card`, and once its
+//! user publishes it, at `/-/card/-/u/{login}`, from what was published ([`crate::profile`]),
+//! large, in one of BuhTig's themes, still, as an SVG or a PNG ([`profile`]). Both are drawn
+//! apart from the others, by [`UserImages`], in private mode too, where only their users see
+//! them.
 //!
 //! Public repositories' [`badge`]s, which other sites show, are drawn here too, alike.
 
@@ -71,6 +74,7 @@ mod dna;
 mod draw;
 mod highlights;
 mod milestone;
+mod profile;
 pub mod refresh;
 mod render;
 mod theme;
@@ -104,6 +108,7 @@ use render::drawable;
 use theme::{Asked, Palette};
 
 pub use dna::{DnaCard, Frame};
+pub use profile::ProfileCard;
 
 /// Where cards are, before their dashboard's path.
 const PREFIX: &str = "/-/card";
@@ -117,13 +122,14 @@ const MEMO: usize = 64;
 /// How many of the cards last drawn in colors of a reader's own are kept, apart from those.
 const CUSTOM_MEMO: usize = 16;
 
-/// How many Developer DNA cards are kept once drawn, apart from the others (FR-SHARE-22).
-const DNA_MEMO: usize = 16;
+/// How many cards of users' own activity, of Developer DNAs and profiles, are kept once
+/// drawn, apart from the others (FR-SHARE-22, FR-SHARE-23).
+const USER_MEMO: usize = 16;
 
-/// How long those who fetch a shared Developer DNA card may keep it, in seconds: briefly, and
-/// not while they fetch it again, so that one that its user stops sharing is soon gone
-/// (FR-SHARE-22).
-const DNA_MAX_AGE: u64 = 5 * 60;
+/// How long those who fetch a shared Developer DNA card, or a published profile's, may keep
+/// it, in seconds: briefly, and not while they fetch it again, so that one that its user
+/// stops sharing is soon gone (FR-SHARE-22, FR-SHARE-23).
+const SHARED_MAX_AGE: u64 = 5 * 60;
 
 /// The longest that those who fetch a card or a badge may keep it, if `cache.ttl` is
 /// longer.
@@ -526,6 +532,8 @@ enum Subject {
     OrganizationPersonality(Box<archetype::OrganizationPersonality>),
     /// A user's Developer DNA (FR-SHARE-22).
     Dna(Box<DnaCard>),
+    /// A user's profile (FR-SHARE-23).
+    Profile(Box<ProfileCard>),
 }
 
 /// What a repository's card shows, with the names as GitHub spells them, of which only
@@ -1137,38 +1145,82 @@ pub(crate) fn dna_preview(card: &DnaCard) -> (String, String, String) {
     dna::preview(card)
 }
 
-/// Developer DNA cards (FR-SHARE-22), drawn as other cards are, but apart from them, since
-/// they are in private mode too, where there are no others, for their users' own previews.
-pub struct DnaImages {
+/// What a link preview says of the page of the profile that `card` shows, once its user
+/// publishes it: its title, its description, and its image's alternative text (FR-SHARE-23).
+pub(crate) fn profile_preview(card: &ProfileCard) -> (String, String, String) {
+    profile::preview(card)
+}
+
+/// Cards of users' own activity, of Developer DNAs (FR-SHARE-22) and profiles (FR-SHARE-23),
+/// drawn as other cards are, but apart from them, since they are in private mode too, where
+/// there are no others, for their users' own previews.
+pub struct UserImages {
     /// Where BuhTig is reached, where a card's viewers may make their own.
     public_url: Url,
     drawer: Drawer<(Card, Look), Drawn>,
 }
 
-/// How a Developer DNA card is served: to its user alone, as their preview, or to whoever has
-/// its link, once they share it.
+/// How a card of a user's own activity is served: to its user alone, as their preview, or to
+/// whoever has its link, once they share it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Audience {
     Owner,
     Shared,
 }
 
-impl DnaImages {
-    pub fn new(public_url: Url) -> DnaImages {
-        DnaImages {
+impl UserImages {
+    pub fn new(public_url: Url) -> UserImages {
+        UserImages {
             public_url,
-            // None in colors of a reader's own, which a DNA card never is in, but a memo of
+            // None in colors of a reader's own, which these cards never are in, but a memo of
             // none would keep all.
-            drawer: Drawer::new(DNA_MEMO, 1),
+            drawer: Drawer::new(USER_MEMO, 1),
         }
     }
 
-    /// `card`, as of `when`, drawn in BuhTig's `theme`, as an image of `format` in `layout`,
-    /// for `audience`: 404 if there is no such theme. Its user's preview is kept by no one,
-    /// and a shared card briefly, by anyone, though no search engine is to index it.
-    pub async fn serve(
+    /// The Developer DNA card `card`, as of `when`, drawn in BuhTig's `theme`, as an image of
+    /// `format` in `layout`, for `audience`, as [`UserImages::serve`] serves it. It says that
+    /// its viewers may make their own at `/-/me/dna`.
+    pub async fn dna(
         &self,
         card: DnaCard,
+        when: DateTimeUtc,
+        theme: &str,
+        format: Format,
+        layout: Layout,
+        audience: Audience,
+    ) -> Response {
+        let subject = Subject::Dna(Box::new(card));
+        self.serve(subject, "/-/me/dna", when, theme, format, layout, audience)
+            .await
+    }
+
+    /// The profile card `card`, as of `when`, drawn large in BuhTig's `theme`, as an image of
+    /// `format`, for `audience`, as [`UserImages::serve`] serves it. It says where the profile
+    /// is published, at `/-/u/{login}`.
+    pub async fn profile(
+        &self,
+        card: ProfileCard,
+        when: DateTimeUtc,
+        theme: &str,
+        format: Format,
+        audience: Audience,
+    ) -> Response {
+        let path = format!("/-/u/{}", card.login);
+        let subject = Subject::Profile(Box::new(card));
+        self.serve(subject, &path, when, theme, format, Layout::Large, audience)
+            .await
+    }
+
+    /// The card of `subject`, at `path` on BuhTig, as of `when`, drawn in BuhTig's `theme`, as
+    /// an image of `format` in `layout`, for `audience`: 404 if there is no such theme. Its
+    /// user's preview is kept by no one, and a shared card briefly, by anyone, though no
+    /// search engine is to index it.
+    #[expect(clippy::too_many_arguments, reason = "each says how the card is drawn")]
+    async fn serve(
+        &self,
+        subject: Subject,
+        path: &str,
         when: DateTimeUtc,
         theme: &str,
         format: Format,
@@ -1185,8 +1237,8 @@ impl DnaImages {
             .map(|port| format!(":{port}"))
             .unwrap_or_default();
         let card = Card {
-            subject: Subject::Dna(Box::new(card)),
-            address: format!("{host}{port}/-/me/dna"),
+            subject,
+            address: format!("{host}{port}{path}"),
             day: when.format(DAY).to_string(),
         };
         let look = Look {
@@ -1203,7 +1255,7 @@ impl DnaImages {
         let Drawn { image, policy } = match drawn {
             Ok(drawn) => drawn,
             Err(error) => {
-                error!("cannot draw a Developer DNA card: {error}");
+                error!("cannot draw a card of a user's own activity: {error}");
                 return status(StatusCode::INTERNAL_SERVER_ERROR);
             }
         };
@@ -1216,7 +1268,7 @@ impl DnaImages {
             Audience::Shared => {
                 headers.insert(
                     header::CACHE_CONTROL,
-                    HeaderValue::from_str(&format!("public, max-age={DNA_MAX_AGE}"))
+                    HeaderValue::from_str(&format!("public, max-age={SHARED_MAX_AGE}"))
                         .expect("a header value"),
                 );
                 headers.insert("x-robots-tag", HeaderValue::from_static("noindex"));
@@ -1311,6 +1363,7 @@ impl Card {
                 archetype::organization_alt(personality)
             }
             Subject::Dna(card) => dna::alt(card),
+            Subject::Profile(card) => profile::alt(card),
         }
     }
 }

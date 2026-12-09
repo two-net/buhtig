@@ -1221,7 +1221,7 @@ pub(crate) fn busiest_weekday(weekdays: &[u64; 7]) -> Option<(usize, u64)> {
 
 /// The longest run of weeks in a row with commits, the latest of those as long, as
 /// [`highlights`] tells it, or `null` if no week had any.
-fn longest_run(weeks: &[Week]) -> Value {
+pub(crate) fn longest_run(weeks: &[Week]) -> Value {
     let mut longest: Option<(&Week, &Week, usize)> = None;
     let mut run: Option<(&Week, usize)> = None;
     let mut previous: Option<&Week> = None;

@@ -152,7 +152,8 @@ export function unpinned(name: string): string {
 export const DELETION_PURPOSE =
   'You can delete everything BuhTig keeps about you: your account here, your sign-ins on every ' +
   'browser, the access GitHub gave BuhTig when you signed in, your token and the data BuhTig ' +
-  'read with it, your history, your pins, and your Developer DNA and the card of it you share. ' +
+  'read with it, your history, your pins, your Developer DNA and the card of it you share, and ' +
+  'your profile and what you publish of it. ' +
   "You'll be signed out everywhere. If you sign in " +
   'again later, you start afresh.';
 

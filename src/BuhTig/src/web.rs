@@ -39,6 +39,7 @@ use crate::health::{self, Health};
 use crate::navigation::{self, Dashboard};
 use crate::organizations;
 use crate::preview::Previews;
+use crate::profile::{self, Profiles};
 use crate::recent;
 use crate::repositories;
 use crate::security::{self, Security};
@@ -68,6 +69,13 @@ struct Pages {
 /// The page of the signed-in user's Developer DNA (§4.24), whose code it preloads.
 const DNA: &str = "/-/me/dna";
 
+/// The page of the signed-in user's profile (§4.25), whose code it preloads, as a published
+/// profile's page does.
+const PROFILE: &str = "/-/me";
+
+/// What the path of a published profile's page starts with, before its login (FR-PROF-10).
+const PUBLISHED: &str = "/-/u/";
+
 /// Every request may carry a session, so each has the [`Sessions`] at hand, to tell who
 /// it comes from. In private mode, a gate in front of every route lets visitors through
 /// only to what signing in needs ([`access`]). In front of that is what [`guard`] puts
@@ -89,6 +97,7 @@ pub fn router(
     tokens: Arc<Tokens>,
     shortcuts: Arc<Shortcuts>,
     dna: Arc<Dna>,
+    profiles: Arc<Profiles>,
     animations: bool,
     embeds: bool,
 ) -> Router {
@@ -304,6 +313,28 @@ pub fn router(
         )
         .route("/-/card/-/dna/{slug}", get(dna::image).with_state(dna))
         .route(
+            "/-/api/me/profile",
+            get(profile::own).with_state(profiles.clone()),
+        )
+        .route(
+            "/-/api/me/profile/card",
+            get(profile::card).with_state(profiles.clone()),
+        )
+        .route(
+            "/-/api/me/profile/publish",
+            put(profile::publish)
+                .delete(profile::unpublish)
+                .with_state(profiles.clone()),
+        )
+        .route(
+            "/-/api/u/{login}",
+            get(profile::shown).with_state(profiles.clone()),
+        )
+        .route(
+            "/-/card/-/u/{login}",
+            get(profile::image).with_state(profiles),
+        )
+        .route(
             "/-/api/surprise",
             get(surprise::pick).with_state(cache.clone()),
         )
@@ -398,12 +429,17 @@ async fn page(State(pages): State<Pages>, uri: Uri, headers: HeaderMap) -> Respo
             }
         }
         None if uri.path() == DNA => ui::dashboard_preload::<Ui>(&["dna"]),
+        // Both pages of profiles come in one chunk.
+        None if uri.path() == PROFILE || uri.path().starts_with(PUBLISHED) => {
+            ui::dashboard_preload::<Ui>(&["profile"])
+        }
         None => navigation::comparison_at(uri.path())
             .and_then(|_| ui::dashboard_preload::<Ui>(&["compare"])),
     };
     let tags = preview.map(|preview| preview.tags());
-    // A shared Developer DNA card's page, whatever it shows (FR-SHARE-22).
-    let noindex = uri.path().starts_with("/-/dna/");
+    // A shared Developer DNA card's page, whatever it shows (FR-SHARE-22), and a published
+    // profile's, which is listed nowhere (FR-PROF-10).
+    let noindex = uri.path().starts_with("/-/dna/") || uri.path().starts_with(PUBLISHED);
     let head = head(preload, tags, pages.animations, pages.embeds, noindex);
     ui::app::<Ui>(head.as_deref())
 }

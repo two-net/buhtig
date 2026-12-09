@@ -4,7 +4,7 @@ import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { avatarOf } from '../avatar/avatar';
-import { NO_USER_REPOSITORIES, OPEN_A_REPOSITORY, userAccount } from './messages';
+import { NO_USER_REPOSITORIES, OPEN_A_REPOSITORY, seeYear, userAccount } from './messages';
 import { UserAccount } from './user-account';
 
 @Component({
@@ -29,8 +29,16 @@ describe('UserAccount', () => {
   });
 
   afterEach(() => {
+    unpublished();
     http.verify();
   });
+
+  /** Answers that no profile is published, for each that is asked for. */
+  function unpublished(): void {
+    for (const request of http.match((request) => request.url.startsWith('/-/api/u/'))) {
+      request.flush(null, { status: 404, statusText: 'Not Found' });
+    }
+  }
 
   const element = () => fixture.nativeElement as HTMLElement;
   const heading = () => element().querySelector('h1')!.textContent?.trim();
@@ -69,6 +77,25 @@ describe('UserAccount', () => {
     expect([again.textContent?.trim(), again.getAttribute('href')]).toEqual(['Search again', '/']);
   });
 
+  it('links to the profile that the user published, if they did (FR-PROF-10)', async () => {
+    const asked = http.expectOne('/-/api/u/mona');
+    expect(asked.request.method).toBe('HEAD');
+    asked.flush(null);
+    await answer('mona', { repositories: [] });
+    const link = element().querySelector('a.btn.primary')!;
+    expect([link.textContent?.trim(), link.getAttribute('href')]).toEqual([
+      seeYear('mona'),
+      '/-/u/mona',
+    ]);
+    expect(seeYear('mona')).toBe("See mona's year on GitHub");
+  });
+
+  it('offers no profile that the user did not publish', async () => {
+    unpublished();
+    await answer('mona', { repositories: [] });
+    expect(element().querySelector('a.btn.primary')).toBeNull();
+  });
+
   it('leaves out what names no repository', async () => {
     await answer('mona', {
       repositories: [
@@ -94,9 +121,11 @@ describe('UserAccount', () => {
 
   it('asks about another user as the name changes, and forgets the first', async () => {
     const first = http.expectOne('/-/api/users/mona/repositories');
+    const profile = http.expectOne('/-/api/u/mona');
     fixture.componentInstance.login.set('octocat');
     await fixture.whenStable();
     expect(first.cancelled).toBe(true);
+    expect(profile.cancelled).toBe(true);
     expect(heading()).toBe(userAccount('octocat'));
     await answer('octocat', { repositories: [{ name: 'octocat/hello-world' }] });
     expect(chips()).toEqual([['octocat/hello-world', '/octocat/hello-world']]);

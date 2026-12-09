@@ -15,7 +15,7 @@
 //!
 //! Only the server tells a DNA, by [`rules`], and the browser words it, as the card does.
 
-mod read;
+pub(crate) mod read;
 pub(crate) mod rules;
 mod share;
 
@@ -23,17 +23,17 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, RawQuery, State};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::Response;
 use sea_orm::DatabaseConnection;
 use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
 use sea_orm::sea_query::prelude::chrono::SecondsFormat;
 use serde_json::{Value, json};
 use tracing::{error, warn};
-use url::Url;
 
-use crate::cache::{Cache, Using, Viewer};
-use crate::card::{Audience, DnaCard, DnaImages, Format, Frame, Layout, is_theme};
+use crate::activity;
+use crate::cache::{Cache, Viewer};
+use crate::card::{Audience, DnaCard, Format, Frame, Layout, UserImages, is_theme};
 use crate::repositories::{data, respond, stale, status};
 use share::{Shared, Snapshot};
 
@@ -50,19 +50,24 @@ const THEME: &str = "light";
 pub struct Dna {
     cache: Arc<Cache>,
     db: DatabaseConnection,
-    images: DnaImages,
+    images: Arc<UserImages>,
     /// Whether cards may be shared: not in private mode.
     sharing: bool,
 }
 
 impl Dna {
-    /// DNAs of what `cache` reads, whose cards say that viewers may make their own at
-    /// `public_url`, and may be shared if `sharing`.
-    pub fn new(cache: Arc<Cache>, db: DatabaseConnection, public_url: Url, sharing: bool) -> Dna {
+    /// DNAs of what `cache` reads, whose cards `images` draws, and which may be shared if
+    /// `sharing`.
+    pub fn new(
+        cache: Arc<Cache>,
+        db: DatabaseConnection,
+        images: Arc<UserImages>,
+        sharing: bool,
+    ) -> Dna {
         Dna {
             cache,
             db,
-            images: DnaImages::new(public_url),
+            images,
             sharing,
         }
     }
@@ -70,29 +75,10 @@ impl Dna {
     /// The DNA of the signed-in `viewer`, as `ask` asks for it, or the response that says why
     /// there is none.
     async fn read(&self, viewer: &Viewer, ask: Ask) -> Result<Reading, Response> {
-        let using = match ask.private {
-            true => Using::Pat,
-            false => Using::SignIn,
-        };
         let now = ChronoUtc::now();
-        let (from, _) = read::period(now);
-        let variables = read::variables(now, ask.private);
-        let shape = match ask.private {
-            true => read::PRIVATE,
-            false => read::PUBLIC,
-        };
-        let answer = self
-            .cache
-            .own_graphql(viewer, using, PAGE, read::QUERY, &variables, shape)
-            .await;
-        // Private work is read with a valid PAT alone.
-        let Some(answer) = answer else {
-            return Err(match viewer.user_id() {
-                Some(_) => token("none"),
-                None => status(StatusCode::UNAUTHORIZED),
-            });
-        };
-        let cached = data(answer).map_err(|code| failed(code, ask.private))?;
+        let (from, _) = activity::period(now);
+        let activity::Read { cached, using } =
+            activity::read(&self.cache, viewer, ask.private, PAGE).await?;
         let Some(mut told) = read::told(&cached.data, from) else {
             warn!("GitHub answered a Developer DNA's query with no viewer");
             return Err(status(StatusCode::BAD_GATEWAY));
@@ -118,7 +104,7 @@ impl Dna {
                     as_of = as_of.min(events.fetched_at);
                 }
                 Err(StatusCode::UNAUTHORIZED) => {
-                    return Err(failed(StatusCode::UNAUTHORIZED, ask.private));
+                    return Err(activity::failed(StatusCode::UNAUTHORIZED, ask.private));
                 }
                 Err(code) => warn!(%code, "cannot read when a user pushed, for their DNA"),
             }
@@ -279,29 +265,6 @@ impl Reading {
     }
 }
 
-/// The response for a DNA that could not be read with private work, `kind` saying why: 409
-/// with `{"token": "none"}` when the user has no valid PAT, or `{"token": "rejected"}` when
-/// GitHub rejects it, which is then marked invalid (FR-PAT-07). Never 401, which would sign
-/// them out.
-fn token(kind: &str) -> Response {
-    (
-        StatusCode::CONFLICT,
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({ "token": kind })),
-    )
-        .into_response()
-}
-
-/// The response for a DNA that could not be read, as [`data`] says why: 401 when GitHub
-/// rejected the credential the user signed in with, who is then signed out, and 409 when it
-/// rejected their PAT.
-fn failed(code: StatusCode, private: bool) -> Response {
-    match (code, private) {
-        (StatusCode::UNAUTHORIZED, true) => token("rejected"),
-        (code, _) => status(code),
-    }
-}
-
 /// `GET /-/api/me/dna?offset=…&private=…`: the signed-in user's DNA, and what it comes from,
 /// with their pushes told in the time zone `offset` minutes ahead of UTC, and of their
 /// private work too if `private=1`, which needs a valid PAT. 401 for a visitor, 400 for an
@@ -356,7 +319,7 @@ pub async fn card(
     };
     let card = reading.card(look.frame);
     dna.images
-        .serve(
+        .dna(
             card,
             reading.as_of,
             &look.theme,
@@ -493,7 +456,7 @@ pub async fn image(
         Ok(Some(shared)) => {
             let when = shared.snapshot.as_of;
             dna.images
-                .serve(
+                .dna(
                     shared.card(),
                     when,
                     &shared.theme,

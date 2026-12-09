@@ -125,14 +125,16 @@ fn github() -> Arc<Stub> {
     })
 }
 
-/// What GitHub answers the Developer DNA's query of `login`, with private work too if
-/// `private`: 52 weeks with a contribution each, and 30 commits to a repository of their own,
-/// and to `octo/secret` 70 more, which is private.
+/// What GitHub answers the query of `login`'s own activity, for their Developer DNA and their
+/// profile, with private work too if `private`: 52 weeks with a contribution each, and 30
+/// commits to a repository of their own, `tool`, from 10 weeks ago, with 12 stars and a
+/// release 20 days ago, and to `octo/secret` 70 more, which is private, from 20 weeks ago.
 fn dna(login: &str, private: bool) -> Value {
     let week = json!({"contributionDays": [
         {"weekday": 0, "contributionCount": 0},
         {"weekday": 1, "contributionCount": 1},
     ]});
+    let ago = |days: i64| (ChronoUtc::now() - TimeDelta::days(days)).to_rfc3339();
     let repository = |name: &str, owner: &str, secret: bool| {
         json!({
             "nameWithOwner": format!("{owner}/{name}"),
@@ -141,6 +143,7 @@ fn dna(login: &str, private: bool) -> Value {
             "primaryLanguage": {"name": "Rust"},
         })
     };
+    let tool = format!("{login}/tool");
     json!({
         "viewer": {
             "login": login,
@@ -148,9 +151,9 @@ fn dna(login: &str, private: bool) -> Value {
                 "restrictedContributionsCount": if private { 0 } else { 70 },
                 "contributionCalendar": {"weeks": vec![week; 52]},
                 "commitContributionsByRepository": [
-                    {"contributions": {"totalCount": 30},
+                    {"contributions": {"totalCount": 30, "nodes": [{"occurredAt": ago(70)}]},
                      "repository": repository("tool", login, false)},
-                    {"contributions": {"totalCount": 70},
+                    {"contributions": {"totalCount": 70, "nodes": [{"occurredAt": ago(140)}]},
                      "repository": repository("secret", "octo", true)},
                 ],
                 "issueContributionsByRepository": [],
@@ -158,8 +161,20 @@ fn dna(login: &str, private: bool) -> Value {
                 "pullRequestReviewContributionsByRepository": [],
                 "pullRequestContributions": {"nodes": []},
             },
-            "repositories": {"nodes": []},
-            "starred": {"nodes": []},
+            "repositories": {"nodes": [
+                {"nameWithOwner": tool, "isPrivate": false, "createdAt": ago(400),
+                 "pushedAt": ago(2), "releases": {"nodes": [
+                    {"isDraft": false, "publishedAt": ago(20), "tagName": "v1.0.0"},
+                 ]}},
+                {"nameWithOwner": format!("{login}/hidden"), "isPrivate": true,
+                 "createdAt": ago(400), "pushedAt": ago(2), "releases": {"nodes": [
+                    {"isDraft": false, "publishedAt": ago(10), "tagName": "v0.1.0-secret"},
+                 ]}},
+            ]},
+            "starred": {"totalCount": 1, "nodes": [
+                {"nameWithOwner": tool, "isPrivate": false, "stargazerCount": 12,
+                 "primaryLanguage": {"name": "Rust"}},
+            ]},
         },
     })
 }
@@ -478,7 +493,7 @@ fn body_for(method: &Method) -> Option<Value> {
 }
 
 /// What only signed-in users may ask for or do (FR-ACC-02), whatever the mode.
-const SIGNED_IN_ONLY: [(Method, &str); 12] = [
+const SIGNED_IN_ONLY: [(Method, &str); 16] = [
     (Method::GET, "/-/api/shortcuts"),
     (Method::DELETE, "/-/api/history"),
     (Method::PUT, "/-/api/pins"),
@@ -491,6 +506,10 @@ const SIGNED_IN_ONLY: [(Method, &str); 12] = [
     (Method::GET, "/-/api/me/dna/card"),
     (Method::PUT, "/-/api/me/dna/share"),
     (Method::DELETE, "/-/api/me/dna/share"),
+    (Method::GET, "/-/api/me/profile"),
+    (Method::GET, "/-/api/me/profile/card"),
+    (Method::PUT, "/-/api/me/profile/publish"),
+    (Method::DELETE, "/-/api/me/profile/publish"),
 ];
 
 /// FR-ACC-02, FR-ACC-04 and FR-DATA-02: in public mode, visitors see public dashboards,
@@ -1585,7 +1604,7 @@ async fn a_developer_dna_is_its_users_own() {
              OR resource_key LIKE '/users/%' ORDER BY resource_key"
         ),
         "/users/mona/events/public limit=300 fields=type,created_at|t|t\n\
-         graphql dna shape=dna-public-1|t|t"
+         graphql activity shape=activity-public-1|t|t"
     );
 
     for (asked, status) in [
@@ -1624,7 +1643,8 @@ async fn a_developer_dna_is_its_users_own() {
                 (SELECT id FROM users WHERE login = 'hubot') ORDER BY resource_key";
     assert_eq!(
         served.psql(keys),
-        "graphql dna shape=dna-private-1|f\ngraphql dna shape=dna-public-1|t"
+        "graphql activity shape=activity-private-1|f\n\
+         graphql activity shape=activity-public-1|t"
     );
     // The card of either, for Hubot alone.
     let card = served
@@ -1660,7 +1680,10 @@ async fn a_developer_dna_is_its_users_own() {
         .send(&hubot, Method::DELETE, "/-/api/token", None)
         .await;
     assert_eq!(removed.status, 204, "{removed:?}");
-    assert_eq!(served.psql(keys), "graphql dna shape=dna-public-1|t");
+    assert_eq!(
+        served.psql(keys),
+        "graphql activity shape=activity-public-1|t"
+    );
     assert_eq!(served.psql("SELECT count(*) FROM dna_cards"), "1");
     let gone = served.get(&hubot, "/-/api/me/dna?private=1").await;
     assert_eq!((gone.status, gone.json()), (409, json!({"token": "none"})));
@@ -1848,6 +1871,260 @@ async fn in_private_mode_no_dna_card_is_shared() {
         "/-/api/dna/AAAAAAAAAAAAAAAAAAAAAA",
         "/-/card/-/dna/AAAAAAAAAAAAAAAAAAAAAA",
     ] {
+        assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
+        assert_ne!(served.get(&VISITOR, path).await.status, 200, "{path}");
+    }
+}
+
+/// FR-PROF-01 to FR-PROF-08: a profile is its user's own, of their public work, read as their
+/// Developer DNA is, from the same entry of their own cache, unless a token user asks for
+/// their private work, which its figures then count but its lists never name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_is_its_users_own() {
+    let served = serve("public").await;
+    let mona = served.mona().await;
+
+    let profile = served.get(&mona, "/-/api/me/profile").await;
+    assert_eq!(profile.status, 200, "{profile:?}");
+    let profile = profile.json();
+    let year = &profile["year"];
+    assert_eq!(year["login"], "mona");
+    assert_eq!(year["weeks"].as_array().unwrap().len(), 52);
+    assert_eq!(year["longest_run"]["weeks"], 52);
+    assert_eq!(year["totals"]["contributions"], 52);
+    assert_eq!(year["totals"]["commits"], 30);
+    assert_eq!(year["totals"]["releases"], 1);
+    assert_eq!(year["totals"]["repositories"], 1);
+    assert_eq!(year["languages"], json!([{"name": "Rust", "commits": 30}]));
+    assert_eq!(
+        year["owned"],
+        json!([{"name": "mona/tool", "language": "Rust", "stars": 12}])
+    );
+    assert_eq!(year["contributed"], json!([]));
+    assert_eq!(year["releases"][0]["tag"], "v1.0.0");
+    let first = (ChronoUtc::now() - TimeDelta::days(70))
+        .date_naive()
+        .to_string();
+    assert_eq!(
+        year["stamps"],
+        json!([{"name": "mona/tool", "language": "Rust", "first": first,
+                "contributions": 30, "own": true}])
+    );
+    assert_eq!(profile["private"], false);
+    assert_eq!(profile["restricted"], 70);
+    assert_eq!(profile["publishing"], true);
+    assert_eq!(profile["published"], Value::Null);
+    // Nothing private, though GitHub gave it.
+    let said = profile.to_string();
+    assert!(
+        !said.contains("secret") && !said.contains("hidden"),
+        "{said}"
+    );
+    let monas = format!("Bearer {MONAS_SIGN_IN}");
+    assert_eq!(served.credentials_for("/graphql"), [monas.as_str()]);
+    // Her Developer DNA reads what her profile did, and asks GitHub for no more of it.
+    let dna = served.get(&mona, "/-/api/me/dna").await;
+    assert_eq!(dna.status, 200, "{dna:?}");
+    assert_eq!(served.credentials_for("/graphql").len(), 1);
+    assert_eq!(
+        served.psql(
+            "SELECT resource_key, credential_id IS NULL FROM cache_entries \
+             WHERE resource_key LIKE 'graphql%'"
+        ),
+        "graphql activity shape=activity-public-1|t"
+    );
+    for (asked, status) in [("private=yes", 400), ("private=1", 409)] {
+        let answer = served
+            .get(&mona, &format!("/-/api/me/profile?{asked}"))
+            .await;
+        assert_eq!(answer.status, status, "{asked}: {answer:?}");
+    }
+
+    // Her card, as she would publish it, for her alone.
+    let card = served
+        .get(&mona, "/-/api/me/profile/card?theme=dark&t=1")
+        .await;
+    assert_eq!(card.status, 200, "{card:?}");
+    assert!(
+        card.body.contains("Profile card of mona on GitHub"),
+        "{card:?}"
+    );
+    let wrong = served
+        .get(&mona, "/-/api/me/profile/card?theme=00ff00")
+        .await;
+    assert_eq!(wrong.status, 400);
+
+    // Hubot's private work counts, with his PAT, but no list names it.
+    let hubot = served.hubot().await;
+    let private = served.get(&hubot, "/-/api/me/profile?private=1").await;
+    assert_eq!(private.status, 200, "{private:?}");
+    let private = private.json();
+    assert_eq!(private["private"], true);
+    assert_eq!(private["year"]["totals"]["commits"], 100);
+    assert_eq!(private["year"]["totals"]["releases"], 2);
+    assert_eq!(private["year"]["stamps"].as_array().unwrap().len(), 1);
+    for list in ["owned", "contributed", "releases", "stamps"] {
+        let named = private["year"][list].to_string();
+        assert!(
+            !named.contains("secret") && !named.contains("hidden"),
+            "{list}: {named}"
+        );
+    }
+    assert_eq!(
+        served.credentials_for("/graphql")[1],
+        format!("Bearer {HUBOTS_PAT}")
+    );
+}
+
+/// FR-PROF-09, FR-PROF-10, FR-SHARE-23 and FR-PERS-04: a published profile shows anyone what
+/// its user's profile tells of their public work, and nothing more, and no one is to index
+/// it. It is brought up to date as they open their own, is found by their login alone, and
+/// is not found once they stop publishing it or delete their data.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_published_profile_lasts_until_its_user_unpublishes_it() {
+    let served = serve("public").await;
+    let mona = served.mona().await;
+
+    // Not found until she publishes it.
+    for path in ["/-/api/u/mona", "/-/card/-/u/mona"] {
+        assert_eq!(served.image(path).await.status, 404, "{path}");
+    }
+    let page = served.get(&VISITOR, "/-/u/mona").await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains(ui::NOINDEX), "{page:?}");
+    assert!(!page.body.contains("og:title"), "{page:?}");
+
+    let published = served
+        .send(&mona, Method::PUT, "/-/api/me/profile/publish", None)
+        .await;
+    assert_eq!(published.status, 200, "{published:?}");
+    let published = published.json();
+    assert_eq!(published["path"], "/-/u/mona");
+    let as_of = published["as_of"].as_str().unwrap().to_owned();
+    assert_eq!(
+        served.get(&mona, "/-/api/me/profile").await.json()["published"]["path"],
+        "/-/u/mona"
+    );
+
+    // What anyone sees, at her login, whatever its case.
+    let shown = served.image("/-/api/u/MONA").await;
+    assert_eq!(shown.status, 200, "{shown:?}");
+    assert_eq!(shown.headers["x-robots-tag"], "noindex");
+    let what: Value = serde_json::from_slice(&shown.bytes).unwrap();
+    assert_eq!(what["year"]["login"], "mona");
+    assert_eq!(what["year"]["totals"]["commits"], 30);
+    assert_eq!(what["as_of"], as_of.as_str());
+    let said = what.to_string();
+    for private in ["secret", "hidden", "restricted", "partial"] {
+        assert!(!said.contains(private), "{private}: {said}");
+    }
+    let image = served.image("/-/card/-/u/mona?format=png").await;
+    assert_eq!(image.status, 200, "{image:?}");
+    assert_eq!(image.content_type.as_deref(), Some("image/png"));
+    assert_eq!(image.cache_control.as_deref(), Some("public, max-age=300"));
+    assert_eq!(image.headers["x-robots-tag"], "noindex");
+    for asked in ["theme=neon", "layout=portrait", "animate=1", "t=1"] {
+        let image = served.image(&format!("/-/card/-/u/mona?{asked}")).await;
+        assert_eq!(image.status, 400, "{asked}: {image:?}");
+    }
+    let page = served.get(&VISITOR, "/-/u/mona").await;
+    assert!(page.body.contains(ui::NOINDEX), "{page:?}");
+    assert!(
+        page.body
+            .contains(r#"<meta property="og:title" content="mona&#39;s year on GitHub">"#),
+        "{page:?}"
+    );
+    assert!(page.body.contains("/-/card/-/u/mona?format=png"));
+
+    // Brought up to date once she opens her own and it is read anew, past `cache.ttl`.
+    let aged = "UPDATE cache_entries SET fetched_at = fetched_at - interval '1 hour', \
+                expires_at = expires_at - interval '1 hour'";
+    served.psql(aged);
+    let own = served.get(&mona, "/-/api/me/profile").await.json();
+    assert_eq!(served.credentials_for("/graphql").len(), 2);
+    let newer = own["published"]["as_of"].as_str().unwrap().to_owned();
+    assert!(newer > as_of, "{newer} after {as_of}");
+    let what: Value = serde_json::from_slice(&served.image("/-/api/u/mona").await.bytes).unwrap();
+    assert_eq!(what["as_of"], newer.as_str());
+
+    // Hubot's is of his public work, though he sees his private work on his own.
+    let hubot = served.hubot().await;
+    let published = served
+        .send(&hubot, Method::PUT, "/-/api/me/profile/publish", None)
+        .await;
+    assert_eq!(published.status, 200, "{published:?}");
+    served.psql(aged);
+    let private = served
+        .get(&hubot, "/-/api/me/profile?private=1")
+        .await
+        .json();
+    assert_eq!(private["year"]["totals"]["commits"], 100);
+    let what: Value = serde_json::from_slice(&served.image("/-/api/u/hubot").await.bytes).unwrap();
+    assert_eq!(what["year"]["totals"]["commits"], 30);
+    assert_eq!(what["as_of"], published.json()["as_of"]);
+
+    // Not at her old login once she is known by another.
+    served.psql("UPDATE users SET login = 'mona2' WHERE login = 'mona'");
+    assert_eq!(served.image("/-/api/u/mona").await.status, 404);
+    served.psql("UPDATE users SET login = 'mona' WHERE login = 'mona2'");
+    assert_eq!(served.image("/-/api/u/mona").await.status, 200);
+
+    // No longer published, at once.
+    let stopped = served
+        .send(&mona, Method::DELETE, "/-/api/me/profile/publish", None)
+        .await;
+    assert_eq!(stopped.status, 204, "{stopped:?}");
+    for path in ["/-/api/u/mona", "/-/card/-/u/mona"] {
+        assert_eq!(served.image(path).await.status, 404, "{path}");
+    }
+    assert_eq!(
+        served.get(&mona, "/-/api/me/profile").await.json()["published"],
+        Value::Null
+    );
+    assert!(
+        !served
+            .get(&VISITOR, "/-/u/mona")
+            .await
+            .body
+            .contains("og:title")
+    );
+
+    // Published anew, and gone with the rest of her data.
+    let anew = served
+        .send(&mona, Method::PUT, "/-/api/me/profile/publish", None)
+        .await;
+    assert_eq!(anew.status, 200, "{anew:?}");
+    assert_eq!(served.image("/-/api/u/mona").await.status, 200);
+    let deleted = served
+        .send(&mona, Method::DELETE, "/-/api/user", Some(json!({})))
+        .await;
+    assert_eq!(deleted.status, 204, "{deleted:?}");
+    assert_eq!(served.image("/-/api/u/mona").await.status, 404);
+    assert_eq!(
+        served.psql("SELECT count(*) FROM profiles WHERE login = 'mona'"),
+        "0"
+    );
+}
+
+/// FR-PROF-09: in private mode, a signed-in user has their profile and its card, but
+/// publishes nothing, and no one sees any.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_private_mode_no_profile_is_published() {
+    let served = serve("private").await;
+    let mona = served.mona().await;
+    let profile = served.get(&mona, "/-/api/me/profile").await;
+    assert_eq!(profile.status, 200, "{profile:?}");
+    assert_eq!(profile.json()["publishing"], false);
+    let card = served.get(&mona, "/-/api/me/profile/card?format=png").await;
+    assert_eq!(card.status, 200, "{card:?}");
+    for method in [Method::PUT, Method::DELETE] {
+        let answer = served
+            .send(&mona, method.clone(), "/-/api/me/profile/publish", None)
+            .await;
+        assert_eq!(answer.status, 404, "{method}: {answer:?}");
+    }
+    assert_eq!(served.psql("SELECT count(*) FROM profiles"), "0");
+    for path in ["/-/api/u/mona", "/-/card/-/u/mona"] {
         assert_eq!(served.get(&mona, path).await.status, 404, "{path}");
         assert_ne!(served.get(&VISITOR, path).await.status, 200, "{path}");
     }

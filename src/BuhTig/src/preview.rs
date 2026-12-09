@@ -21,7 +21,9 @@
 //! opened them lately (FR-SHARE-16). Until then, their image is the dashboard's card.
 //!
 //! A shared Developer DNA card's page, at `/-/dna/{slug}`, is previewed by what the card
-//! shows, which its user chose to share, with the card as its image (FR-SHARE-22).
+//! shows, which its user chose to share, with the card as its image (FR-SHARE-22), and a
+//! published profile's page, at `/-/u/{login}`, by what its user published, with its card
+//! as its image (FR-SHARE-23).
 
 use std::sync::Arc;
 
@@ -36,6 +38,7 @@ use crate::card;
 use crate::dna;
 use crate::github;
 use crate::navigation::{self, Comparison, Dashboard};
+use crate::profile;
 use crate::repositories::is_repository_name;
 
 /// The most characters of a description that a preview shows.
@@ -63,7 +66,7 @@ const ORGANIZATIONS: [&str; 2] = [
 
 pub struct Previews {
     cache: Arc<Cache>,
-    /// Where shared Developer DNA cards are kept.
+    /// Where shared Developer DNA cards and published profiles are kept.
     db: DatabaseConnection,
     /// Where BuhTig is reached, which a preview's URL starts with.
     public_url: Url,
@@ -122,6 +125,9 @@ impl Previews {
     pub async fn of(&self, path: &str) -> Option<Preview> {
         if let Some(slug) = path.strip_prefix("/-/dna/") {
             return self.dna(slug).await;
+        }
+        if let Some(login) = path.strip_prefix("/-/u/") {
+            return self.profile(login).await;
         }
         if let Some(comparison) = navigation::comparison_at(path) {
             return self.comparison(&comparison).await;
@@ -195,6 +201,26 @@ impl Previews {
         let shared = dna::shared_card(&self.db, slug).await?;
         let (title, description, alt) = card::dna_preview(&shared);
         let path = format!("/-/dna/{slug}");
+        Some(Preview {
+            title,
+            description: summary(&description),
+            url: self.public_url.join(&path).ok()?,
+            image: Some(Image {
+                url: card::image_url(&self.public_url, &path)?,
+                alt,
+            }),
+        })
+    }
+
+    /// The preview of the page of the profile published at `/-/u/{login}`, if one is, with
+    /// its card as its image, under the login as GitHub spells it (FR-SHARE-23).
+    async fn profile(&self, login: &str) -> Option<Preview> {
+        if !is_account_name(login) {
+            return None;
+        }
+        let card = profile::published_card(&self.db, login).await?;
+        let (title, description, alt) = card::profile_preview(&card);
+        let path = format!("/-/u/{}", card.login);
         Some(Preview {
             title,
             description: summary(&description),
@@ -892,6 +918,83 @@ mod tests {
         assert_eq!(previews.of("/-/dna/BBBBBBBBBBBBBBBBBBBBBB").await, None);
         assert_eq!(previews.of(&format!("/-/dna/{slug}/more")).await, None);
         assert_eq!(previews.of("/-/dna/").await, None);
+        assert!(stub.requests().is_empty());
+    }
+
+    /// FR-SHARE-23: a published profile's page is previewed by what its user published, with
+    /// its card as its image, under their login as GitHub spells it, and one that no one
+    /// published is not previewed at all.
+    #[tokio::test]
+    async fn published_profiles_are_previewed_by_what_they_show() {
+        use sea_orm::{ActiveModelTrait, Set};
+
+        use crate::entity::{profile, user};
+
+        let stub = github();
+        let (previews, _) = previews(&stub, Duration::from_secs(60)).await;
+        let now = Utc::now();
+        let mona = user::ActiveModel {
+            github_id: Set(1),
+            login: Set("Mona".to_owned()),
+            avatar_url: Set("https://avatars.githubusercontent.com/u/1".to_owned()),
+            created_at: Set(now),
+            last_sign_in_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&previews.db)
+        .await
+        .unwrap();
+        let mut weeks = vec![7; 51];
+        weeks.push(4);
+        profile::ActiveModel {
+            user_id: Set(mona.id),
+            login: Set("Mona".to_owned()),
+            login_key: Set("mona".to_owned()),
+            snapshot: Set(serde_json::json!({
+                "v": 1,
+                "year": {
+                    "login": "Mona",
+                    "from": "2025-12-14T00:00:00.000Z",
+                    "to": "2026-12-09T12:00:00.000Z",
+                    "weeks": weeks,
+                    "longest_run": {"weeks": 52, "from": "2025-12-14", "to": "2026-12-06"},
+                    "totals": {"weeks": 52, "pulls": 4, "reviews": 6},
+                    "stamps": [{}, {}, {}, {}],
+                },
+                "as_of": "2026-12-09T12:00:00.000Z",
+            })),
+            published_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&previews.db)
+        .await
+        .unwrap();
+
+        let preview = previews.of("/-/u/mona").await.unwrap();
+        assert_eq!(preview.title, "Mona's year on GitHub");
+        assert!(
+            preview.description.contains("361 contributions"),
+            "{preview:?}"
+        );
+        assert_eq!(preview.url.as_str(), "https://buhtig.example.com/-/u/Mona");
+        let image = preview.image.unwrap();
+        assert_eq!(
+            image.url.as_str(),
+            "https://buhtig.example.com/-/card/-/u/Mona?format=png"
+        );
+        assert!(
+            image.alt.starts_with("Profile card of Mona on GitHub"),
+            "{image:?}"
+        );
+        // No one else's, nor what is no login, nor once she is known by another.
+        assert_eq!(previews.of("/-/u/hubot").await, None);
+        assert_eq!(previews.of("/-/u/mona/more").await, None);
+        assert_eq!(previews.of("/-/u/").await, None);
+        let mut renamed: user::ActiveModel = mona.into();
+        renamed.login = Set("mona-lisa".to_owned());
+        renamed.update(&previews.db).await.unwrap();
+        assert_eq!(previews.of("/-/u/mona").await, None);
         assert!(stub.requests().is_empty());
     }
 

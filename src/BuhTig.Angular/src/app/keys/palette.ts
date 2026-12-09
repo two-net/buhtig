@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { Dialog } from '../dialog/dialog';
 import { Icon } from '../icon/icon';
-import { DEVELOPER_DNA } from '../messages';
+import { DEVELOPER_DNA, YOUR_PROFILE } from '../messages';
 import { LOAD_PAGE } from '../preload/preload';
 import { Recent } from '../recent/recent';
 import { KINDS, problemMessage, resourceName } from '../search/messages';
@@ -130,6 +130,14 @@ export class Palette {
               icon: 'sliders',
               keywords: ['token', 'pins', 'history'],
               run: goTo('/-/settings'),
+            } satisfies Command,
+            {
+              id: 'profile',
+              label: YOUR_PROFILE,
+              group: 'pages',
+              icon: 'user',
+              keywords: ['passport', 'year', 'publish', 'me'],
+              run: goTo('/-/me'),
             } satisfies Command,
             {
               id: 'dna',

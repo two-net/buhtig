@@ -124,6 +124,7 @@ describe('Account', () => {
     expect(menu()!.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe('Account');
     expect(items().map((item) => item.textContent?.trim())).toEqual([
       'Home',
+      'Your profile',
       'Developer DNA',
       'Settings',
       'About',
@@ -132,6 +133,7 @@ describe('Account', () => {
     ]);
     expect(items().map((item) => item.getAttribute('href'))).toEqual([
       '/',
+      '/-/me',
       '/-/me/dna',
       '/-/settings',
       '/-/about',
@@ -177,10 +179,10 @@ describe('Account', () => {
   it('moves the focus through the menu with ↑ and ↓, round and round', async () => {
     await answer({ user: MONA });
     await open();
-    const [home, dna, settings, about, privacy, signOut] = items();
+    const [home, profile, dna, settings, about, privacy, signOut] = items();
     expect(press('ArrowDown').defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(dna);
-    for (const next of [settings, about, privacy, signOut, home]) {
+    expect(document.activeElement).toBe(profile);
+    for (const next of [dna, settings, about, privacy, signOut, home]) {
       press('ArrowDown');
       expect(document.activeElement).toBe(next);
     }
@@ -207,7 +209,7 @@ describe('Account', () => {
   it('closes the menu as one of its links is followed', async () => {
     await answer({ user: MONA });
     await open();
-    items()[2].click();
+    items()[3].click();
     await fixture.whenStable();
     expect(menu()).toBeNull();
     expect(TestBed.inject(Router).url).toBe('/-/settings');

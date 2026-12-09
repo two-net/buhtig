@@ -64,6 +64,30 @@ export class HomeStyles {}
 })
 export class DnaStyles {}
 
+/**
+ * The styles of a profile's page, its user's own and one published (§4.25): those of pages, with
+ * the widgets, stat cards, charts, lists and Highlights of dashboards, the choices of Share, and
+ * their own.
+ */
+@Component({
+  selector: 'app-profile-styles',
+  template: '',
+  styleUrls: [
+    './pages.css',
+    './notice.css',
+    './dashboard.css',
+    './stats.css',
+    './charts.css',
+    './lists.css',
+    './highlights.css',
+    './streaks.css',
+    './share.css',
+    './profile.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
+})
+export class ProfileStyles {}
+
 /** The styles of Settings, its dialog, and the pages of prose. */
 @Component({
   selector: 'app-page-styles',

@@ -1,27 +1,16 @@
-//! What a Developer DNA reads of the user's own activity (FR-DNA-02): one GraphQL query for
-//! the last 52 weeks of their contributions, their own repositories and their releases, and
-//! their latest events, for when they pushed. Both are the user's own, cached in their own
-//! scope ([`crate::cache::Cache::own_graphql`]).
-//!
-//! The public DNA is read with the credential they signed in with, which has no scopes, so
-//! GitHub shows it only what anyone sees of them: contributions to private repositories are
-//! counted, without their names, only if they show them on their profile, as
-//! `restrictedContributionsCount` tells. Its shape keeps nothing private even so, whatever
-//! GitHub answers.
+//! What a Developer DNA reads of the user's own activity (FR-DNA-02): their contributions,
+//! their own repositories and their releases in the last 52 weeks, as [`crate::activity`]
+//! reads them for their profile too, and their latest events, for when they pushed. Both are
+//! the user's own, cached in their own scope ([`crate::cache::Cache::own_graphql`]).
 
 use sea_orm::entity::prelude::DateTimeUtc;
-use sea_orm::sea_query::prelude::chrono::{
-    Datelike, Days, NaiveTime, SecondsFormat, TimeDelta, Timelike,
-};
-use serde_json::{Value, json};
+use sea_orm::sea_query::prelude::chrono::{Datelike, TimeDelta, Timelike};
+use serde_json::Value;
 
 use super::rules::{Contributed, Figures, Owned};
-use crate::cache::Shape;
-use crate::github::{Path, Query};
+use crate::activity::{BY_REPOSITORY, Kind, RELEASES, array, time};
+use crate::github::Path;
 use crate::repositories::text;
-
-/// How many releases of each of their own repositories the query reads, as it says.
-const RELEASES: usize = 50;
 
 /// How many of their latest events are read, of which their pushes tell when they work,
 /// and the most GitHub lists, of the last 90 days.
@@ -32,89 +21,6 @@ const EVENT_DAYS: i64 = 90;
 /// How far the browser's time zone may be from UTC, in minutes, as JavaScript tells it, but
 /// the other way round: from UTC−12:00 to UTC+14:00.
 pub(crate) const OFFSETS: std::ops::RangeInclusive<i32> = -720..=840;
-
-/// The query, whose variables are the period, `from` and `to`, and `privacy`, `PUBLIC` for
-/// the public DNA or `null` for one with private work too. It reads the 100 repositories
-/// that each kind of contribution went to the most, the most GitHub lists, the user's latest
-/// 100 pull requests, their 100 own repositories last pushed to, not forks, with the latest
-/// [`RELEASES`] of each, and their 5 most starred.
-pub(crate) const QUERY: Query = Query::new(
-    "dna",
-    "query Dna($from: DateTime!, $to: DateTime!, $privacy: RepositoryPrivacy) { viewer { \
-     login \
-     contributionsCollection(from: $from, to: $to) { \
-       restrictedContributionsCount \
-       contributionCalendar { weeks { contributionDays { weekday contributionCount } } } \
-       commitContributionsByRepository(maxRepositories: 100) { \
-         contributions { totalCount } repository { ...repository } } \
-       issueContributionsByRepository(maxRepositories: 100) { \
-         contributions { totalCount } repository { ...repository } } \
-       pullRequestContributionsByRepository(maxRepositories: 100) { \
-         contributions { totalCount } repository { ...repository } } \
-       pullRequestReviewContributionsByRepository(maxRepositories: 100) { \
-         contributions { totalCount } repository { ...repository } } \
-       pullRequestContributions(first: 100) { nodes { isRestricted pullRequest { merged \
-         closingIssuesReferences { totalCount } repository { isPrivate } } } } \
-     } \
-     repositories(ownerAffiliations: OWNER, isFork: false, privacy: $privacy, first: 100, \
-       orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { isPrivate createdAt pushedAt \
-       releases(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { \
-         isDraft publishedAt } } } } \
-     starred: repositories(ownerAffiliations: OWNER, isFork: false, privacy: PUBLIC, \
-       first: 5, orderBy: {field: STARGAZERS, direction: DESC}) { nodes { isPrivate \
-       stargazerCount } } \
-     } } \
-     fragment repository on Repository { nameWithOwner isPrivate owner { login } \
-       primaryLanguage { name } }",
-);
-
-/// What is kept of the public DNA: nothing private, however GitHub answered.
-pub(crate) const PUBLIC: Shape = Shape {
-    name: "dna-public-1",
-    keep: public,
-};
-
-/// What is kept of a DNA with private work, as the user's PAT sees it: all of it.
-pub(crate) const PRIVATE: Shape = Shape {
-    name: "dna-private-1",
-    keep: |data| data,
-};
-
-/// The kinds of contributions by repository, and what each counts.
-const BY_REPOSITORY: [(&str, Kind); 4] = [
-    ("commitContributionsByRepository", Kind::Commits),
-    ("issueContributionsByRepository", Kind::Issues),
-    ("pullRequestContributionsByRepository", Kind::Pulls),
-    ("pullRequestReviewContributionsByRepository", Kind::Reviews),
-];
-
-#[derive(Clone, Copy)]
-enum Kind {
-    Commits,
-    Issues,
-    Pulls,
-    Reviews,
-}
-
-/// The period of a DNA as of `now`: the last 52 weeks, from the Sunday that starts the first
-/// of them, at midnight UTC, as GitHub's calendar starts its weeks, to `now`.
-pub(crate) fn period(now: DateTimeUtc) -> (DateTimeUtc, DateTimeUtc) {
-    let today = now.date_naive();
-    let sunday = today - Days::new(u64::from(today.weekday().num_days_from_sunday()));
-    let first = sunday - Days::new(51 * 7);
-    (first.and_time(NaiveTime::MIN).and_utc(), now)
-}
-
-/// The query's variables for the period as of `now`, of public work alone unless `private`.
-pub(crate) fn variables(now: DateTimeUtc, private: bool) -> Value {
-    let (from, to) = period(now);
-    let time = |at: DateTimeUtc| at.to_rfc3339_opts(SecondsFormat::Secs, true);
-    json!({
-        "from": time(from),
-        "to": time(to),
-        "privacy": if private { Value::Null } else { json!("PUBLIC") },
-    })
-}
 
 /// The user's events, for when they pushed: of `login`, public alone unless `private`.
 pub(crate) fn events(login: &str, private: bool) -> Option<Path> {
@@ -283,165 +189,16 @@ pub(crate) fn hours(events: &[Value], offset: i32, now: DateTimeUtc) -> [[u64; 2
     hours
 }
 
-/// What [`PUBLIC`] keeps of `data`: every repository, contribution and release of it that is
-/// not shown as public left out.
-fn public(mut data: Value) -> Value {
-    let shown = |node: &Value, pointer: &str| node.pointer(pointer) == Some(&Value::Bool(false));
-    if let Some(collection) = data.pointer_mut("/viewer/contributionsCollection") {
-        for (key, _) in BY_REPOSITORY {
-            if let Some(Value::Array(rows)) = collection.get_mut(key) {
-                rows.retain(|row| shown(row, "/repository/isPrivate"));
-            }
-        }
-        if let Some(Value::Array(nodes)) = collection.pointer_mut("/pullRequestContributions/nodes")
-        {
-            nodes.retain(|node| {
-                shown(node, "/isRestricted") && shown(node, "/pullRequest/repository/isPrivate")
-            });
-        }
-    }
-    for key in ["/viewer/repositories/nodes", "/viewer/starred/nodes"] {
-        if let Some(Value::Array(nodes)) = data.pointer_mut(key) {
-            nodes.retain(|node| shown(node, "/isPrivate"));
-        }
-    }
-    data
-}
-
-/// The items of `value`, if it is an array.
-fn array(value: Option<&Value>) -> impl Iterator<Item = &Value> {
-    value
-        .and_then(Value::as_array)
-        .map(|items| items.iter())
-        .into_iter()
-        .flatten()
-}
-
-/// The time of `data`'s member `key`, if it tells one.
-fn time(data: &Value, key: &str) -> Option<DateTimeUtc> {
-    text(data, key)?.parse().ok()
-}
-
 #[cfg(test)]
-pub(crate) mod tests {
-    use sea_orm::sea_query::prelude::chrono::{DateTime, Utc};
+mod tests {
+    use serde_json::json;
 
     use super::*;
-
-    pub(crate) fn now() -> DateTimeUtc {
-        "2026-12-09T12:00:00Z".parse::<DateTime<Utc>>().unwrap()
-    }
-
-    fn repository(name: &str, private: bool, language: Option<&str>) -> Value {
-        json!({
-            "nameWithOwner": name,
-            "isPrivate": private,
-            "owner": {"login": name.split('/').next().unwrap()},
-            "primaryLanguage": language.map(|name| json!({"name": name})),
-        })
-    }
-
-    fn row(count: u64, repository: Value) -> Value {
-        json!({"contributions": {"totalCount": count}, "repository": repository})
-    }
-
-    /// An answer to the query, of mona, as GitHub gives it.
-    pub(crate) fn answer() -> Value {
-        let week = |counts: [u64; 7]| {
-            json!({"contributionDays": counts.iter().enumerate().map(|(weekday, count)| {
-                json!({"weekday": weekday, "contributionCount": count})
-            }).collect::<Vec<_>>()})
-        };
-        let mut weeks = vec![week([0, 1, 1, 1, 1, 1, 2]); 51];
-        // This week so far, to Wednesday.
-        weeks.push(json!({"contributionDays": [
-            {"weekday": 0, "contributionCount": 0},
-            {"weekday": 1, "contributionCount": 3},
-            {"weekday": 2, "contributionCount": 0},
-            {"weekday": 3, "contributionCount": 1},
-        ]}));
-        let release =
-            |published: &str, draft: bool| json!({"isDraft": draft, "publishedAt": published});
-        json!({
-            "viewer": {
-                "login": "mona",
-                "contributionsCollection": {
-                    "restrictedContributionsCount": 7,
-                    "contributionCalendar": {"weeks": weeks},
-                    "commitContributionsByRepository": [
-                        row(200, repository("mona/widget", false, Some("Rust"))),
-                        row(40, repository("Mona/notes", false, None)),
-                        row(30, repository("octo/engine", false, Some("Go"))),
-                        row(99, repository("mona/secret", true, Some("C"))),
-                    ],
-                    "issueContributionsByRepository": [
-                        row(5, repository("octo/engine", false, Some("Go"))),
-                        row(3, repository("octo/docs", false, None)),
-                    ],
-                    "pullRequestContributionsByRepository": [
-                        row(4, repository("octo/engine", false, Some("Go"))),
-                    ],
-                    "pullRequestReviewContributionsByRepository": [
-                        row(6, repository("mona/widget", false, Some("Rust"))),
-                    ],
-                    "pullRequestContributions": {"nodes": [
-                        {"isRestricted": false, "pullRequest": {"merged": true,
-                            "closingIssuesReferences": {"totalCount": 2},
-                            "repository": {"isPrivate": false}}},
-                        {"isRestricted": false, "pullRequest": {"merged": false,
-                            "closingIssuesReferences": {"totalCount": 1},
-                            "repository": {"isPrivate": false}}},
-                        {"isRestricted": false, "pullRequest": {"merged": true,
-                            "closingIssuesReferences": {"totalCount": 0},
-                            "repository": {"isPrivate": false}}},
-                        {"isRestricted": false, "pullRequest": {"merged": true,
-                            "closingIssuesReferences": {"totalCount": 1},
-                            "repository": {"isPrivate": true}}},
-                    ]},
-                },
-                "repositories": {"nodes": [
-                    {"isPrivate": false, "createdAt": "2018-03-01T00:00:00Z",
-                     "pushedAt": "2026-12-01T00:00:00Z", "releases": {"nodes": [
-                        release("2026-11-01T00:00:00Z", false),
-                        release("2026-10-01T00:00:00Z", true),
-                        release("2025-12-14T00:00:01Z", false),
-                        release("2025-12-13T23:59:59Z", false),
-                     ]}},
-                    {"isPrivate": true, "createdAt": "2015-01-01T00:00:00Z",
-                     "pushedAt": "2026-12-08T00:00:00Z", "releases": {"nodes": [
-                        release("2026-11-02T00:00:00Z", false),
-                     ]}},
-                ]},
-                "starred": {"nodes": [
-                    {"isPrivate": true, "stargazerCount": 9000},
-                    {"isPrivate": false, "stargazerCount": 812},
-                ]},
-            },
-        })
-    }
+    use crate::activity::tests::{answer, now};
+    use crate::activity::{PRIVATE, PUBLIC, period};
 
     #[test]
-    fn the_period_is_52_weeks_from_a_sunday() {
-        // A Wednesday.
-        let (from, to) = period(now());
-        assert_eq!(from.to_rfc3339(), "2025-12-14T00:00:00+00:00");
-        assert_eq!(from.weekday().num_days_from_sunday(), 0);
-        assert_eq!(to, now());
-        assert!(to - from < TimeDelta::days(365));
-        // On a Sunday, the week that it starts is the last.
-        let sunday = "2026-12-13T08:00:00Z".parse::<DateTime<Utc>>().unwrap();
-        assert_eq!(period(sunday).0.to_rfc3339(), "2025-12-21T00:00:00+00:00");
-        assert_eq!(
-            variables(now(), false),
-            json!({"from": "2025-12-14T00:00:00Z", "to": "2026-12-09T12:00:00Z",
-                   "privacy": "PUBLIC"})
-        );
-        assert_eq!(variables(now(), true)["privacy"], Value::Null);
-    }
-
-    #[test]
-    fn the_query_is_one_query_alone() {
-        assert_eq!(QUERY.name(), "dna");
+    fn events_are_of_public_work_unless_asked() {
         assert_eq!(
             events("mona", false).unwrap().to_string(),
             "/users/mona/events/public"
@@ -450,45 +207,6 @@ pub(crate) mod tests {
             events("mona", true).unwrap().to_string(),
             "/users/mona/events"
         );
-    }
-
-    #[test]
-    fn the_public_shape_keeps_nothing_private() {
-        let kept = (PUBLIC.keep)(answer());
-        let collection = &kept["viewer"]["contributionsCollection"];
-        let names: Vec<&str> = collection["commitContributionsByRepository"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["repository"]["nameWithOwner"].as_str().unwrap())
-            .collect();
-        assert_eq!(names, ["mona/widget", "Mona/notes", "octo/engine"]);
-        assert_eq!(
-            collection["pullRequestContributions"]["nodes"]
-                .as_array()
-                .unwrap()
-                .len(),
-            3
-        );
-        assert_eq!(
-            kept["viewer"]["repositories"]["nodes"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(
-            kept["viewer"]["starred"]["nodes"].as_array().unwrap().len(),
-            1
-        );
-        assert!(!kept.to_string().contains("mona/secret"));
-        // What does not say it is public is not kept either.
-        let unsure = json!({"viewer": {"repositories": {"nodes": [{"stargazerCount": 1}]}}});
-        assert_eq!(
-            (PUBLIC.keep)(unsure)["viewer"]["repositories"]["nodes"],
-            json!([])
-        );
-        assert_eq!((PRIVATE.keep)(answer()), answer());
     }
 
     #[test]

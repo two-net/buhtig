@@ -24,8 +24,10 @@ export const TOKEN_TEXTS = {
 } as const;
 
 /** FR-DNA-01: what the signed-in home page says of the user's Developer DNA. */
-export const DNA_TEASER =
-  'Your archetype and a few scores, from your own activity in the last 52 weeks. For fun.';
+export const PROFILE_TEASER =
+  'Your last 52 weeks on GitHub, with a passport of the repositories you contributed to, and ' +
+  'your Developer DNA, for fun.';
+export const SEE_PROFILE = 'See your year';
 export const SEE_DNA = 'See your DNA';
 
 export const KEYBOARD = 'Keyboard shortcuts';

@@ -82,8 +82,8 @@ fn first_start_creates_the_schema_and_a_restart_changes_nothing() {
             "SELECT string_agg(table_name, ' ' ORDER BY table_name) \
              FROM information_schema.tables WHERE table_schema = 'public'"
         ),
-        "cache_entries credentials dna_cards history_entries pins schema_versions sessions \
-         users"
+        "cache_entries credentials dna_cards history_entries pins profiles schema_versions \
+         sessions users"
     );
 
     let (_running, log) = start(&db.config);
@@ -485,6 +485,9 @@ fn the_database_enforces_uniqueness_and_relationships() {
         INSERT INTO dna_cards (user_id, slug, frame, theme, snapshot, created_at, updated_at)
             VALUES (1, 'AAAAAAAAAAAAAAAAAAAAAA', 'classic', 'light', '{}', now(), now()),
                    (2, 'BBBBBBBBBBBBBBBBBBBBBB', 'holo', 'dark', '{}', now(), now());
+        INSERT INTO profiles (user_id, login, login_key, snapshot, published_at, updated_at)
+            VALUES (1, 'alice', 'alice', '{}', now(), now()),
+                   (2, 'bob', 'bob', '{}', now(), now());
         "#,
     );
 
@@ -536,6 +539,16 @@ fn the_database_enforces_uniqueness_and_relationships() {
              now())",
             "violates foreign key constraint",
         ),
+        (
+            "INSERT INTO profiles (user_id, login, login_key, snapshot, published_at, \
+             updated_at) VALUES (1, 'Alice', 'alice', '{}', now(), now())",
+            "duplicate key value violates unique constraint",
+        ),
+        (
+            "INSERT INTO profiles (user_id, login, login_key, snapshot, published_at, \
+             updated_at) VALUES (99, 'carol', 'carol', '{}', now(), now())",
+            "violates foreign key constraint",
+        ),
     ] {
         let error = db.cluster.try_psql(&db.database, sql).unwrap_err();
         assert!(error.contains(problem), "{sql}: {error}");
@@ -548,8 +561,9 @@ fn the_database_enforces_uniqueness_and_relationships() {
                 || ' ' || (SELECT string_agg(scope, ' ') FROM cache_entries)
                 || ' ' || (SELECT count(*) FROM history_entries)
                 || ' ' || (SELECT string_agg(user_id::text, ' ') FROM pins)
-                || ' ' || (SELECT string_agg(user_id::text, ' ') FROM dna_cards)"
+                || ' ' || (SELECT string_agg(user_id::text, ' ') FROM dna_cards)
+                || ' ' || (SELECT string_agg(user_id::text, ' ') FROM profiles)"
         ),
-        "0 0 shared 0 2 2"
+        "0 0 shared 0 2 2 2"
     );
 }

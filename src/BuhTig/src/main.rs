@@ -1,5 +1,6 @@
 mod access;
 mod accounts;
+mod activity;
 mod auth;
 mod cache;
 mod card;
@@ -17,6 +18,7 @@ mod navigation;
 mod organizations;
 mod personality;
 mod preview;
+mod profile;
 mod recent;
 mod repositories;
 mod security;
@@ -56,14 +58,15 @@ use tracing::{debug, error, info, warn};
 
 use crate::auth::Auth;
 use crate::cache::Cache;
-use crate::card::Cards;
 use crate::card::badge::Badges;
 use crate::card::refresh::Refresher;
+use crate::card::{Cards, UserImages};
 use crate::config::{AccessMode, Config, LogLevel};
 use crate::crypto::Sealer;
 use crate::dna::Dna;
 use crate::health::Health;
 use crate::preview::Previews;
+use crate::profile::Profiles;
 use crate::session::Sessions;
 use crate::shortcuts::Shortcuts;
 use crate::tokens::Tokens;
@@ -264,13 +267,12 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
     ));
     let tokens = Arc::new(Tokens::new(db.clone(), sealer, github.clone()));
     let shortcuts = Arc::new(Shortcuts::new(db.clone()));
+    // Cards of users' own activity, drawn apart from the others, in private mode too.
+    let images = Arc::new(UserImages::new(config.server.public_url.clone()));
     // Its user's own, in private mode too, where no one can share it (FR-DNA-08).
-    let dna = Arc::new(Dna::new(
-        cache.clone(),
-        db.clone(),
-        config.server.public_url.clone(),
-        public,
-    ));
+    let dna = Arc::new(Dna::new(cache.clone(), db.clone(), images.clone(), public));
+    // Its user's own, in private mode too, where no one can publish it (FR-PROF-09).
+    let profiles = Arc::new(Profiles::new(cache.clone(), db.clone(), images, public));
     let auth = Arc::new(Auth::new(
         sessions.clone(),
         github,
@@ -289,6 +291,7 @@ fn app(config: &Config, db: &DatabaseConnection, github: Arc<github::Client>) ->
         tokens,
         shortcuts,
         dna,
+        profiles,
         config.ui.animations,
         config.sharing.embeds,
     )

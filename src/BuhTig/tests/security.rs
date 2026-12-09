@@ -127,6 +127,8 @@ fn other_origins_pages_cannot_change_state() {
             "DELETE /-/api/user",
             "PUT /-/api/me/dna/share",
             "DELETE /-/api/me/dna/share",
+            "PUT /-/api/me/profile/publish",
+            "DELETE /-/api/me/profile/publish",
         ] {
             let response = send(&running, request, from, "");
             assert_status(&response, 403);

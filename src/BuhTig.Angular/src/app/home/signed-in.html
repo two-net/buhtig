@@ -104,10 +104,13 @@
         </ul>
       </section>
     }
-    <section class="aside-card" aria-labelledby="dna-heading">
-      <h2 id="dna-heading">{{ DEVELOPER_DNA }}</h2>
-      <p>{{ DNA_TEASER }}</p>
-      <a class="btn sm" routerLink="/-/me/dna"><app-icon name="sparkle" />{{ SEE_DNA }}</a>
+    <section class="aside-card" aria-labelledby="profile-heading">
+      <h2 id="profile-heading">{{ YOUR_PROFILE }}</h2>
+      <p>{{ PROFILE_TEASER }}</p>
+      <div class="row">
+        <a class="btn sm" routerLink="/-/me"><app-icon name="user" />{{ SEE_PROFILE }}</a>
+        <a class="btn sm" routerLink="/-/me/dna"><app-icon name="sparkle" />{{ SEE_DNA }}</a>
+      </div>
     </section>
     <section class="aside-card" aria-labelledby="private-heading">
       <h2 id="private-heading">{{ PRIVATE_REPOSITORIES }}</h2>

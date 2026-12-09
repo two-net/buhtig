@@ -118,6 +118,11 @@ export const OPEN_A_REPOSITORY =
   "BuhTig shows dashboards for repositories and organizations. Open one of this user's " +
   'repositories instead:';
 
+/** FR-SRCH-06, FR-PROF-10: the link to the profile that the user published, if they did. */
+export function seeYear(login: string): string {
+  return `See ${login}'s year on GitHub`;
+}
+
 export const NO_USER_REPOSITORIES =
   'BuhTig shows dashboards for repositories and organizations. This user has no public ' +
   'repositories, so enter a repository or organization instead.';

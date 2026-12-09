@@ -1,0 +1,82 @@
+<app-profile-styles />
+<app-header />
+<app-tip />
+<main id="main" class="page" tabindex="-1">
+  @if (user() === null) {
+    <app-center icon="user" [heading]="SIGN_IN_TO_SEE" [text]="SIGN_IN_FIRST">
+      <div class="row">
+        <a class="btn primary" [href]="signIn">Sign in with GitHub</a>
+      </div>
+    </app-center>
+  } @else if (user()) {
+    <div class="container profile">
+      <div class="profile-head">
+        <div class="grow">
+          <h1>{{ PROFILE }}</h1>
+          <p class="help">{{ INTRO }}</p>
+          <p class="help">
+            <a routerLink="/-/me/dna"><app-icon name="sparkle" />{{ SEE_DNA }}</a>
+          </p>
+        </div>
+        @if (privateWork.offered()) {
+          <div class="profile-private">
+            <label class="profile-check">
+              <input
+                type="checkbox"
+                [checked]="privateWork.on()"
+                (change)="togglePrivate($event)"
+              />
+              {{ PRIVATE_WORK }}
+            </label>
+            <p class="help">{{ PRIVATE_HELP }}</p>
+          </div>
+        }
+      </div>
+
+      @if (failed(); as failed) {
+        <div class="notice warn" role="alert">
+          <app-icon name="alert" />
+          <div class="grow">{{ failed }}</div>
+          <button type="button" class="btn sm" (click)="retry()">
+            <app-icon name="refresh" />{{ TRY_AGAIN }}
+          </button>
+        </div>
+      } @else if (reading(); as reading) {
+        @if (staleAge(); as age) {
+          <div class="notice warn" role="status">
+            <app-icon name="cloudoff" />
+            <div class="grow">{{ staleData(age) }}</div>
+          </div>
+        }
+        @if (reading.restricted > 0) {
+          <div class="notice" role="status">
+            <app-icon name="lock" />
+            <div class="grow">{{ restrictedText(reading.restricted, reading.private) }}</div>
+          </div>
+        }
+        @if (reading.partial) {
+          <div class="notice warn" role="status">
+            <app-icon name="alert" />
+            <div class="grow">{{ PARTIAL }}</div>
+          </div>
+        }
+
+        <app-profile-year
+          [year]="reading.year"
+          [path]="reading.published?.path ?? path"
+          [asOf]="fetched()!"
+          [own]="true"
+        />
+        <p class="muted small">{{ asOf(fetched()!) }}</p>
+
+        <app-profile-publish [profile]="reading" />
+      } @else {
+        <p class="sr" role="status">{{ LOADING }}</p>
+        <div class="hl" aria-hidden="true">
+          <span class="skel line lg"></span>
+          <div class="skel profile-skel"></div>
+        </div>
+      }
+    </div>
+  }
+</main>

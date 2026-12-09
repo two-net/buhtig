@@ -168,7 +168,7 @@ describe('Palette (FR-KEY-01 to 03)', () => {
     expect(http.match('/-/api/shortcuts')).toEqual([]);
   });
 
-  it('offers a signed-in user their pins first, then their history, Settings and their DNA (FR-SRCH-08)', async () => {
+  it('offers a signed-in user their pins first, then their history, Settings, their profile and their DNA (FR-SRCH-08)', async () => {
     await open(MONA);
     http.expectOne('/-/api/shortcuts').flush({
       pins: [{ kind: 'organization', name: 'acme' }],
@@ -182,11 +182,22 @@ describe('Palette (FR-KEY-01 to 03)', () => {
       ['Dashboards', ['acme', 'acme/widget']],
       ['This dashboard', ['Refresh in 42 s']],
       ['Tabs', ['Go to Issues']],
-      ['Pages', ['Home', 'Settings', 'Developer DNA', 'About', 'Privacy', 'Keyboard shortcuts']],
+      [
+        'Pages',
+        [
+          'Home',
+          'Settings',
+          'Your profile',
+          'Developer DNA',
+          'About',
+          'Privacy',
+          'Keyboard shortcuts',
+        ],
+      ],
       ['Account', ['Sign out']],
     ]);
     expect(options().map((option) => option.querySelector('.palette-detail')?.textContent)).toEqual(
-      ['Pinned', 'Recently viewed', ...Array(9).fill(undefined)],
+      ['Pinned', 'Recently viewed', ...Array(10).fill(undefined)],
     );
     expect(http.match('/-/api/recent')).toEqual([]);
   });

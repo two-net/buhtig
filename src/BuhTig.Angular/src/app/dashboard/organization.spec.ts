@@ -56,6 +56,8 @@ describe('OrganizationDashboard', () => {
     http.match((request) => request.method === 'POST' && request.url.endsWith('/view'));
     http.match(isPart);
     http.match((request) => request.url.endsWith('/commit-activity'));
+    // Whether a user published a profile is UserAccount's own business.
+    http.match((request) => request.url.startsWith('/-/api/u/'));
     http.verify();
     localStorage.clear();
   });

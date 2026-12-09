@@ -527,6 +527,19 @@ mod tests {
         );
     }
 
+    /// §4.25: the profile's pages, which come in one chunk, preload their code, as a dashboard
+    /// does.
+    #[test]
+    fn the_profiles_pages_preload_their_code() {
+        assert_eq!(
+            dashboard_preload::<Built>(&["profile"]).as_deref(),
+            Some(
+                "<link rel=\"modulepreload\" href=\"/profile-Pr0f1le_.js\">\n\
+                 <link rel=\"modulepreload\" href=\"/chunk-Dkfirl0_.js\">\n"
+            )
+        );
+    }
+
     #[tokio::test]
     async fn a_build_without_the_ui_says_how_to_build_it() {
         assert!(asset::<NotBuilt>("/main-ABCDEFGH.js", &HeaderMap::new()).is_none());

@@ -196,6 +196,19 @@ card keeps only what it shows, names none of your repositories, asks search engi
 list it, and lasts until you stop sharing it or delete your data. Private instances share no
 card.
 
+Your profile, at `/-/me`, is your own last 52 weeks on GitHub, laid out as Highlights are: your
+contributions per week with your longest and current streaks, your commits by language, your
+most starred repositories and those of others you contributed to most, your pull requests,
+reviews and latest releases, and a passport, with a stamp for each public repository you
+contributed to, dated by your first contribution to it in those weeks. It reads the same query,
+from the same cache, as your Developer DNA, so opening both asks GitHub once. Only you see it,
+until you turn on "Publish your profile": anyone with its link, `/-/u/{login}`, then sees what
+it shows of your public activity, never anything private, with a card for link previews. BuhTig
+keeps what you publish, updates it as you open your profile, or at once with "Update now", lists
+it nowhere, and asks search engines not to index it. Turned off, or once you delete your data,
+it is gone at once. Until you publish it, `/-/u/{login}` is not found, whoever's login it is.
+Private instances publish no profile.
+
 Compare, in a dashboard's header, puts it side by side with another repository, or another
 organization, at `/-/compare/{owner}/{repo}...{owner}/{repo}` or `/-/compare/{org}...{org}`:
 their figures in pairs, with the difference between them, both commit activities on one chart
@@ -357,13 +370,15 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   personal access token, and BuhTig asks GitHub nothing for them. The Privacy page says so.
 - **Deleting data:** in Settings, once they confirm, signed-in users can delete everything
   BuhTig keeps of theirs: their account, sessions, credentials, the data cached with their
-  token or for their Developer DNA, their history, their pins and the DNA card they share.
+  token or for their Developer DNA and profile, their history, their pins, the DNA card they
+  share and the profile they publish.
   This signs them out on every browser. BuhTig stays
   among their authorized OAuth apps on GitHub until they revoke it there, which Settings
   links to, since BuhTig changes nothing on GitHub.
 - **Access:** in public mode, the default, anyone may open the home page and the
-  dashboards of public repositories and organizations, with public data only. Settings,
-  shortcuts and refreshing a dashboard need sign-in. With `access.mode = "private"`,
+  dashboards of public repositories and organizations, with public data only, and the
+  profiles that users publish. Settings, shortcuts, refreshing a dashboard, the Developer DNA
+  and the profile need sign-in. With `access.mode = "private"`,
   every page needs sign-in but the sign-in page, the About and Privacy pages and
   `/-/health`: a visitor is sent to sign in, and then back to the page they opened. In
   either mode, private and internal repositories and private organization data are shown
@@ -393,8 +408,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 - **Cache:** BuhTig keeps the GitHub data it shows in the database, and serves it for
   `cache.ttl` before it asks GitHub again. While GitHub is unreachable or rate-limited,
   dashboards show the latest data they have, with its age. Data fetched with a user's
-  personal access token is shown only to that user, and so is what a Developer DNA reads,
-  the one thing BuhTig asks of GitHub's GraphQL API, by query alone. When an organization requires single
+  personal access token is shown only to that user, and so is what a Developer DNA and a
+  profile read, the one thing BuhTig asks of GitHub's GraphQL API, by query alone. A
+  published profile is kept apart, in its own table, as of when it was last read. When an organization requires single
   sign-on, or doesn't accept a user's token, the dashboard says so and how to fix it.
 - **Visitors:** each visitor may make `limits.visitor_fetches_per_hour` dashboard loads an
   hour that need data from GitHub. Loads served from the cache don't count. While less

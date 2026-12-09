@@ -51,6 +51,19 @@ export const routes: Routes = [
         loadComponent: () => import('./dna/shared-dna').then((module) => module.SharedDna),
         title: TITLES.dna,
       },
+      // The signed-in user's own profile (FR-PROF-01), and one that its user published at their
+      // login (FR-PROF-10), in one chunk, named by the file name, which the server preloads.
+      {
+        path: 'me',
+        loadComponent: () => import('./profile/profile').then((module) => module.ProfilePage),
+        title: TITLES.profile,
+      },
+      {
+        path: 'u/:login',
+        loadComponent: () =>
+          import('./profile/profile').then((module) => module.PublishedProfilePage),
+        title: TITLES.published,
+      },
       // Where private mode sends visitors, to sign in and come back (FR-ACC-03).
       {
         path: 'sign-in',

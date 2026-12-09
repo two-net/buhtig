@@ -31,6 +31,11 @@
             >
           </li>
           <li role="none">
+            <a role="menuitem" routerLink="/-/me" (click)="open.set(false)"
+              ><app-icon name="user" />{{ YOUR_PROFILE }}</a
+            >
+          </li>
+          <li role="none">
             <a role="menuitem" routerLink="/-/me/dna" (click)="open.set(false)"
               ><app-icon name="sparkle" />{{ DEVELOPER_DNA }}</a
             >

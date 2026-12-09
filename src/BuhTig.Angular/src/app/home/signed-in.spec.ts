@@ -21,7 +21,7 @@ import {
   TOKEN_TEXTS,
 } from './signed-in-messages';
 import { TRY_DEMO } from './messages';
-import { DNA_TEASER, LOOK_BACK, SEE_DNA } from './signed-in-messages';
+import { LOOK_BACK, PROFILE_TEASER, SEE_DNA, SEE_PROFILE } from './signed-in-messages';
 
 @Component({
   imports: [SignedInHome],
@@ -330,14 +330,20 @@ describe('SignedInHome', () => {
     });
   });
 
-  it("leads to the user's own Developer DNA (FR-DNA-01)", async () => {
+  it("leads to the user's own profile and Developer DNA (FR-PROF-01, FR-DNA-01)", async () => {
     await session(null);
     await shortcuts([], []);
-    const dna = card('dna-heading');
-    expect(dna.querySelector('h2')!.textContent?.trim()).toBe('Developer DNA');
-    expect(dna.querySelector('p')!.textContent?.trim()).toBe(DNA_TEASER);
-    const link = dna.querySelector('a')!;
-    expect([link.textContent?.trim(), link.getAttribute('href')]).toEqual([SEE_DNA, '/-/me/dna']);
+    const profile = card('profile-heading');
+    expect(profile.querySelector('h2')!.textContent?.trim()).toBe('Your profile');
+    expect(profile.querySelector('p')!.textContent?.trim()).toBe(PROFILE_TEASER);
+    const links = [...profile.querySelectorAll('a')].map((link) => [
+      link.textContent?.trim(),
+      link.getAttribute('href'),
+    ]);
+    expect(links).toEqual([
+      [SEE_PROFILE, '/-/me'],
+      [SEE_DNA, '/-/me/dna'],
+    ]);
   });
 
   it('says what a personal access token would add, by the state of the one saved (FR-PAT-01)', async () => {
