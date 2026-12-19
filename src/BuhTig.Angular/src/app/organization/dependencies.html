@@ -28,6 +28,19 @@
         <dd class="sub">{{ checking() ? CHECKING : RANGES }}</dd>
       </div>
     </dl>
+    <!-- The repositories that a sentence counts, being too many to name. -->
+    <ng-template #all let-names>
+      @if (names.length > NAMED) {
+        <details>
+          <summary>{{ showAll(names.length) }}</summary>
+          <ul class="names">
+            @for (name of names; track $index) {
+              <li>{{ name }}</li>
+            }
+          </ul>
+        </details>
+      }
+    </ng-template>
     <div class="about">
       <p #progress class="progress" tabindex="-1">{{ status() }}</p>
       <!-- Announced once all is read, and not at each report. -->
@@ -63,7 +76,13 @@
       @if (failed().length > 0) {
         <div class="notice warn">
           <app-icon name="alert" />
-          <p class="grow">{{ couldNotRead(failed()) }}</p>
+          <div class="grow">
+            <p>{{ couldNotRead(failed()) }}</p>
+            <ng-container
+              [ngTemplateOutlet]="all"
+              [ngTemplateOutletContext]="{ $implicit: failed() }"
+            />
+          </div>
           <button type="button" class="btn sm" (click)="retry()">{{ TRY_AGAIN }}</button>
         </div>
       }
@@ -75,7 +94,13 @@
         </div>
       }
       @if (missing().length > 0) {
-        <p class="count-note">{{ noReport(missing()) }}</p>
+        <div class="count-note">
+          <p>{{ noReport(missing()) }}</p>
+          <ng-container
+            [ngTemplateOutlet]="all"
+            [ngTemplateOutletContext]="{ $implicit: missing() }"
+          />
+        </div>
       }
     </div>
   </ng-template>

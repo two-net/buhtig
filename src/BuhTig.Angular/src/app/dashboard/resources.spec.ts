@@ -574,7 +574,14 @@ describe('Resources', () => {
       expect(unread).toEqual({ value: undefined });
       const waiting = dependencies();
       http.expectOne(`${WIDGET}/dependencies`).flush(null, { status: 202, statusText: 'Accepted' });
-      expect(waiting.error).toBeInstanceOf(Computing);
+      expect(waiting.error).toEqual(new Computing());
+      const limited = dependencies();
+      http.expectOne(`${WIDGET}/dependencies`).flush(null, {
+        status: 202,
+        statusText: 'Accepted',
+        headers: { 'Retry-After': '42' },
+      });
+      expect((limited.error as Computing).retryAfter).toBe(42_000);
     });
 
     it('have advisories, linked to over HTTPS alone', () => {

@@ -58,6 +58,10 @@ export function truncated(name: string): string {
 export function reading(done: number, total: number): string {
   return `Reading dependency reports from GitHub: ${exactNumber(done)} of ${exactNumber(total)} done. Each can take up to a minute.`;
 }
+/** FR-DEP-02: the same, while GitHub's limit holds some of them back. */
+export function waiting(done: number, total: number): string {
+  return `Reading dependency reports from GitHub: ${exactNumber(done)} of ${exactNumber(total)} done. GitHub makes only so many a minute, so the rest wait, then go on by themselves.`;
+}
 export function read(packages: number, repositories: number): string {
   return `${packageCount(packages)} in ${repositoryCount(repositories)}.`;
 }
@@ -72,17 +76,29 @@ export function signInToRead(count: number): string {
 }
 export const SIGN_IN = 'Sign in with GitHub';
 
+/** The most repositories that a sentence names. More are counted, and listed beneath it. */
+export const NAMED = 5;
+
+/** The repositories `names`, or how many they are, when they are too many to name. */
+function named(names: string[]): string {
+  return names.length > NAMED ? repositoryCount(names.length) : list(names);
+}
+
+export function showAll(count: number): string {
+  return `Show all ${exactNumber(count)}`;
+}
+
 /** FR-DEP-02: repositories that GitHub has no report of, or refuses the viewer it. */
 export function noReport(names: string[]): string {
   const why =
     names.length === 1
       ? 'Its dependency graph may be off, or not yours to see.'
       : 'Their dependency graphs may be off, or not yours to see.';
-  return `GitHub gave no dependency report for ${list(names)}. ${why}`;
+  return `GitHub gave no dependency report for ${named(names)}. ${why}`;
 }
 
 export function couldNotRead(names: string[]): string {
-  return `BuhTig couldn't read ${list(names)} from GitHub, so ${names.length === 1 ? 'its' : 'their'} packages are missing here.`;
+  return `BuhTig couldn't read ${named(names)} from GitHub, so ${names.length === 1 ? 'its' : 'their'} packages are missing here.`;
 }
 export const COULD_NOT_CHECK =
   "BuhTig couldn't check for vulnerabilities, so none of these versions are checked.";

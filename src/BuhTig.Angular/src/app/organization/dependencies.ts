@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -32,6 +33,7 @@ import {
   COULD_NOT_CHECK,
   DEPENDENCIES,
   FROM_ADVISORIES,
+  NAMED,
   NOT_CHECKED_VERSIONS,
   NO_SOURCES,
   PACKAGES,
@@ -47,8 +49,10 @@ import {
   read,
   readMore,
   reading,
+  showAll,
   signInToRead,
   truncated,
+  waiting,
 } from '../dependencies/messages';
 import { PackageList } from '../dependencies/packages';
 import { exactNumber } from '../format/format';
@@ -75,7 +79,7 @@ type Source = DependencySources['repositories'][number];
  */
 @Component({
   selector: 'app-organization-dependencies-tab',
-  imports: [Icon, Loaded, PackageDownloads, PackageList, Widget],
+  imports: [Icon, Loaded, NgTemplateOutlet, PackageDownloads, PackageList, Widget],
   templateUrl: './dependencies.html',
   styleUrl: '../dependencies/tab.css',
 })
@@ -196,11 +200,13 @@ export class OrganizationDependenciesTab {
     const found = this.found();
     return found && coverage(this.reads().size, found.repositories.length, found.of);
   });
-  protected readonly status = computed(() =>
-    this.settled()
-      ? read(this.rows().length, this.read().length)
-      : reading(this.done(), this.reads().size),
-  );
+  protected readonly status = computed(() => {
+    if (this.settled()) {
+      return read(this.rows().length, this.read().length);
+    }
+    const limited = this.named((state) => state.status === 'computing' && state.limited === true);
+    return (limited.length > 0 ? waiting : reading)(this.done(), this.reads().size);
+  });
 
   /** What the downloads hold, which they say. */
   protected readonly covered = computed((): Coverage => ({
@@ -276,6 +282,7 @@ export class OrganizationDependenciesTab {
   protected readonly noReport = noReport;
   protected readonly ofActive = ofActive;
   protected readonly readMore = readMore;
+  protected readonly showAll = showAll;
   protected readonly signInToRead = signInToRead;
   protected readonly truncated = truncated;
   protected readonly ABOUT_DOWNLOADS = ABOUT_DOWNLOADS;
@@ -284,6 +291,7 @@ export class OrganizationDependenciesTab {
   protected readonly COULD_NOT_CHECK = COULD_NOT_CHECK;
   protected readonly DEPENDENCIES = DEPENDENCIES;
   protected readonly FROM_ADVISORIES = FROM_ADVISORIES;
+  protected readonly NAMED = NAMED;
   protected readonly NOT_CHECKED_VERSIONS = NOT_CHECKED_VERSIONS;
   protected readonly NO_SOURCES = NO_SOURCES;
   protected readonly PACKAGES = PACKAGES;

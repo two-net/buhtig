@@ -433,7 +433,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   forks, from the same cache as the sparklines: at most 25 more requests per `cache.ttl`,
   which count as one load too. Its Dependencies tab asks GitHub for reports for signed-in
   users only: for each repository, one request to start a report, one or more until it is
-  ready, and its download, which can take up to a minute. A report is kept for up to 24 hours,
+  ready, and its download, which can take up to a minute. GitHub starts 100 reports a minute
+  for a user, apart from their other requests; past that, the tab waits and goes on by
+  itself, so a first reading of 400 repositories takes about 4 minutes. A report is kept for up to 24 hours,
   not `cache.ttl`, while nothing is pushed to the repository, unless someone refreshes the
   dashboard, and a repository's own Dependencies tab shares it. The tab then looks the packages up in GitHub's advisories, up to 100 to a request, at
   most 150 requests per `cache.ttl`. GitHub doesn't say which of a token's permissions the

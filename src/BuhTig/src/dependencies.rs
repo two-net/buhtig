@@ -19,9 +19,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::extract::{Path, RawQuery, State};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
+use sea_orm::sea_query::prelude::chrono::TimeDelta;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -37,6 +38,10 @@ use crate::repositories::{
 
 /// FR-DEP-01: the repositories whose packages are read at first, and more at a time.
 const REPOSITORIES: usize = 25;
+
+/// The longest that a rate limit of GitHub's may hold for its tab to wait for it. GitHub's on
+/// starting reports lasts a minute, and its hourly one up to an hour, which is too long.
+const WORTH_WAITING: TimeDelta = TimeDelta::minutes(2);
 
 /// What is kept of a repository's dependency report. GitHub's own is many times larger.
 const PACKAGES: Shape = Shape {
@@ -122,9 +127,10 @@ pub async fn repositories(
 /// that version.
 ///
 /// `available` is `false`, with no packages, when GitHub has no report of the repository, or
-/// refuses the viewer it. 202 while GitHub makes the report: ask again (FR-REPO-10). 204 for
-/// a visitor, when the shared cache holds none (FR-DEP-04). 404 for a repository that is not
-/// one of [`repositories`]'. Its other statuses are those that [`data`] tells.
+/// refuses the viewer it. 202 while GitHub makes the report: ask again (FR-REPO-10). 202 with
+/// `Retry-After` when GitHub takes no more requests for now, but soon will: ask again then. 204
+/// for a visitor, when the shared cache holds none (FR-DEP-04). 404 for a repository that is
+/// not one of [`repositories`]'. Its other statuses are those that [`data`] tells.
 pub async fn packages(
     State(cache): State<Arc<Cache>>,
     viewer: Viewer,
@@ -197,6 +203,11 @@ async fn tell_packages(
         )) = report
         {
             return respond(json!({ "available": false, "fetched_at": null, "packages": [] }));
+        }
+        if let Err(cache::Error::GitHub(github::Error::RateLimited { until })) = report
+            && let Some(answer) = once_lifted(until, ChronoUtc::now())
+        {
+            return answer;
         }
         match data(report) {
             Ok(report) => report,
@@ -321,6 +332,15 @@ async fn tell_advisories(
 /// Whether the viewer may have BuhTig ask GitHub for reports and advisories (FR-DEP-04).
 fn may_fetch(viewer: &Viewer) -> bool {
     matches!(viewer, Viewer::SignedIn { .. } | Viewer::TokenUser { .. })
+}
+
+/// The answer to ask again once a rate limit that holds `until` then has lifted, if that is soon:
+/// 202 with `Retry-After`, in whole seconds, rounded up, so that it is not too soon still.
+fn once_lifted(until: DateTimeUtc, now: DateTimeUtc) -> Option<Response> {
+    let wait = until - now;
+    let seconds = ((wait.num_milliseconds().max(0) + 999) / 1000).max(1);
+    let after = [(header::RETRY_AFTER, seconds.to_string())];
+    (wait <= WORTH_WAITING).then(|| (after, status(StatusCode::ACCEPTED)).into_response())
 }
 
 /// How many repositories a query asks about, with `repositories=50`.
@@ -857,7 +877,6 @@ mod tests {
 
     use axum::body::{Bytes, to_bytes};
     use axum::http::{HeaderMap, Response as Answer};
-    use sea_orm::sea_query::prelude::chrono::TimeDelta;
 
     use super::*;
     use crate::config::{CacheConfig, DatabaseConfig, LimitsConfig, Secret};
@@ -1309,6 +1328,66 @@ mod tests {
                 expected,
                 "{repo}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_report_waits_for_a_rate_limit_that_lifts_soon() {
+        for (minutes, expected) in [(1, StatusCode::ACCEPTED), (30, StatusCode::BAD_GATEWAY)] {
+            let reset = (ChronoUtc::now() + TimeDelta::minutes(minutes)).timestamp();
+            let list = json!([{
+                "name": "widget", "full_name": "acme/widget", "stargazers_count": 1,
+                "pushed_at": ChronoUtc::now().to_rfc3339(), "fork": false, "archived": false,
+                "visibility": "public",
+            }])
+            .to_string();
+            let stub = Stub::new(move |request| match request.uri().path() {
+                "/orgs/acme" => answer(200, &[], r#"{"login": "acme", "type": "Organization"}"#),
+                "/orgs/acme/repos" => answer(200, &[], &list),
+                _ => answer(
+                    403,
+                    &[
+                        ("x-ratelimit-limit", "100"),
+                        ("x-ratelimit-remaining", "0"),
+                        ("x-ratelimit-reset", &reset.to_string()),
+                        ("x-ratelimit-resource", "dependency_sbom"),
+                    ],
+                    r#"{"message":"API rate limit exceeded"}"#,
+                ),
+            });
+            let cache = cache(&stub).await;
+            let path = Path(("acme".to_owned(), "widget".to_owned()));
+            let response = packages(State(cache), signed_in(), path).await;
+            assert_eq!(response.status(), expected);
+            let after = response.headers().get(header::RETRY_AFTER);
+            let after = after.map(|seconds| seconds.to_str().unwrap().parse::<i64>().unwrap());
+            if expected == StatusCode::ACCEPTED {
+                assert!(
+                    after.is_some_and(|after| (1..=60).contains(&after)),
+                    "{after:?}"
+                );
+            } else {
+                assert_eq!(after, None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rate_limit_is_waited_for_until_it_has_lifted() {
+        let now = ChronoUtc::now();
+        for (wait, expected) in [
+            (TimeDelta::seconds(-5), Some("1")),
+            (TimeDelta::milliseconds(1001), Some("2")),
+            (WORTH_WAITING, Some("120")),
+            (WORTH_WAITING + TimeDelta::milliseconds(1), None),
+        ] {
+            let answer = once_lifted(now + wait, now);
+            let told = answer.as_ref().map(|answer| {
+                let after = answer.headers()[header::RETRY_AFTER].to_str().unwrap();
+                (answer.status(), after)
+            });
+            let expected = expected.map(|after| (StatusCode::ACCEPTED, after));
+            assert_eq!(told, expected, "{wait}");
         }
     }
 

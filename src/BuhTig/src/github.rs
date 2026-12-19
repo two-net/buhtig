@@ -658,6 +658,9 @@ impl Client {
     /// ready: [`Reply::Computing`] until it is. GitHub then sends BuhTig on to the report in
     /// its storage, which [`Client::download`] reads without the credential.
     ///
+    /// GitHub starts 100 reports a minute for a credential, and counts them apart from its
+    /// other requests: past that, [`Error::RateLimited`] until the minute is over.
+    ///
     /// It is never conditional, and the reply has no validator.
     pub async fn sbom(&self, credential: &Credential, path: &Path) -> Result<Reply<Value>, Error> {
         let id = (self.key(credential), path.to_string());
@@ -1198,6 +1201,8 @@ fn bucket(url: &Url) -> &'static str {
         "/graphql" => "graphql",
         "/search/code" => "code_search",
         path if path.starts_with("/search/") => "search",
+        // Asking whether the report is ready counts as `core`.
+        path if path.ends_with("/dependency-graph/sbom/generate-report") => "dependency_sbom",
         _ => "core",
     }
 }
@@ -2391,6 +2396,42 @@ mod tests {
         // Once read, the next is another.
         assert!(is_fresh(&client.sbom(&token("ghp_secret"), &sbom()).await));
         assert_eq!(stub.urls()[5], start);
+    }
+
+    #[tokio::test]
+    async fn the_limit_on_starting_reports_holds_back_no_other_request() {
+        let (reset, until) = reset_in_an_hour();
+        let stub = Stub::new(move |request| match request.uri().path() {
+            path if path.ends_with("/owner/repo/dependency-graph/sbom/generate-report") => answer(
+                201,
+                &[
+                    ("x-ratelimit-limit", "100"),
+                    ("x-ratelimit-remaining", "0"),
+                    ("x-ratelimit-reset", &reset),
+                    ("x-ratelimit-resource", "dependency_sbom"),
+                ],
+                &format!(r#"{{"sbom_url":"{REPORT}"}}"#),
+            ),
+            path if path.ends_with("/fetch-report/1") => answer(202, &[], ""),
+            _ => answer(200, &[], "{}"),
+        });
+        let client = client(&stub);
+        // The last that GitHub starts for now, which it is still asked about.
+        for _ in 0..2 {
+            let reply = client.sbom(&token("t"), &sbom()).await;
+            assert_eq!(reply, Ok(Reply::Computing));
+        }
+        assert_eq!(stub.requests().len(), 3);
+
+        // The next is not asked for, so that GitHub need not refuse it.
+        let another = path(&["repos", "owner", "another", "dependency-graph", "sbom"]);
+        assert_eq!(
+            client.sbom(&token("t"), &another).await,
+            Err(Error::RateLimited { until })
+        );
+        assert_eq!(stub.requests().len(), 3);
+        let other = client.get(&token("t"), &path(&["a"]), None).await;
+        assert!(is_fresh(&other));
     }
 
     #[tokio::test]

@@ -1389,12 +1389,16 @@ export class Resources {
     return this.computed<T>(`${repositoryUrl(owner, repo)}/${part}`);
   }
 
-  /** The server's answer at `url`, which fails with `Computing` while GitHub computes it. */
+  /**
+   * The server's answer at `url`, which fails with `Computing` while GitHub computes it, or takes
+   * no more requests for as long as `Retry-After` says.
+   */
   private computed<T>(url: string): Observable<T> {
     return this.http.get<T>(url, { observe: 'response' }).pipe(
       map((response) => {
         if (response.status === HttpStatusCode.Accepted) {
-          throw new Computing();
+          const seconds = Number(response.headers.get('Retry-After') ?? undefined);
+          throw new Computing(seconds > 0 ? seconds * 1000 : undefined);
         }
         return response.body as T;
       }),

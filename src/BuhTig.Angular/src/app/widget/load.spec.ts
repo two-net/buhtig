@@ -3,7 +3,17 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { map } from 'rxjs';
-import { Computing, Load, Loader, RECHECK_MS, both, emptyWhen, failureOf, load } from './load';
+import {
+  Computing,
+  Load,
+  Loader,
+  MAX_LIMITED,
+  RECHECK_MS,
+  both,
+  emptyWhen,
+  failureOf,
+  load,
+} from './load';
 
 describe('load', () => {
   const repo = signal('acme/widget');
@@ -34,7 +44,8 @@ describe('load', () => {
         client.get<number[]>(`/activity/${repo()}`, { observe: 'response' }).pipe(
           map((response) => {
             if (response.status === 202) {
-              throw new Computing();
+              const seconds = response.headers.get('Retry-After');
+              throw new Computing(seconds === null ? undefined : Number(seconds) * 1000);
             }
             return response.body!;
           }),
@@ -49,6 +60,43 @@ describe('load', () => {
   function computing(repo = 'acme/widget'): void {
     http.expectOne(`/activity/${repo}`).flush(null, { status: 202, statusText: 'Accepted' });
   }
+
+  /** Answers it with when GitHub takes requests again. */
+  function limited(seconds: number): void {
+    http.expectOne('/activity/acme/widget').flush(null, {
+      status: 202,
+      statusText: 'Accepted',
+      headers: { 'Retry-After': `${seconds}` },
+    });
+  }
+
+  it('waits for as long as GitHub takes no requests, apart from its minute (FR-DEP-02)', () => {
+    const loader = activity();
+    limited(50);
+    expect(loader.state()).toEqual({ status: 'computing', limited: true });
+    vi.advanceTimersByTime(49_999);
+    http.expectNone('/activity/acme/widget');
+    vi.advanceTimersByTime(1);
+    for (const wait of RECHECK_MS) {
+      computing();
+      expect(loader.state()).toEqual({ status: 'computing' });
+      vi.advanceTimersByTime(wait);
+    }
+    http.expectOne('/activity/acme/widget').flush([1]);
+    expect(loader.state()).toEqual({ status: 'ready', data: [1] });
+  });
+
+  it('does not wait for GitHub to take requests for ever', () => {
+    const loader = activity();
+    for (let waits = 0; waits < MAX_LIMITED; waits++) {
+      limited(60);
+      vi.advanceTimersByTime(60_000);
+    }
+    limited(60);
+    expect(loader.state()).toEqual({ status: 'error', failure: 'github' });
+    vi.advanceTimersByTime(60_000);
+    http.expectNone('/activity/acme/widget');
+  });
 
   it('waits a minute in all for GitHub, longer each time (FR-REPO-10)', () => {
     expect(RECHECK_MS.reduce((all, wait) => all + wait)).toBe(60_000);

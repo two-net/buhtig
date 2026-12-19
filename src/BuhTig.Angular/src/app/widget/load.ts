@@ -9,7 +9,8 @@ import { Observable, catchError, concat, map, of, startWith, switchMap, timer } 
  */
 export type Load<T> =
   | { status: 'loading' }
-  | { status: 'computing' }
+  /** `limited` while GitHub takes no more requests for now, and the widget waits until it does. */
+  | { status: 'computing'; limited?: true }
   | { status: 'empty' }
   | { status: 'error'; failure: Failure }
   | { status: 'ready'; data: T };
@@ -81,15 +82,26 @@ export function both<A, B>(first: Loader<A>, second: Loader<B>): Loader<[A, B]> 
 
 /**
  * What a widget's request fails with while GitHub is still computing its data, as it computes a
- * repository's statistics. The widget then asks again (FR-REPO-10).
+ * repository's statistics. The widget then asks again (FR-REPO-10): after `retryAfter`
+ * milliseconds when GitHub takes no more requests until then (FR-DEP-02).
  */
-export class Computing extends Error {}
+export class Computing extends Error {
+  constructor(readonly retryAfter?: number) {
+    super();
+  }
+}
 
 /**
  * How long a widget waits each time before it asks again for data that GitHub is still
  * computing: longer each time, and 60 seconds in all (FR-REPO-10). After that it fails.
  */
 export const RECHECK_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
+
+/**
+ * How many times a widget waits for GitHub to take requests again, besides. GitHub's limits that
+ * are waited for last about a minute, and what else waits may use up the next one too.
+ */
+export const MAX_LIMITED = 10;
 
 /**
  * Loads a widget's data with `request`, apart from the other widgets', so that its failure
@@ -124,28 +136,42 @@ export function loading<T>(
   data: Observable<T>,
   isEmpty: (data: T) => boolean = () => false,
 ): Observable<Load<T>> {
-  return answer(data, isEmpty, 0).pipe(startWith<Load<T>>({ status: 'loading' }));
+  return answer(data, isEmpty, 0, 0).pipe(startWith<Load<T>>({ status: 'loading' }));
 }
 
 /**
  * What `data` comes to, once it has been asked for after `rechecks` waits for GitHub to compute
- * it.
+ * it, and `limited` waits for GitHub to take requests again.
  */
 function answer<T>(
   data: Observable<T>,
   isEmpty: (data: T) => boolean,
   rechecks: number,
+  limited: number,
 ): Observable<Load<T>> {
   return data.pipe(
     map((data): Load<T> => (isEmpty(data) ? { status: 'empty' } : { status: 'ready', data })),
-    catchError((error: unknown) =>
-      error instanceof Computing && rechecks < RECHECK_MS.length
-        ? concat(
+    catchError((error: unknown) => {
+      if (error instanceof Computing) {
+        if (error.retryAfter !== undefined && limited < MAX_LIMITED) {
+          return concat(
+            of<Load<T>>({ status: 'computing', limited: true }),
+            timer(error.retryAfter).pipe(
+              switchMap(() => answer(data, isEmpty, rechecks, limited + 1)),
+            ),
+          );
+        }
+        if (error.retryAfter === undefined && rechecks < RECHECK_MS.length) {
+          return concat(
             of<Load<T>>({ status: 'computing' }),
-            timer(RECHECK_MS[rechecks]).pipe(switchMap(() => answer(data, isEmpty, rechecks + 1))),
-          )
-        : of<Load<T>>({ status: 'error', failure: failureOf(error) }),
-    ),
+            timer(RECHECK_MS[rechecks]).pipe(
+              switchMap(() => answer(data, isEmpty, rechecks + 1, limited)),
+            ),
+          );
+        }
+      }
+      return of<Load<T>>({ status: 'error', failure: failureOf(error) });
+    }),
   );
 }
 

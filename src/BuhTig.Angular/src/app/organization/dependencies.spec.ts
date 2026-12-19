@@ -19,6 +19,7 @@ import {
   ABOUT_CHECKS,
   CHECKING,
   COULD_NOT_CHECK,
+  NAMED,
   NOT_STATED,
   NO_MATCH,
   NO_PACKAGES,
@@ -29,9 +30,11 @@ import {
   read,
   readMore,
   reading,
+  showAll,
   shownOf,
   signInToRead,
   truncated,
+  waiting,
 } from '../dependencies/messages';
 
 const sourcesOf = (count: number, more: Partial<DependencySources> = {}): DependencySources => ({
@@ -293,6 +296,38 @@ describe("An organization's Dependencies tab", () => {
     expect(element().textContent).toContain(COMPUTING);
     expect(progress()).toBe(reading(0, 1));
     expect(checks).toHaveLength(0);
+  });
+
+  it('says that the rest wait while GitHub makes no more reports (FR-DEP-02)', async () => {
+    await start(sourcesOf(2));
+    reads.get('repo2')!.error(new Computing(60_000));
+    await answer('repo1', packages(dependency('a')));
+    expect(progress()).toBe(waiting(1, 2));
+    expect(element().querySelector('.notice.warn')).toBeNull();
+    expect(checks).toHaveLength(0);
+  });
+
+  it('counts repositories that are too many to name, and lists them when asked', async () => {
+    const count = NAMED + 1;
+    await start(sourcesOf(2 * count, { atOnce: 2 * count }));
+    const all = Array.from({ length: 2 * count }, (_, index) => `repo${index + 1}`);
+    const [missing, failed] = [all.slice(0, count), all.slice(count)];
+    for (const repo of missing) {
+      await answer(repo, { available: false, packages: [] });
+    }
+    for (const repo of failed) {
+      await answer(repo, new HttpErrorResponse({ status: 502 }));
+    }
+    const said = [...element().querySelectorAll('.about details')].map((details) => ({
+      sentence: text(details.parentElement?.querySelector('p')),
+      summary: text(details.querySelector('summary')),
+      names: [...details.querySelectorAll('li')].map(text),
+    }));
+    expect(said).toEqual([
+      { sentence: couldNotRead(failed), summary: showAll(count), names: failed },
+      { sentence: noReport(missing), summary: showAll(count), names: missing },
+    ]);
+    expect(said[0].sentence).toContain(`${count} repositories`);
   });
 
   it('starts anew when the dashboard is refreshed, and leaves what it was reading', async () => {
