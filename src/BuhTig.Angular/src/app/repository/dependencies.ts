@@ -15,9 +15,12 @@ import {
   DEPENDENCIES,
   DIRECT_DEPENDENCIES,
   FROM_ADVISORIES,
+  NAMED,
   NOT_CHECKED_VERSIONS,
   NO_DEPENDENCIES,
+  NO_PACKAGES_IN_FILES,
   NO_REPORT,
+  OF_FILES,
   OF_REPOSITORY,
   PACKAGES,
   RANGES,
@@ -25,9 +28,13 @@ import {
   SIGN_IN_TO_READ_IT,
   TRY_AGAIN,
   VULNERABLE,
+  fromFiles,
   lookedUp,
   lookingUp,
+  missingFrom,
+  noFiles,
   notDirect,
+  showAll,
 } from '../dependencies/messages';
 import { PackageList } from '../dependencies/packages';
 import { exactNumber } from '../format/format';
@@ -40,7 +47,8 @@ import { Loaded, Widget } from '../widget/widget';
  * A repository's Dependencies tab (FR-DEP-09): the packages that it depends on, with their
  * versions, licenses and known vulnerabilities, as its organization's tab lists those of many.
  * Once its report has come, it has the server look up GitHub's advisories of them (FR-DEP-06).
- * It can save them as CSV or SPDX (FR-DEP-08).
+ * It can save them as CSV or SPDX (FR-DEP-08). Where GitHub gave no report, it says which of the
+ * repository's own files they are from (FR-DEP-10).
  *
  * A visitor sees them once someone who signed in has read them, and is asked to sign in
  * otherwise (FR-DEP-04).
@@ -66,8 +74,16 @@ export class RepositoryDependenciesTab {
     return state.status === 'ready' ? state.data : undefined;
   });
   /** Why there is nothing to list. */
-  protected readonly nothing = computed(() =>
-    this.found()?.available === false ? NO_REPORT : NO_DEPENDENCIES,
+  protected readonly nothing = computed(() => {
+    const found = this.found();
+    if (found?.files) {
+      return found.available ? NO_PACKAGES_IN_FILES : noFiles(found.files);
+    }
+    return found?.available === false ? NO_REPORT : NO_DEPENDENCIES;
+  });
+  /** What the packages are, once there are any. */
+  protected readonly summary = computed(() =>
+    this.rows().length === 0 ? undefined : this.found()?.files ? OF_FILES : OF_REPOSITORY,
   );
 
   /** How many times the advisories have been asked for again. */
@@ -149,7 +165,10 @@ export class RepositoryDependenciesTab {
   }
 
   protected readonly exactNumber = (value: number) => exactNumber(value);
+  protected readonly fromFiles = fromFiles;
+  protected readonly missingFrom = missingFrom;
   protected readonly notDirect = notDirect;
+  protected readonly showAll = showAll;
   protected readonly ABOUT_DOWNLOADS = ABOUT_DOWNLOADS;
   protected readonly ACROSS_VERSIONS = ACROSS_VERSIONS;
   protected readonly CHECKING = CHECKING;
@@ -157,8 +176,8 @@ export class RepositoryDependenciesTab {
   protected readonly DEPENDENCIES = DEPENDENCIES;
   protected readonly DIRECT_DEPENDENCIES = DIRECT_DEPENDENCIES;
   protected readonly FROM_ADVISORIES = FROM_ADVISORIES;
+  protected readonly NAMED = NAMED;
   protected readonly NOT_CHECKED_VERSIONS = NOT_CHECKED_VERSIONS;
-  protected readonly OF_REPOSITORY = OF_REPOSITORY;
   protected readonly PACKAGES = PACKAGES;
   protected readonly RANGES = RANGES;
   protected readonly SIGN_IN = SIGN_IN;

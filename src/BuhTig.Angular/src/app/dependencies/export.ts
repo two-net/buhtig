@@ -13,10 +13,14 @@ export type Coverage =
       /** How many repositories were read, and how many are active. */
       read: number;
       active: number;
+      /** Whether any were read from their own files, not GitHub's report (FR-DEP-10). */
+      fromFiles?: boolean;
     }
   | {
       /** `owner/repo`. */
       repository: string;
+      /** Whether it was read from its own files, not GitHub's report (FR-DEP-10). */
+      fromFiles?: boolean;
     };
 
 /** How long a file's URL is kept, for the browser to have saved it by then. */
@@ -40,9 +44,11 @@ function slug(coverage: Coverage): string {
 function covered(coverage: Coverage): string {
   const what =
     'repository' in coverage
-      ? `the repository ${coverage.repository}, as GitHub's dependency graph tells it`
+      ? `the repository ${coverage.repository}, as ` +
+        (coverage.fromFiles ? 'its own files tell it' : "GitHub's dependency graph tells it")
       : `${exactNumber(coverage.read, 'en')} of ${exactNumber(coverage.active, 'en')} active ` +
-        `repositories of ${coverage.org}, as GitHub's dependency graph tells them`;
+        `repositories of ${coverage.org}, as GitHub's dependency graph tells them` +
+        (coverage.fromFiles ? ', or their own files where it does not' : '');
   return `Covers ${what}.`;
 }
 
@@ -188,7 +194,7 @@ export function spdxOf(
     ...(unknownLicenses.size > 0 && {
       hasExtractedLicensingInfos: [...unknownLicenses].map((licenseId) => ({
         licenseId,
-        extractedText: "Not in GitHub's report.",
+        extractedText: 'Not known to BuhTig.',
       })),
     }),
     relationships: [
@@ -216,7 +222,7 @@ function packageOf(row: PackageRow, version: VersionRow, id: string): object {
     licenseConcluded: license !== undefined && others.length === 0 ? license : NOASSERTION,
     licenseDeclared: NOASSERTION,
     ...(others.length > 0 && {
-      licenseComments: `GitHub's reports tell ${version.licenses.join('; ')}.`,
+      licenseComments: `The repositories' reports tell ${version.licenses.join('; ')}.`,
     }),
     copyrightText: NOASSERTION,
     ...(!version.checked &&

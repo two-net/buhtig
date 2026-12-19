@@ -27,7 +27,9 @@ import {
   couldNotRead,
   coverage,
   noReport,
+  partlyRead,
   read,
+  readFromFiles,
   readMore,
   reading,
   showAll,
@@ -270,6 +272,21 @@ describe("An organization's Dependencies tab", () => {
     await answer('repo2', packages(dependency('a')));
     expect(element().textContent).not.toContain(couldNotRead(['repo2']));
     expect(names()).toEqual(['a']);
+    expect(checks).toHaveLength(1);
+  });
+
+  it('names repositories read from their own files, without a report (FR-DEP-10)', async () => {
+    await start(sourcesOf(3, { atOnce: 3 }));
+    const files = { read: ['Cargo.lock'], unread: [], unreadCount: 0, truncated: false };
+    await answer('repo1', packages(dependency('a')));
+    await answer('repo2', { ...packages(dependency('b')), files });
+    await answer('repo3', {
+      ...packages(dependency('c')),
+      files: { ...files, unread: ['pom.xml'], unreadCount: 1 },
+    });
+    expect(names()).toEqual(['a', 'b', 'c']);
+    expect(element().textContent).toContain(readFromFiles(['repo2', 'repo3']));
+    expect(element().textContent).toContain(partlyRead(['repo3']));
     expect(checks).toHaveLength(1);
   });
 

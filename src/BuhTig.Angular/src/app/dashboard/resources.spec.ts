@@ -566,6 +566,20 @@ describe('Resources', () => {
       });
     });
 
+    it('tell which of its own files they are from, without a report (FR-DEP-10)', () => {
+      const seen = dependencies();
+      const files = { read: ['Cargo.lock'], unread: ['pom.xml'], truncated: false };
+      http
+        .expectOne(`${WIDGET}/dependencies`)
+        .flush({ available: true, files: { ...files, unread_count: 1 }, packages: [] });
+      expect(seen.value?.files).toEqual({ ...files, unreadCount: 1 });
+      const reported = dependencies();
+      http
+        .expectOne(`${WIDGET}/dependencies`)
+        .flush({ available: true, files: null, packages: [] });
+      expect(reported.value?.files).toBeUndefined();
+    });
+
     it('are none for a visitor when no one has read them, and wait for a report', () => {
       const unread = dependencies();
       http

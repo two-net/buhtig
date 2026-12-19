@@ -48,6 +48,7 @@ use tokio::sync::watch;
 use tracing::{debug, error, info, warn};
 
 use crate::config::{CacheConfig, LimitsConfig, Secret};
+use crate::dependencies::files;
 use crate::entity::cache_entry::{self, Scope};
 use crate::github::{self, Credential, List, Path, Query, Reply};
 use crate::milestones::{self, Figure, Passed};
@@ -323,6 +324,9 @@ enum Fetch<'a> {
         /// longer once it has told of that ([`UNCHANGED_REPORT`]).
         pushed: Option<DateTimeUtc>,
     },
+    /// What a repository's own files say that it depends on, by the path of its whole tree
+    /// ([`files::read`]).
+    Files(&'a Path),
     /// The `data` of a GraphQL query, of which only what `shape` keeps is stored and
     /// served. Only for a user's own data, in their own scope ([`Cache::own_graphql`]).
     Graphql {
@@ -373,6 +377,7 @@ impl Fetch<'_> {
             Fetch::Shaped { path, shape } | Fetch::Report { path, shape, .. } => {
                 format!("{path} shape={}", shape.name)
             }
+            Fetch::Files(path) => format!("{path} shape={}", files::SHAPE),
             Fetch::LongList {
                 path,
                 limit,
@@ -406,6 +411,7 @@ impl Fetch<'_> {
         match self {
             Fetch::One(_) | Fetch::Shaped { .. } => true,
             Fetch::Report { .. } => data.is_object(),
+            Fetch::Files(_) => data.get("files").is_some_and(Value::is_object),
             Fetch::Graphql { .. } => data.is_object(),
             Fetch::Optional(_) => data.get("found").is_some_and(Value::is_boolean),
             Fetch::List { .. } | Fetch::LongList { .. } => {
@@ -428,6 +434,7 @@ impl Fetch<'_> {
             | Fetch::Shaped { .. }
             | Fetch::LongList { .. }
             | Fetch::Report { .. }
+            | Fetch::Files(_)
             | Fetch::Graphql { .. } => {
                 return Vec::new();
             }
@@ -455,6 +462,8 @@ impl Fetch<'_> {
             },
             // Never conditional, so it has no use for `etag`. Boxed, as a GraphQL query's is.
             Fetch::Report { path, .. } => Box::pin(github.sbom(credential, path)).await,
+            // Boxed, as a GraphQL query's is.
+            Fetch::Files(path) => Box::pin(files::read(github, credential, path, etag)).await,
             Fetch::List { path, limit, .. } | Fetch::LongList { path, limit, .. } => Ok(github
                 .get_list(credential, path, *limit, etag)
                 .await?
@@ -729,6 +738,32 @@ impl Cache {
             pushed,
         };
         self.lookup(viewer, dashboard, fetch, &ChronoUtc::now).await
+    }
+
+    /// What a repository's own files say that it depends on (FR-DEP-10), for a dashboard, as
+    /// [`Cache::get`] reads: `tree` is the path of its whole tree, as [`files::read`] takes it.
+    /// While the tree is the same, GitHub's word for that is all it takes to confirm them.
+    pub async fn get_files(
+        &self,
+        viewer: &Viewer,
+        dashboard: &str,
+        tree: &Path,
+    ) -> Result<Outcome<Value>, Error> {
+        self.lookup(viewer, dashboard, Fetch::Files(tree), &ChronoUtc::now)
+            .await
+    }
+
+    /// What the viewer's own scope holds of what [`Cache::get_files`] reads at `trees`, as
+    /// [`Cache::stored_reports`] reads.
+    pub async fn stored_files(
+        &self,
+        viewer: &Viewer,
+        trees: &[Path],
+    ) -> Result<Vec<Option<Cached<Value>>>, Error> {
+        let fetches: Vec<Fetch> = trees.iter().map(Fetch::Files).collect();
+        self.stored_values(viewer.scope(), &fetches)
+            .await
+            .map_err(Error::Database)
     }
 
     /// What the viewer's own scope holds of the dependency reports at `paths`, in their

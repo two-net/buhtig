@@ -156,7 +156,11 @@ package itself, known vulnerabilities from GitHub's reviewed advisories, and whi
 it. It covers the 25 most-starred active repositories at first and 25 more at a time, and always
 says how many of how many. Filter it by name, ecosystem, license, direct or vulnerable, and
 download it all as CSV or SPDX 2.3, written in your browser. A repository has the same tab of its
-own, at `/{owner}/{repo}/network/dependencies`, for any repository you can see. "None found" is said only of versions
+own, at `/{owner}/{repo}/network/dependencies`, for any repository you can see. Where GitHub has no
+dependency report, as when a repository's dependency graph is off, BuhTig reads the repository's own
+files instead, and says which: lockfiles of Cargo, npm, pnpm, Yarn, uv and Poetry, `go.mod`,
+`requirements.txt`, .NET projects, and manifests without a lockfile. It names those it can't read,
+such as Gradle's and Maven's. "None found" is said only of versions
 that were looked up, and means that GitHub lists nothing, not that the package is safe: version
 ranges can't be checked, and malware, which GitHub lists apart, isn't included. Visitors see what
 signed-in users have read lately.
@@ -311,8 +315,8 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 
 - `cargo test` in `src/BuhTig`. The tests start their own PostgreSQL cluster from the
   PostgreSQL 15+ binaries on `PATH` (or `pg_config --bindir`). They never call GitHub:
-  tests that need it get a stand-in, `github::stub` (NFR-MNT-03). The only two tests
-  that call the real GitHub, for a public repository and for a dependency report, are
+  tests that need it get a stand-in, `github::stub` (NFR-MNT-03). The only three tests
+  that call the real GitHub, for a public repository, its files and a dependency report, are
   `#[ignore]`d: `cargo test _from_github -- --ignored` runs them.
 - `npm test` and `npm run test:scripts` in `src/BuhTig.Angular`.
 - **On each release,** add its database to `src/BuhTig/tests/fixtures/schemas`, as the
@@ -439,8 +443,10 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   not `cache.ttl`, while nothing is pushed to the repository, unless someone refreshes the
   dashboard, and a repository's own Dependencies tab shares it. The tab then looks the packages up in GitHub's advisories, up to 100 to a request, at
   most 150 requests per `cache.ttl`. GitHub doesn't say which of a token's permissions the
-  reports of private repositories need; when it refuses one, the tab says that there is no
-  report. A repository's contributors past one page, and its
+  reports of private repositories need; when it refuses one, or has none, BuhTig reads the
+  repository's own files, with one request for the list of them and one for each that it reads,
+  at most 31, and then one per `cache.ttl` while nothing changes. Those of private repositories
+  need a token that may read their contents. A repository's contributors past one page, and its
   releases past 100, are counted with one more request each. A comparison reads what its
   two sides' dashboards read for their figures, commit activity and languages, or last
   pushes, from the same cache, and a visitor's counts as one load of each.

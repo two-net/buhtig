@@ -1,7 +1,7 @@
 // What the Dependencies tabs of a repository and an organization say, kept apart from their logic
 // so that it can be translated (NFR-UX-07).
 
-import { Severity } from '../dashboard/resources';
+import { DependencyFiles, Severity } from '../dashboard/resources';
 import { exactNumber, list } from '../format/format';
 import { repositoryCount } from '../organization/messages';
 import { LicenseCount, NO_LICENSE, PackageRow, VersionRow } from './list';
@@ -88,13 +88,18 @@ export function showAll(count: number): string {
   return `Show all ${exactNumber(count)}`;
 }
 
-/** FR-DEP-02: repositories that GitHub has no report of, or refuses the viewer it. */
+/** FR-DEP-02: repositories without a report that the viewer may see, nor files that tell. */
 export function noReport(names: string[]): string {
-  const why =
-    names.length === 1
-      ? 'Its dependency graph may be off, or not yours to see.'
-      : 'Their dependency graphs may be off, or not yours to see.';
-  return `GitHub gave no dependency report for ${named(names)}. ${why}`;
+  return `GitHub gave no dependency report for ${named(names)}, and BuhTig found no files in ${names.length === 1 ? 'it' : 'them'} that it can read packages from.`;
+}
+
+/** FR-DEP-10: repositories whose own files were read, as GitHub gave no report of them. */
+export function readFromFiles(names: string[]): string {
+  return `GitHub gave no dependency report for ${named(names)}, so BuhTig read ${names.length === 1 ? 'its' : 'their'} own files instead.`;
+}
+/** FR-DEP-10: those of them with files that BuhTig could not read. */
+export function partlyRead(names: string[]): string {
+  return `BuhTig couldn't read all the files that name packages in ${named(names)}, so some packages may be missing here.`;
 }
 
 export function couldNotRead(names: string[]): string {
@@ -111,6 +116,40 @@ export const DIRECT_DEPENDENCIES = 'Direct dependencies';
 export const NO_DEPENDENCIES = "GitHub's dependency graph lists no packages for this repository.";
 export const NO_REPORT =
   'GitHub gave no dependency report for this repository. Its dependency graph may be off, or not yours to see.';
+
+/** A repository's own tab, where its own files stand in for GitHub's report (FR-DEP-10). */
+export const OF_FILES = "The packages that this repository's own files name.";
+export const NO_PACKAGES_IN_FILES =
+  'GitHub gave no dependency report for this repository, and the files in it that BuhTig can read name no packages.';
+export function fromFiles({ read }: DependencyFiles): string {
+  const files =
+    read.length > NAMED ? `${exactNumber(read.length)} of its own files` : `its own ${list(read)}`;
+  return `GitHub gave no dependency report for this repository, so BuhTig read ${files}.`;
+}
+/** Why some packages may be missing, or `undefined` if none should be. */
+export function missingFrom({
+  unread,
+  unreadCount,
+  truncated,
+}: DependencyFiles): string | undefined {
+  if (unreadCount > 0) {
+    return `BuhTig can't read ${unreadFiles(unread, unreadCount)}, so packages may be missing here.`;
+  }
+  return truncated
+    ? 'This repository has more files than GitHub lists, so packages may be missing here.'
+    : undefined;
+}
+/** Why there is nothing to read, when GitHub gave no report. */
+export function noFiles({ unread, unreadCount }: DependencyFiles): string {
+  const why =
+    unreadCount > 0
+      ? `BuhTig can't read ${unreadFiles(unread, unreadCount)}`
+      : 'BuhTig found no files in it that name packages';
+  return `GitHub gave no dependency report for this repository, and ${why}.`;
+}
+function unreadFiles(names: string[], count: number): string {
+  return count > NAMED ? `${exactNumber(count)} files that name packages` : list(names);
+}
 export const SIGN_IN_TO_READ_IT =
   "No one has read this repository's dependencies here lately. Sign in to have BuhTig read them from GitHub.";
 

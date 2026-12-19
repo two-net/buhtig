@@ -725,10 +725,23 @@ export interface Dependency {
   checkable: boolean;
 }
 
+/** The files of a repository's own that name packages (FR-DEP-10), by their paths. */
+export interface DependencyFiles {
+  /** Those that its packages were read from. */
+  read: string[];
+  /** The first of those that BuhTig could not read, and how many there are. */
+  unread: string[];
+  unreadCount: number;
+  /** Whether GitHub listed only some of the repository's files. */
+  truncated: boolean;
+}
+
 /** What a repository depends on (FR-DEP-02). */
 export interface RepositoryDependencies {
-  /** Whether GitHub has a report of it, and lets the viewer see it. */
+  /** Whether GitHub has a report of it that the viewer may see, or files of its own tell. */
   available: boolean;
+  /** What its packages were read from, where GitHub gave no report (FR-DEP-10). */
+  files?: DependencyFiles;
   packages: Dependency[];
 }
 
@@ -770,6 +783,7 @@ interface DependencySourcesAnswer {
 
 interface RepositoryDependenciesAnswer {
   available: boolean;
+  files?: { read: string[]; unread: string[]; unread_count: number; truncated: boolean } | null;
   packages: {
     ecosystem: string;
     name: string;
@@ -1414,6 +1428,14 @@ function dependenciesOf(
     ? undefined
     : {
         available: answer.available === true,
+        files: answer.files
+          ? {
+              read: answer.files.read,
+              unread: answer.files.unread,
+              unreadCount: answer.files.unread_count,
+              truncated: answer.files.truncated === true,
+            }
+          : undefined,
         packages: answer.packages.map((dependency) => ({
           ecosystem: dependency.ecosystem,
           name: dependency.name,

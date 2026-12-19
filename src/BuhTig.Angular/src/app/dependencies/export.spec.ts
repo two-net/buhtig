@@ -1,5 +1,5 @@
 import { Advisory, Dependency } from '../dashboard/resources';
-import { csvOf, documentId, fileName, packageUrl, spdxOf } from './export';
+import { Coverage, csvOf, documentId, fileName, packageUrl, spdxOf } from './export';
 import { ReadRepository, knownOf, packagesOf } from './list';
 
 const dependency = (
@@ -72,7 +72,18 @@ describe('The downloads of the Dependencies tab (FR-DEP-08)', () => {
     expect(document.documentNamespace).toBe(
       'https://spdx.org/spdxdocs/acme-widget-dependencies-abc',
     );
-    expect(document.comment).toContain('Covers the repository acme/widget, as');
+    expect(document.comment).toContain('Covers the repository acme/widget, as GitHub');
+  });
+
+  it("say when repositories' own files were read (FR-DEP-10)", () => {
+    const comment = (coverage: Coverage) =>
+      JSON.parse(spdxOf(ROWS, coverage, new Date(0), 'abc')).comment;
+    expect(comment({ repository: 'acme/widget', fromFiles: true })).toContain(
+      'Covers the repository acme/widget, as its own files tell it.',
+    );
+    expect(comment({ ...COVERAGE, fromFiles: true })).toContain(
+      "as GitHub's dependency graph tells them, or their own files where it does not.",
+    );
   });
 
   it('write package URLs as each ecosystem does', () => {
@@ -152,7 +163,7 @@ describe('The downloads of the Dependencies tab (FR-DEP-08)', () => {
       comment: 'Not checked for vulnerabilities.',
     });
     expect(document.hasExtractedLicensingInfos).toEqual([
-      { licenseId: 'LicenseRef-scancode-x', extractedText: "Not in GitHub's report." },
+      { licenseId: 'LicenseRef-scancode-x', extractedText: 'Not known to BuhTig.' },
     ]);
     expect(
       document.relationships.map(

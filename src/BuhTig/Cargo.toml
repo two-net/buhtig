@@ -28,6 +28,8 @@ sea-orm = { version = "=2.0.4", default-features = false, features = [
     "with-chrono",
     "with-json",
 ] }
+# Reads .NET projects, for what they depend on. resvg already brings it in.
+roxmltree = { version = "0.21.2", default-features = false }
 semver = "1.0.28"
 # Measures a card's text, and tells what its fonts can draw. resvg already brings it in.
 skrifa = { version = "0.44.0", default-features = false, features = ["std"] }

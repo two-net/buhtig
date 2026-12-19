@@ -10,10 +10,15 @@
 //! so only signed-in users have BuhTig ask for them (FR-DEP-04): a visitor sees what the
 //! shared cache holds.
 //!
+//! Where GitHub gives no report, as when a repository's dependency graph is off, BuhTig reads
+//! the repository's own files instead ([`files`]), and says so (FR-DEP-10).
+//!
 //! The advisories come from GitHub's advisory database. GitHub tells which versions an
 //! advisory affects, so that BuhTig need not compare versions by the rules of each ecosystem
 //! ([`check`]). Whatever could not be checked is said to be so, and never to have no
 //! advisories (FR-DEP-07).
+
+pub mod files;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -29,7 +34,7 @@ use tokio::task::JoinSet;
 use tracing::error;
 
 use crate::accounts::is_account_name;
-use crate::cache::{self, Cache, Outcome, Shape, Viewer};
+use crate::cache::{self, Cache, Cached, Outcome, Shape, Viewer};
 use crate::github::{self, List};
 use crate::organizations::{READS_AT_ONCE, candidates, listed, time};
 use crate::repositories::{
@@ -115,7 +120,7 @@ pub async fn repositories(
 /// repository depends on, as GitHub's report of it tells them (FR-DEP-02),
 ///
 /// ```json
-/// {"available": true, "fetched_at": "2026-12-19T10:00:00.000Z",
+/// {"available": true, "fetched_at": "2026-12-19T10:00:00.000Z", "files": null,
 ///  "packages": [{"ecosystem": "npm", "name": "lodash", "version": "4.17.15" | null,
 ///                "license": "MIT" | null, "direct": true | false | null,
 ///                "checkable": true}, …]}
@@ -126,8 +131,12 @@ pub async fn repositories(
 /// `null` where the report does not tell. `checkable` is whether [`advisories`] can tell of
 /// that version.
 ///
-/// `available` is `false`, with no packages, when GitHub has no report of the repository, or
-/// refuses the viewer it. 202 while GitHub makes the report: ask again (FR-REPO-10). 202 with
+/// When GitHub has no report of the repository, or refuses the viewer it, the packages are those
+/// that the repository's own files name (FR-DEP-10), and `files` tells which, as
+/// [`files::read`] does. `available` is `false`, with no packages, when there are no files that
+/// BuhTig can read either, and `files` is then `null` if GitHub refuses the viewer those too.
+///
+/// 202 while GitHub makes the report: ask again (FR-REPO-10). 202 with
 /// `Retry-After` when GitHub takes no more requests for now, but soon will: ask again then. 204
 /// for a visitor, when the shared cache holds none (FR-DEP-04). 404 for a repository that is
 /// not one of [`repositories`]'. Its other statuses are those that [`data`] tells.
@@ -191,18 +200,20 @@ async fn tell_packages(
     name: &str,
     pushed: Option<DateTimeUtc>,
 ) -> Response {
-    let path = report_path(name);
     let report = if may_fetch(viewer) {
-        let report = cache
-            .get_report(viewer, dashboard, &path, PACKAGES, pushed)
+        let mut report = cache
+            .get_report(viewer, dashboard, &report_path(name), PACKAGES, pushed)
             .await;
-        if let Err(cache::Error::GitHub(
-            github::Error::NotFound
-            | github::Error::Forbidden { .. }
-            | github::Error::SsoRequired { .. },
-        )) = report
-        {
-            return respond(json!({ "available": false, "fetched_at": null, "packages": [] }));
+        if is_refused(&report) {
+            report = cache.get_files(viewer, dashboard, &tree_path(name)).await;
+        }
+        if is_refused(&report) {
+            return respond(json!({
+                "available": false,
+                "fetched_at": null,
+                "files": null,
+                "packages": [],
+            }));
         }
         if let Err(cache::Error::GitHub(github::Error::RateLimited { until })) = report
             && let Some(answer) = once_lifted(until, ChronoUtc::now())
@@ -214,14 +225,19 @@ async fn tell_packages(
             Err(code) => return status(code),
         }
     } else {
-        match cache.stored_reports(viewer, &[path], PACKAGES).await {
-            Ok(mut stored) => match stored.pop().flatten() {
+        match held(cache, viewer, &[name]).await {
+            Ok(held) => match held.into_iter().flatten().next() {
                 Some(report) => report,
                 None => return status(StatusCode::NO_CONTENT),
             },
             Err(error) => return unreadable(&error),
         }
     };
+    let files = report.data.get("files");
+    let has_read = files
+        .and_then(|files| files.get("read"))
+        .and_then(Value::as_array)
+        .is_none_or(|read| !read.is_empty());
     let packages: Vec<Value> = packages_in(&report.data)
         .map(|package| {
             let mut told = package.clone();
@@ -230,8 +246,9 @@ async fn tell_packages(
         })
         .collect();
     respond(json!({
-        "available": true,
+        "available": has_read,
         "fetched_at": report.fetched_at_iso(),
+        "files": files,
         "packages": packages,
     }))
 }
@@ -307,12 +324,15 @@ async fn tell_advisories(
     let mut repositories = Vec::new();
     // A few at a time, so that the reports of many repositories are never all in memory.
     for full_names in full_names.chunks(REPOSITORIES) {
-        let paths: Vec<github::Path> = full_names.iter().map(|name| report_path(name)).collect();
-        match cache.stored_reports(viewer, &paths, PACKAGES).await {
-            Ok(reports) => {
-                for (full_name, report) in full_names.iter().zip(reports) {
-                    if let (Some(report), Some((_, name))) = (report, names(full_name)) {
+        match held(cache, viewer, full_names).await {
+            Ok(held) => {
+                for (full_name, held) in full_names.iter().zip(held) {
+                    if let (false, Some((_, name))) = (held.is_empty(), names(full_name)) {
                         repositories.push(name);
+                    }
+                    // Of both, should it hold both, since either may be what a viewer sees:
+                    // GitHub may refuse one viewer the report that it gave another.
+                    for report in held {
                         packages.extend(packages_in(&report.data).filter_map(Package::read));
                     }
                 }
@@ -327,6 +347,36 @@ async fn tell_advisories(
         }
         Err(code) => status(code),
     }
+}
+
+/// What the viewer's own scope holds of the packages of each of the repositories `full_names`,
+/// however old, without asking GitHub: its report, then what its own files tell.
+async fn held(
+    cache: &Cache,
+    viewer: &Viewer,
+    full_names: &[&str],
+) -> Result<Vec<Vec<Cached<Value>>>, cache::Error> {
+    let reports: Vec<github::Path> = full_names.iter().map(|name| report_path(name)).collect();
+    let trees: Vec<github::Path> = full_names.iter().map(|name| tree_path(name)).collect();
+    let reports = cache.stored_reports(viewer, &reports, PACKAGES).await?;
+    let files = cache.stored_files(viewer, &trees).await?;
+    Ok(reports
+        .into_iter()
+        .zip(files)
+        .map(|(report, files)| report.into_iter().chain(files).collect())
+        .collect())
+}
+
+/// Whether GitHub has nothing of the repository's at that path, or refuses the viewer it.
+fn is_refused(report: &Result<Outcome<Value>, cache::Error>) -> bool {
+    matches!(
+        report,
+        Err(cache::Error::GitHub(
+            github::Error::NotFound
+                | github::Error::Forbidden { .. }
+                | github::Error::SsoRequired { .. },
+        ))
+    )
 }
 
 /// Whether the viewer may have BuhTig ask GitHub for reports and advisories (FR-DEP-04).
@@ -362,7 +412,13 @@ fn report_path(name: &str) -> github::Path {
     path_under(name, &["dependency-graph", "sbom"])
 }
 
-/// The packages of a report as [`packages_of`] keeps them.
+/// The path of every file of the repository `name`, as GitHub spells it, at the last commit of
+/// its default branch, as [`files::read`] takes it.
+fn tree_path(name: &str) -> github::Path {
+    path_under(name, &["git", "trees", "HEAD"]).query("recursive", "1")
+}
+
+/// The packages of a report as [`packages_of`] keeps them, or as [`files::read`] makes them.
 fn packages_in(report: &Value) -> impl Iterator<Item = &Value> {
     report
         .get("packages")
@@ -873,6 +929,7 @@ async fn read(
 
 #[cfg(test)]
 mod tests {
+    use base64::Engine;
     use std::time::Duration;
 
     use axum::body::{Bytes, to_bytes};
@@ -1227,6 +1284,26 @@ mod tests {
                     "archived": true, "visibility": "public",
                 })
                 .to_string()),
+                // Without a report, but with files that tell.
+                "/repos/acme/graphless" => {
+                    ok(r#"{"name": "graphless", "full_name": "acme/graphless"}"#)
+                }
+                "/repos/acme/graphless/git/trees/HEAD" => ok(&json!({"truncated": false, "tree": [
+                    {"path": "app/package-lock.json", "type": "blob", "sha": "b1", "size": 99},
+                    {"path": "app/build.gradle", "type": "blob", "sha": "b2", "size": 99},
+                ]})
+                .to_string()),
+                "/repos/acme/graphless/git/blobs/b1" => {
+                    let lock = r#"{"packages": {"": {"dependencies": {"lodash": "^4"}},
+                        "node_modules/lodash": {"version": "4.17.15", "license": "MIT"}}}"#;
+                    let content = base64::engine::general_purpose::STANDARD.encode(lock);
+                    ok(&json!({"encoding": "base64", "content": content}).to_string())
+                }
+                // Without either, as an empty one is.
+                "/repos/acme/empty" => ok(r#"{"name": "empty", "full_name": "acme/empty"}"#),
+                "/repos/acme/empty/git/trees/HEAD" => {
+                    answer(409, &[], r#"{"message": "Git Repository is empty."}"#)
+                }
                 "/repos/acme/hidden" => {
                     ok(r#"{"name": "hidden", "full_name": "acme/hidden", "pushed_at": null}"#)
                 }
@@ -1315,7 +1392,7 @@ mod tests {
     #[tokio::test]
     async fn a_report_may_be_missing_or_on_its_way_and_a_fork_has_none() {
         let cache = cache(&github()).await;
-        let none = json!({"available": false, "fetched_at": null, "packages": []});
+        let none = json!({"available": false, "fetched_at": null, "files": null, "packages": []});
         for (repo, expected) in [
             ("hidden", (StatusCode::OK, none)),
             ("slow", (StatusCode::ACCEPTED, Value::Null)),
@@ -1511,7 +1588,7 @@ mod tests {
     #[tokio::test]
     async fn a_repository_may_have_no_report_or_not_be_there() {
         let cache = cache(&github()).await;
-        let none = json!({"available": false, "fetched_at": null, "packages": []});
+        let none = json!({"available": false, "fetched_at": null, "files": null, "packages": []});
         for (repo, expected) in [
             ("hidden", (StatusCode::OK, none)),
             ("nowhere", (StatusCode::NOT_FOUND, Value::Null)),
@@ -1530,6 +1607,59 @@ mod tests {
             let (code, _) = ask_repository_advisories(&cache, signed_in(), repo).await;
             assert_eq!(code, expected, "{repo}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_repository_without_a_report_is_read_from_its_own_files() {
+        let stub = github();
+        let cache = cache(&stub).await;
+        let asked = |part: &str| stub.urls().iter().filter(|url| url.contains(part)).count();
+        // A visitor has BuhTig read no files either (FR-DEP-04).
+        assert_eq!(
+            ask_repository(&cache, visitor(), "acme", "graphless").await,
+            (StatusCode::NO_CONTENT, Value::Null)
+        );
+        assert_eq!(asked("/git/"), 0);
+
+        let (code, body) = ask_repository(&cache, signed_in(), "acme", "graphless").await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body["available"], true);
+        assert_eq!(
+            body["files"],
+            json!({"read": ["app/package-lock.json"], "unread": ["app/build.gradle"],
+                   "unread_count": 1, "truncated": false})
+        );
+        assert_eq!(
+            body["packages"],
+            json!([{"ecosystem": "npm", "name": "lodash", "version": "4.17.15",
+                    "license": "MIT", "direct": true, "checkable": true}])
+        );
+        // They are read once, while the report is asked for each time, as it may come.
+        for viewer in [signed_in(), visitor()] {
+            assert_eq!(
+                ask_repository(&cache, viewer, "acme", "graphless").await,
+                (StatusCode::OK, body.clone())
+            );
+        }
+        assert_eq!((asked("/git/"), asked("sbom")), (2, 2));
+
+        let (code, known) = ask_repository_advisories(&cache, signed_in(), "graphless").await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(known["repositories"], json!(["graphless"]));
+        assert_eq!(known["advisories"][0]["id"], "GHSA-lodash");
+        assert_eq!(known["unchecked"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_repository_with_neither_a_report_nor_files_says_so() {
+        let cache = cache(&github()).await;
+        let (code, body) = ask_repository(&cache, signed_in(), "acme", "empty").await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body["available"], false);
+        assert_eq!(body["files"]["read"], json!([]));
+        assert_eq!(body["packages"], json!([]));
+        let (code, seen) = ask_repository(&cache, visitor(), "acme", "empty").await;
+        assert_eq!((code, seen), (StatusCode::OK, body));
     }
 
     #[tokio::test]

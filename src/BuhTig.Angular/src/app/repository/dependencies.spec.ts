@@ -4,17 +4,31 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 import { RepositoryData } from '../dashboard/data';
-import { Advisories, Dependency, RepositoryDependencies, Resources } from '../dashboard/resources';
+import {
+  Advisories,
+  Dependency,
+  DependencyFiles,
+  RepositoryDependencies,
+  Resources,
+} from '../dashboard/resources';
 import {
   CHECKING,
   COLUMNS,
   COULD_NOT_CHECK,
+  NAMED,
   NO_DEPENDENCIES,
+  NO_PACKAGES_IN_FILES,
   NO_REPORT,
+  OF_FILES,
+  OF_REPOSITORY,
   SIGN_IN_TO_READ_IT,
+  fromFiles,
   lookedUp,
   lookingUp,
+  missingFrom,
+  noFiles,
   notDirect,
+  showAll,
 } from '../dependencies/messages';
 import { Clock } from '../format/clock';
 import { Load } from '../widget/load';
@@ -85,8 +99,12 @@ describe("A repository's Dependencies tab (FR-DEP-09)", () => {
   const button = (label: string) =>
     [...element().querySelectorAll('button')].find((one) => text(one) === label);
 
-  async function show(packages: Dependency[] | undefined, available = true): Promise<void> {
-    report.set({ status: 'ready', data: packages && { available, packages } });
+  async function show(
+    packages: Dependency[] | undefined,
+    available = true,
+    files?: DependencyFiles,
+  ): Promise<void> {
+    report.set({ status: 'ready', data: packages && { available, files, packages } });
     await fixture.whenStable();
   }
 
@@ -168,6 +186,48 @@ describe("A repository's Dependencies tab (FR-DEP-09)", () => {
     await show([]);
     expect(element().textContent).toContain(NO_DEPENDENCIES);
     expect(checks).toHaveLength(0);
+  });
+
+  describe('without a report (FR-DEP-10)', () => {
+    const files = (read: string[], unread: string[] = []): DependencyFiles => ({
+      read,
+      unread,
+      unreadCount: unread.length,
+      truncated: false,
+    });
+
+    it('lists what its own files name, and says which those are', async () => {
+      const lock = files(['app/package-lock.json'], ['app/build.gradle']);
+      await show(PACKAGES, true, lock);
+      expect(rows()).toHaveLength(PACKAGES.length);
+      expect(element().textContent).toContain(OF_FILES);
+      expect(element().textContent).not.toContain(OF_REPOSITORY);
+      expect(fromFiles(lock)).toContain('app/package-lock.json');
+      expect(element().textContent).toContain(fromFiles(lock));
+      expect(missingFrom(lock)).toContain('app/build.gradle');
+      expect(element().textContent).toContain(missingFrom(lock));
+      expect(element().querySelector('.about details')).toBeNull();
+      expect(checks).toHaveLength(1);
+    });
+
+    it('counts files that are too many to name, and lists them when asked', async () => {
+      const paths = Array.from({ length: NAMED + 1 }, (_, index) => `app${index}/App.csproj`);
+      await show(PACKAGES, true, files(paths));
+      const details = element().querySelector('.about details');
+      expect(text(details?.querySelector('summary'))).toBe(showAll(paths.length));
+      expect([...details!.querySelectorAll('li')].map(text)).toEqual(paths);
+    });
+
+    it('says why there is nothing to list', async () => {
+      const unread = files([], ['pom.xml']);
+      await show([], false, unread);
+      expect(noFiles(unread)).toContain('pom.xml');
+      expect(element().textContent).toContain(noFiles(unread));
+      await show([], false, files([]));
+      expect(element().textContent).toContain(noFiles(files([])));
+      await show([], true, files(['package.json']));
+      expect(element().textContent).toContain(NO_PACKAGES_IN_FILES);
+    });
   });
 
   it('checks again after a failure, and anew once the dashboard is refreshed', async () => {

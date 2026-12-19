@@ -129,6 +129,7 @@ mod tests {
     use super::super::{Client, Credential, Path, Reply};
     use super::*;
     use crate::config::GithubConfig;
+    use crate::dependencies::files;
 
     fn config(proxy_url: Option<&str>) -> GithubConfig {
         GithubConfig {
@@ -219,7 +220,7 @@ mod tests {
         );
     }
 
-    /// One of the two tests that reach GitHub: it shows that TLS and gzip work against it. The
+    /// One of the three tests that reach GitHub: it shows that TLS and gzip work against it. The
     /// app credentials are made up, and GitHub ignores app credentials it does not know,
     /// so the request counts as anonymous. Run it with `cargo test -- --ignored`.
     #[tokio::test]
@@ -234,7 +235,27 @@ mod tests {
         assert!(client.visitor_rate_limit().is_some());
     }
 
-    /// The other: it shows that GitHub still makes dependency reports as BuhTig expects, and
+    /// Another: it shows that GitHub still gives a repository's files as BuhTig reads them
+    /// (FR-DEP-10).
+    #[tokio::test]
+    #[ignore = "calls the real GitHub"]
+    async fn reads_a_repositorys_lockfile_from_github() {
+        let client = Client::new(&config(None)).unwrap();
+        let tree = ["repos", "rust-lang", "mdBook", "git", "trees", "HEAD"];
+        let tree = Path::new(tree).unwrap().query("recursive", "1");
+        match files::read(&client, &Credential::Visitor, &tree, None).await {
+            Ok(Reply::Fresh { data, etag, .. }) => {
+                let read = data["files"]["read"].as_array().unwrap();
+                assert!(read.contains(&"Cargo.lock".into()), "{}", data["files"]);
+                assert!(data["packages"].as_array().unwrap().len() > 100);
+                let again = files::read(&client, &Credential::Visitor, &tree, etag.as_deref());
+                assert_eq!(again.await, Ok(Reply::NotModified));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The last: it shows that GitHub still makes dependency reports as BuhTig expects, and
     /// keeps them where BuhTig looks (FR-DEP-02).
     #[tokio::test]
     #[ignore = "calls the real GitHub"]

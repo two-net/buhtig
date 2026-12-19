@@ -46,7 +46,9 @@ import {
   coverage,
   noReport,
   ofActive,
+  partlyRead,
   read,
+  readFromFiles,
   readMore,
   reading,
   showAll,
@@ -119,6 +121,18 @@ export class OrganizationDependenciesTab {
   );
   protected readonly missing = computed(() =>
     this.named((state) => state.status === 'ready' && state.data?.available === false),
+  );
+  /** Those read from their own files, and which of them not from all (FR-DEP-10). */
+  protected readonly fromFiles = computed(() =>
+    this.named(
+      (state) => state.status === 'ready' && state.data?.available === true && !!state.data.files,
+    ),
+  );
+  protected readonly partly = computed(() =>
+    this.named((state) => {
+      const files = state.status === 'ready' && state.data?.available && state.data.files;
+      return !!files && (files.unreadCount > 0 || files.truncated);
+    }),
   );
   protected readonly failed = computed(() => this.named(({ status }) => status === 'error'));
   private readonly done = computed(
@@ -213,6 +227,7 @@ export class OrganizationDependenciesTab {
     org: this.data.login(),
     read: this.read().length,
     active: this.active().length,
+    fromFiles: this.fromFiles().length > 0,
   }));
 
   constructor() {
@@ -281,6 +296,8 @@ export class OrganizationDependenciesTab {
   protected readonly exactNumber = (value: number) => exactNumber(value);
   protected readonly noReport = noReport;
   protected readonly ofActive = ofActive;
+  protected readonly partlyRead = partlyRead;
+  protected readonly readFromFiles = readFromFiles;
   protected readonly readMore = readMore;
   protected readonly showAll = showAll;
   protected readonly signInToRead = signInToRead;

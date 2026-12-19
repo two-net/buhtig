@@ -13,6 +13,7 @@ dependencies = [
  "reqwest",
  "resvg",
  "ring",
+ "roxmltree",
  "rust-embed",
  "rustls",
  "sea-orm",

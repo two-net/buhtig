@@ -93,6 +93,24 @@
           <button type="button" class="btn sm" (click)="checkAgain()">{{ TRY_AGAIN }}</button>
         </div>
       }
+      @if (fromFiles().length > 0) {
+        <div class="count-note">
+          <p>{{ readFromFiles(fromFiles()) }}</p>
+          <ng-container
+            [ngTemplateOutlet]="all"
+            [ngTemplateOutletContext]="{ $implicit: fromFiles() }"
+          />
+        </div>
+      }
+      @if (partly().length > 0) {
+        <div class="count-note">
+          <p>{{ partlyRead(partly()) }}</p>
+          <ng-container
+            [ngTemplateOutlet]="all"
+            [ngTemplateOutletContext]="{ $implicit: partly() }"
+          />
+        </div>
+      }
       @if (missing().length > 0) {
         <div class="count-note">
           <p>{{ noReport(missing()) }}</p>
