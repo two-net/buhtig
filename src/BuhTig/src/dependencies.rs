@@ -1651,6 +1651,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_organizations_repositories_without_reports_are_read_from_their_own_files() {
+        let repository = |name: &str, stars: u64| {
+            json!({"name": name, "full_name": format!("acme/{name}"), "stargazers_count": stars,
+                   "pushed_at": ChronoUtc::now().to_rfc3339(), "fork": false, "archived": false,
+                   "visibility": "public"})
+        };
+        let list = json!([repository("rocket", 2), repository("relay", 1)]).to_string();
+        let stub = Stub::new(move |request| {
+            let ok = |body: &str| answer(200, &[], body);
+            let tree = |sha: &str| {
+                ok(&json!({"tree": [
+                    {"path": "Cargo.lock", "type": "blob", "sha": sha, "size": 99},
+                ]})
+                .to_string())
+            };
+            let lock = |version: &str| {
+                let lock = format!(
+                    "[[package]]\nname = \"serde\"\nversion = \"{version}\"\nsource = \"registry\"\n"
+                );
+                let content = base64::engine::general_purpose::STANDARD.encode(lock);
+                ok(&json!({"encoding": "base64", "content": content}).to_string())
+            };
+            match request.uri().path() {
+                "/orgs/acme" => ok(r#"{"login": "acme", "type": "Organization"}"#),
+                "/orgs/acme/repos" => ok(&list),
+                "/repos/acme/rocket/git/trees/HEAD" => tree("a1"),
+                "/repos/acme/relay/git/trees/HEAD" => tree("b1"),
+                "/repos/acme/rocket/git/blobs/a1" => lock("1.0.1"),
+                "/repos/acme/relay/git/blobs/b1" => lock("1.0.2"),
+                "/advisories" => ok("[]"),
+                _ => answer(404, &[], ""),
+            }
+        });
+        let cache = cache(&stub).await;
+        for (repo, version) in [("rocket", "1.0.1"), ("relay", "1.0.2")] {
+            let (code, body) = ask_packages(&cache, signed_in(), repo).await;
+            assert_eq!(code, StatusCode::OK);
+            assert_eq!(body["available"], true);
+            assert_eq!(body["files"]["read"], json!(["Cargo.lock"]));
+            assert_eq!(body["packages"][0]["version"], version);
+            assert_eq!(
+                ask_packages(&cache, visitor(), repo).await,
+                (StatusCode::OK, body)
+            );
+        }
+        // Both are looked up, so that "None found" may be said of them (FR-DEP-07).
+        assert_eq!(
+            ask_advisories(&cache, signed_in()).await,
+            (
+                StatusCode::OK,
+                json!({"repositories": ["rocket", "relay"], "advisories": [], "unchecked": []})
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn a_repository_with_neither_a_report_nor_files_says_so() {
         let cache = cache(&github()).await;
         let (code, body) = ask_repository(&cache, signed_in(), "acme", "empty").await;
