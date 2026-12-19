@@ -219,7 +219,7 @@ mod tests {
         );
     }
 
-    /// The only test that reaches GitHub: it shows that TLS and gzip work against it. The
+    /// One of the two tests that reach GitHub: it shows that TLS and gzip work against it. The
     /// app credentials are made up, and GitHub ignores app credentials it does not know,
     /// so the request counts as anonymous. Run it with `cargo test -- --ignored`.
     #[tokio::test]
@@ -232,5 +232,27 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(client.visitor_rate_limit().is_some());
+    }
+
+    /// The other: it shows that GitHub still makes dependency reports as BuhTig expects, and
+    /// keeps them where BuhTig looks (FR-DEP-02).
+    #[tokio::test]
+    #[ignore = "calls the real GitHub"]
+    async fn reads_a_dependency_report_from_github() {
+        let client = Client::new(&config(None)).unwrap();
+        let path = ["repos", "rust-lang", "log", "dependency-graph", "sbom"];
+        let path = Path::new(path).unwrap();
+        for _ in 0..15 {
+            match client.sbom(&Credential::Visitor, &path).await {
+                Ok(Reply::Computing) => tokio::time::sleep(Duration::from_secs(4)).await,
+                Ok(Reply::Fresh { data, .. }) => {
+                    let packages = data["packages"].as_array().unwrap();
+                    assert!(packages.len() > 1, "{data}");
+                    return;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no report within a minute");
     }
 }

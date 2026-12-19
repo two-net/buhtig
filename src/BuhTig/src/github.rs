@@ -18,6 +18,11 @@
 //! the user's token with a POST to `https://github.com/login/oauth/access_token`
 //! ([`Client::exchange`]), which reads the token and changes nothing on GitHub either.
 //!
+//! A repository's dependency report (FR-DEP-02) is the one thing that GitHub keeps
+//! elsewhere: it sends whoever asks for one on to a file in its storage, at a link that
+//! works for a while ([`Client::sbom`]). BuhTig reads that file without any credential, and
+//! only from that storage.
+//!
 //! Requests go out through a [`Transport`]. BuhTig's own is [`https::Https`]; tests put
 //! [`stub::Stub`] in its place, so that they never depend on GitHub (NFR-MNT-03) while
 //! every rule here still applies.
@@ -79,6 +84,14 @@ const MAX_REDIRECTS: usize = 5;
 /// How long to wait after a secondary rate limit that does not say, as GitHub asks.
 const SECONDARY_WAIT: TimeDelta = TimeDelta::seconds(60);
 
+/// The domain whose hosts GitHub keeps finished dependency reports on, which its API sends
+/// [`Client::sbom`] to. The host's own name is GitHub's to change.
+const REPORT_STORAGE: &str = ".blob.core.windows.net";
+
+/// How long BuhTig goes on asking for a report that it had GitHub start. After that, it has
+/// GitHub start another.
+const REPORT_WAIT: TimeDelta = TimeDelta::minutes(10);
+
 /// A path on api.github.com, such as `/repos/{owner}/{repo}`, with its query.
 ///
 /// Each segment is percent-encoded on its own, so a name from a visitor stays one
@@ -116,6 +129,16 @@ impl Path {
     pub fn query(mut self, key: &str, value: &str) -> Path {
         self.0.query_pairs_mut().append_pair(key, value);
         self
+    }
+
+    /// Its URL with `segment` after its path, without its query.
+    fn beneath(&self, segment: &str) -> Url {
+        let mut url = self.0.clone();
+        url.set_query(None);
+        url.path_segments_mut()
+            .expect("an https URL has a path")
+            .push(segment);
+        url
     }
 
     /// Its URL, asking for `per_page` items a page in place of any `per_page` it has.
@@ -362,6 +385,16 @@ pub struct Client {
     limits: Mutex<HashMap<Key, Account>>,
     /// Hashes tokens into [`Key`]s, so that the rate limits keep no token.
     hasher: RandomState,
+    /// The dependency reports that GitHub is making, by who asked for them and the path
+    /// they are of. Held in memory alone: after a restart, GitHub is asked for another.
+    reports: Mutex<HashMap<(Key, String), Report>>,
+}
+
+/// A dependency report that GitHub is making.
+struct Report {
+    /// Where GitHub said to ask for it, on api.github.com.
+    url: Url,
+    started: DateTimeUtc,
 }
 
 /// Whose rate limit: visitors', which they all share, or one token's.
@@ -450,6 +483,7 @@ impl Client {
             app_rejected: AtomicBool::new(false),
             limits: Mutex::new(HashMap::new()),
             hasher: RandomState::new(),
+            reports: Mutex::new(HashMap::new()),
         }
     }
 
@@ -615,6 +649,135 @@ impl Client {
         })
     }
 
+    /// Reads the report of a repository's dependencies at `path`, such as
+    /// `/repos/{owner}/{repo}/dependency-graph/sbom`: its software bill of materials, in
+    /// SPDX's JSON (FR-DEP-02).
+    ///
+    /// GitHub makes the report when asked to, which takes it a second to half a minute. The
+    /// first call has it start one, and it and each later call ask whether that one is
+    /// ready: [`Reply::Computing`] until it is. GitHub then sends BuhTig on to the report in
+    /// its storage, which [`Client::download`] reads without the credential.
+    ///
+    /// It is never conditional, and the reply has no validator.
+    pub async fn sbom(&self, credential: &Credential, path: &Path) -> Result<Reply<Value>, Error> {
+        let id = (self.key(credential), path.to_string());
+        let url = match self.started(&id, ChronoUtc::now()) {
+            Some(url) => url,
+            None => {
+                let url = self.start_report(credential, path).await?;
+                let report = Report {
+                    url: url.clone(),
+                    started: ChronoUtc::now(),
+                };
+                self.reports().insert(id.clone(), report);
+                url
+            }
+        };
+        match self.report(credential, &url).await {
+            Ok(None) => Ok(Reply::Computing),
+            Ok(Some(file)) => {
+                self.reports().remove(&id);
+                Ok(Reply::Fresh {
+                    data: self.download(&file).await?,
+                    etag: None,
+                    redirected: false,
+                })
+            }
+            // GitHub took the request to start it, so the repository is there: it is the
+            // report that is gone. The next call starts another.
+            Err(Error::NotFound) => {
+                self.reports().remove(&id);
+                Ok(Reply::Computing)
+            }
+            // The report may still come of a request that failed on its way.
+            Err(error @ (Error::RateLimited { .. } | Error::Unreachable(_))) => Err(error),
+            Err(error) => {
+                self.reports().remove(&id);
+                Err(error)
+            }
+        }
+    }
+
+    /// Where to ask for the report `id`, if GitHub was asked for it lately. Forgets those
+    /// asked for too long ago.
+    fn started(&self, id: &(Key, String), now: DateTimeUtc) -> Option<Url> {
+        let mut reports = self.reports();
+        reports.retain(|_, report| report.started + REPORT_WAIT > now);
+        reports.get(id).map(|report| report.url.clone())
+    }
+
+    /// Has GitHub start the report at `path`, and returns where to ask for it.
+    async fn start_report(&self, credential: &Credential, path: &Path) -> Result<Url, Error> {
+        let answer = self
+            .fetch_or(
+                credential,
+                path.beneath("generate-report"),
+                None,
+                Some(StatusCode::CREATED),
+            )
+            .await?
+            .json()?;
+        let url = answer
+            .get("sbom_url")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Invalid("a report without a URL".to_owned()))?;
+        on_api(url)
+    }
+
+    /// Where the report at `url` is, once GitHub has made it, or `None` while it makes it.
+    async fn report(&self, credential: &Credential, url: &Url) -> Result<Option<Url>, Error> {
+        let key = self.key(credential);
+        self.check(key, bucket(url))?;
+        let (parts, body) = self.send(credential, url, None).await?.into_parts();
+        let now = ChronoUtc::now();
+        self.record(key, url, &parts.headers, now);
+        match parts.status {
+            StatusCode::ACCEPTED => Ok(None),
+            StatusCode::FOUND => header(&parts.headers, LOCATION)
+                .ok_or_else(|| Error::Invalid("a redirect without a location".to_owned()))
+                .and_then(in_storage)
+                .map(Some),
+            status => Err(self.failure(key, status, &parts.headers, &body, now)),
+        }
+    }
+
+    /// Reads the JSON file at `url`, a link to GitHub's storage, which [`in_storage`] has
+    /// checked. The link alone opens the file, so the request carries no credential, and it
+    /// follows no redirect. Neither the link, which would open the file for anyone, nor
+    /// what the storage says of a failure is logged.
+    async fn download(&self, url: &Url) -> Result<Value, Error> {
+        let mut request = Request::new(Bytes::new());
+        *request.uri_mut() = url
+            .as_str()
+            .parse()
+            .map_err(|_| Error::Invalid("a URL that HTTP cannot carry".to_owned()))?;
+        let headers = request.headers_mut();
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
+        let start = Instant::now();
+        let response = self.transport.send(request).await?;
+        debug!(
+            host = url.host_str(),
+            status = response.status().as_u16(),
+            duration = ?start.elapsed(),
+            "GitHub's storage answered"
+        );
+        if response.status() != StatusCode::OK {
+            return Err(Error::Invalid(format!(
+                "GitHub's storage answered {}",
+                response.status().as_u16()
+            )));
+        }
+        serde_json::from_slice(response.body())
+            .map_err(|_| Error::Invalid("the report is not JSON".to_owned()))
+    }
+
+    /// The reports being made, even if a thread panicked while it held them: every change
+    /// to them leaves them consistent.
+    fn reports(&self) -> MutexGuard<'_, HashMap<(Key, String), Report>> {
+        self.reports.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Who `token` belongs to, and what else GitHub tells of it as it answers: a classic
     /// token's scopes, and when the token expires (FR-PAT-02, FR-PAT-04). A token that
     /// GitHub does not take, as one revoked or expired, is [`Error::BadCredentials`].
@@ -727,8 +890,19 @@ impl Client {
     async fn fetch(
         &self,
         credential: &Credential,
+        url: Url,
+        etag: Option<&str>,
+    ) -> Result<Answer, Error> {
+        self.fetch_or(credential, url, etag, None).await
+    }
+
+    /// [`Client::fetch`], which takes an answer with the status `also` as data too.
+    async fn fetch_or(
+        &self,
+        credential: &Credential,
         mut url: Url,
         etag: Option<&str>,
+        also: Option<StatusCode>,
     ) -> Result<Answer, Error> {
         let key = self.key(credential);
         self.check(key, bucket(&url))?;
@@ -762,6 +936,14 @@ impl Client {
                         .map_err(|_| Error::Invalid("a redirect to no URL".to_owned()))?;
                     url = on_api(target.as_str())?;
                     redirected = true;
+                }
+                status if Some(status) == also => {
+                    return Ok(Answer {
+                        status,
+                        headers: parts.headers,
+                        body,
+                        redirected,
+                    });
                 }
                 status => return Err(self.failure(key, status, &parts.headers, &body, now)),
             }
@@ -1113,6 +1295,24 @@ fn on_api(url: &str) -> Result<Url, Error> {
                 && url.password().is_none()
         })
         .ok_or_else(|| Error::Invalid("a link away from api.github.com".to_owned()))
+}
+
+/// `url`, if it is in GitHub's storage for dependency reports over HTTPS, the one place away
+/// from GitHub's own hosts that BuhTig reads, and never with a credential.
+fn in_storage(url: &str) -> Result<Url, Error> {
+    Url::parse(url)
+        .ok()
+        .filter(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some_and(|host| {
+                    host.strip_suffix(REPORT_STORAGE)
+                        .is_some_and(|account| !account.is_empty())
+                })
+                && url.port_or_known_default() == Some(443)
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+        .ok_or_else(|| Error::Invalid("a report away from GitHub's storage".to_owned()))
 }
 
 fn header(headers: &HeaderMap, name: impl axum::http::header::AsHeaderName) -> Option<&str> {
@@ -2123,6 +2323,193 @@ mod tests {
             Err(Error::Invalid("more than 5 redirects".to_owned()))
         );
         assert_eq!(stub.requests().len(), 3 + 1 + MAX_REDIRECTS);
+    }
+
+    const REPORT: &str =
+        "https://api.github.com/repos/owner/repo/dependency-graph/sbom/fetch-report/1";
+    const FILE: &str = "https://account.blob.core.windows.net/reports/1.json?sig=s%2Bg";
+
+    fn sbom() -> Path {
+        path(&["repos", "owner", "repo", "dependency-graph", "sbom"])
+    }
+
+    /// What GitHub answers to have a report started.
+    fn started() -> Result<Response<Bytes>, Error> {
+        answer(201, &[], &format!(r#"{{"sbom_url":"{REPORT}"}}"#))
+    }
+
+    #[tokio::test]
+    async fn a_dependency_report_is_started_once_asked_for_and_read_without_the_credential() {
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let stub = Stub::new(move |request| match request.uri().to_string().as_str() {
+            url if url.ends_with("/generate-report") => started(),
+            REPORT if polls.fetch_add(1, Ordering::Relaxed) < 2 => answer(202, &[], ""),
+            REPORT => answer(302, &[("location", FILE)], ""),
+            FILE => answer(200, &[], r#"{"packages":[]}"#),
+            url => panic!("unexpected {url}"),
+        });
+        let client = client(&stub);
+        let (log, guard) = capture_log();
+        for _ in 0..2 {
+            assert_eq!(
+                client.sbom(&token("ghp_secret"), &sbom()).await,
+                Ok(Reply::Computing)
+            );
+        }
+        assert_eq!(
+            client.sbom(&token("ghp_secret"), &sbom()).await,
+            Ok(Reply::Fresh {
+                data: serde_json::json!({ "packages": [] }),
+                etag: None,
+                redirected: false,
+            })
+        );
+        drop(guard);
+        let start = "https://api.github.com/repos/owner/repo/dependency-graph/sbom/generate-report";
+        assert_eq!(stub.urls(), [start, REPORT, REPORT, REPORT, FILE]);
+        let requests = stub.requests();
+        let (file, api) = requests.split_last().unwrap();
+        for (url, headers) in api {
+            assert_eq!(
+                header(headers, AUTHORIZATION),
+                Some("Bearer ghp_secret"),
+                "{url}"
+            );
+        }
+        assert!(
+            !file.1.contains_key(AUTHORIZATION),
+            "no credential leaves GitHub"
+        );
+        // The link alone opens the report, so it is as secret as the report is.
+        let log = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("GitHub's storage answered"), "{log}");
+        assert!(
+            !log.contains("sig=") && !log.contains("ghp_secret"),
+            "{log}"
+        );
+
+        // Once read, the next is another.
+        assert!(is_fresh(&client.sbom(&token("ghp_secret"), &sbom()).await));
+        assert_eq!(stub.urls()[5], start);
+    }
+
+    #[tokio::test]
+    async fn each_credential_has_its_own_reports() {
+        let stub = Stub::new(|request| match request.uri().path() {
+            path if path.ends_with("/generate-report") => started(),
+            _ => answer(202, &[], ""),
+        });
+        let client = client(&stub);
+        for name in ["a", "b", "a"] {
+            assert_eq!(
+                client.sbom(&token(name), &sbom()).await,
+                Ok(Reply::Computing)
+            );
+        }
+        let urls = stub.urls();
+        let starts = urls.iter().filter(|url| url.ends_with("/generate-report"));
+        assert_eq!(starts.count(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_report_is_read_from_githubs_storage_alone() {
+        for location in [
+            "http://account.blob.core.windows.net/1",
+            "https://account.blob.core.windows.net:8443/1",
+            "https://user:password@account.blob.core.windows.net/1",
+            "https://blob.core.windows.net/1",
+            "https://.blob.core.windows.net/1",
+            "https://account.blob.core.windows.net.evil.example/1",
+            "https://evilblob.core.windows.net/1",
+            "https://169.254.169.254/latest/meta-data",
+            "/relative",
+        ] {
+            let stub = Stub::new(move |request| match request.uri().path() {
+                path if path.ends_with("/generate-report") => started(),
+                _ => answer(302, &[("location", location)], ""),
+            });
+            let reply = client(&stub).sbom(&token("t"), &sbom()).await;
+            assert!(
+                matches!(reply, Err(Error::Invalid(_))),
+                "{location}: {reply:?}"
+            );
+            assert_eq!(stub.requests().len(), 2, "{location} was never asked");
+        }
+        // Nor does the storage lead anywhere else, nor does GitHub to a report elsewhere.
+        let stub = Stub::new(|request| match request.uri().to_string().as_str() {
+            url if url.ends_with("/generate-report") => started(),
+            REPORT => answer(302, &[("location", FILE)], ""),
+            _ => answer(302, &[("location", "https://evil.example/")], ""),
+        });
+        let reply = client(&stub).sbom(&token("t"), &sbom()).await;
+        assert!(matches!(reply, Err(Error::Invalid(_))), "{reply:?}");
+        assert_eq!(stub.requests().len(), 3);
+        let stub = Stub::new(|_| answer(201, &[], r#"{"sbom_url":"https://evil.example/1"}"#));
+        let reply = client(&stub).sbom(&token("t"), &sbom()).await;
+        assert!(matches!(reply, Err(Error::Invalid(_))), "{reply:?}");
+        assert_eq!(stub.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_report_that_cannot_be_had_is_an_error_and_one_that_is_gone_is_started_again() {
+        // A repository that is not there, or whose dependencies GitHub does not tell.
+        for (status, expected) in [
+            (404, Error::NotFound),
+            (403, Error::Forbidden { message: None }),
+        ] {
+            let stub = Stub::new(move |_| answer(status, &[], ""));
+            let reply = client(&stub).sbom(&token("t"), &sbom()).await;
+            assert_eq!(reply, Err(expected));
+        }
+
+        let stub = Stub::new(|request| match request.uri().path() {
+            path if path.ends_with("/generate-report") => started(),
+            _ => answer(404, &[], ""),
+        });
+        let gone = client(&stub);
+        for _ in 0..2 {
+            assert_eq!(gone.sbom(&token("t"), &sbom()).await, Ok(Reply::Computing));
+        }
+        assert_eq!(stub.requests().len(), 4, "each call started a report");
+
+        // A request that failed on its way leaves the report to be asked for again.
+        let stub = Stub::new(|request| match request.uri().path() {
+            path if path.ends_with("/generate-report") => started(),
+            _ => Err(Error::Unreachable("connection refused".to_owned())),
+        });
+        let unreachable = client(&stub);
+        for _ in 0..2 {
+            let reply = unreachable.sbom(&token("t"), &sbom()).await;
+            assert!(matches!(reply, Err(Error::Unreachable(_))), "{reply:?}");
+        }
+        assert_eq!(stub.requests().len(), 3, "one report was started");
+    }
+
+    #[test]
+    fn a_report_asked_for_too_long_ago_is_forgotten() {
+        let stub = Stub::new(|_| answer(200, &[], "{}"));
+        let client = client(&stub);
+        let id = (Key::Visitor, sbom().to_string());
+        let started = ChronoUtc::now();
+        let report = Report {
+            url: Url::parse(REPORT).unwrap(),
+            started,
+        };
+        client.reports().insert(id.clone(), report);
+        let just_before = started + REPORT_WAIT - TimeDelta::seconds(1);
+        assert!(client.started(&id, just_before).is_some());
+        assert!(client.started(&id, started + REPORT_WAIT).is_none());
+        assert!(client.reports().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_starting_a_report_takes_201() {
+        let stub = Stub::new(|_| answer(201, &[], "{}"));
+        let reply = client(&stub).get(&token("t"), &path(&["x"]), None).await;
+        assert!(
+            matches!(reply, Err(Error::Status { status: 201, .. })),
+            "{reply:?}"
+        );
     }
 
     #[tokio::test]

@@ -110,13 +110,21 @@ export function load<T>(
     attempts();
     return request();
   });
-  const state = toSignal(
-    toObservable(attempt).pipe(
-      switchMap((data) => answer(data, isEmpty, 0).pipe(startWith<Load<T>>({ status: 'loading' }))),
-    ),
-    { initialValue: { status: 'loading' } },
-  );
+  const state = toSignal(toObservable(attempt).pipe(switchMap((data) => loading(data, isEmpty))), {
+    initialValue: { status: 'loading' },
+  });
   return { state, retry: () => attempts.update((count) => count + 1) };
+}
+
+/**
+ * What `data` comes to as it loads, once it is subscribed to, as `load` shows it, for what loads
+ * any number of them, as an organization's packages are read repository by repository.
+ */
+export function loading<T>(
+  data: Observable<T>,
+  isEmpty: (data: T) => boolean = () => false,
+): Observable<Load<T>> {
+  return answer(data, isEmpty, 0).pipe(startWith<Load<T>>({ status: 'loading' }));
 }
 
 /**

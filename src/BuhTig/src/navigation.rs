@@ -145,6 +145,9 @@ pub enum Tab {
     People,
     /// An organization's universe map of its repositories (FR-UNIV-01).
     OrganizationUniverse,
+    /// The packages that an organization's repositories depend on (FR-DEP-01), at GitHub's
+    /// insights into them.
+    OrganizationDependencies,
 }
 
 impl Tab {
@@ -161,6 +164,9 @@ impl Tab {
             Tab::Repositories => return format!("/orgs{dashboard}/repositories"),
             Tab::People => return format!("/orgs{dashboard}/people"),
             Tab::OrganizationUniverse => return format!("/orgs{dashboard}/universe"),
+            Tab::OrganizationDependencies => {
+                return format!("/orgs{dashboard}/insights/dependencies");
+            }
             Tab::Activity => "activity",
             Tab::Highlights => "pulse",
             Tab::HighlightsReview => "pulse/review",
@@ -259,8 +265,8 @@ fn page(path: &str) -> Option<(Dashboard<'_>, Tab)> {
             return None;
         }
         // Only these pages are tabs, and the activity that GitHub's Insights open with. Any
-        // other, such as `teams` or the insights into dependencies, or anything beneath
-        // them, leads to the organization's overview.
+        // other, such as `teams`, or anything beneath them, leads to the organization's
+        // overview.
         let is = |segment: &str, name: &str| segment.eq_ignore_ascii_case(name);
         let tab = match rest.as_slice() {
             [tab] if is(tab, "insights") => Tab::OrganizationHighlights,
@@ -269,6 +275,9 @@ fn page(path: &str) -> Option<(Dashboard<'_>, Tab)> {
             }
             [tab, page] if is(tab, "insights") && is(page, "review") => {
                 Tab::OrganizationHighlightsReview
+            }
+            [tab, page] if is(tab, "insights") && is(page, "dependencies") => {
+                Tab::OrganizationDependencies
             }
             [tab] if is(tab, "repositories") => Tab::Repositories,
             [tab] if is(tab, "people") => Tab::People,
@@ -459,7 +468,7 @@ mod tests {
             "/orgs/acme/projects/1",
             "/orgs/acme/repositories/extra",
             "/orgs/acme/people/alice",
-            "/orgs/acme/insights/dependencies",
+            "/orgs/acme/insights/dependencies/x",
             "/orgs/acme/insights/activity/x",
             "/orgs/acme/insights/review/x",
             "/acme/",
@@ -479,6 +488,10 @@ mod tests {
             ("/orgs/acme/Insights", "/orgs/acme/insights"),
             ("/orgs/acme/insights/", "/orgs/acme/insights"),
             ("/orgs/acme/Universe/", "/orgs/acme/universe"),
+            (
+                "/orgs/acme/Insights/Dependencies/",
+                "/orgs/acme/insights/dependencies",
+            ),
             // Where GitHub's Insights open.
             ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
             ("/orgs/acme/Insights/Activity/", "/orgs/acme/insights"),
@@ -565,6 +578,7 @@ mod tests {
             "/orgs/acme/repositories",
             "/orgs/acme/people",
             "/orgs/acme/universe",
+            "/orgs/acme/insights/dependencies",
             "/orgs/Acme/people",
             "/vercel/next.js",
             "/owner/.github",
@@ -651,6 +665,10 @@ mod tests {
             ("/orgs/Acme/repositories", Tab::Repositories),
             ("/orgs/Acme/people", Tab::People),
             ("/orgs/Acme/universe", Tab::OrganizationUniverse),
+            (
+                "/orgs/Acme/insights/dependencies",
+                Tab::OrganizationDependencies,
+            ),
         ] {
             assert_eq!(
                 dashboard_at(path),
@@ -698,6 +716,7 @@ mod tests {
             (Tab::Overview, None),
             (Tab::Highlights, None),
             (Tab::OrganizationUniverse, None),
+            (Tab::OrganizationDependencies, None),
         ] {
             assert_eq!(tab.own_code(), code, "{tab:?}");
         }

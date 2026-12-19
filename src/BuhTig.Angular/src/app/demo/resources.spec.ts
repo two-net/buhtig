@@ -56,6 +56,9 @@ describe('DemoResources (FR-DEMO-03)', () => {
       firstValueFrom(resources.lastPush('acme')),
       firstValueFrom(resources.createdPerYear('acme')),
       firstValueFrom(resources.members('acme')),
+      firstValueFrom(resources.dependencySources('acme')),
+      firstValueFrom(resources.repositoryDependencies('acme', 'rocket')),
+      firstValueFrom(resources.advisories('acme', 25)),
       firstValueFrom(resources.languages('acme', 'rocket')),
       firstValueFrom(resources.contributors('acme', 'rocket')),
       firstValueFrom(resources.issues('acme', 'rocket')),
@@ -75,6 +78,34 @@ describe('DemoResources (FR-DEMO-03)', () => {
     const activity = await firstValueFrom(resources.organizationActivity('acme', 'rocket'));
     expect(activity.weekdays).toBeUndefined();
     expect(activity.total).toBe(sampleWorld(NOW).repository('rocket')!.activity.total);
+  });
+
+  it('reads the packages of the repositories that the server would, with flaws of their own', async () => {
+    const { repositories, atOnce, of } = await firstValueFrom(resources.dependencySources('acme'));
+    const names = repositories.map(({ name }) => name);
+    expect(names[0]).toBe('rocket');
+    // Archived, and a fork.
+    expect(names).not.toContain('anvil');
+    expect(names).not.toContain('yaml-stream');
+    expect(of).toBe(sampleWorld(NOW).repositories.length);
+
+    const known = await firstValueFrom(resources.advisories('acme', atOnce));
+    expect(known.repositories).toEqual(names);
+    expect(known.advisories.length).toBeGreaterThan(1);
+    const used = await Promise.all(
+      names.map((name) => firstValueFrom(resources.repositoryDependencies('acme', name))),
+    );
+    const packages = used.flatMap(({ packages }) => packages);
+    expect(used.some(({ available }) => !available)).toBe(true);
+    expect(new Set(packages.map(({ direct }) => direct))).toEqual(
+      new Set([true, false, undefined]),
+    );
+    for (const { ecosystem, name, version, url } of known.advisories) {
+      expect(packages).toContainEqual(
+        expect.objectContaining({ ecosystem, name, version, checkable: true }),
+      );
+      expect(url).toBeUndefined();
+    }
   });
 
   it('gives the canonical path of its organization and repositories', async () => {

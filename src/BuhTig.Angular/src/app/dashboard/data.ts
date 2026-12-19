@@ -5,6 +5,7 @@ import {
   Commit,
   Committers,
   Contributors,
+  DependencySources,
   Highlights,
   Hours,
   IssuesAndPullRequests,
@@ -66,6 +67,8 @@ export abstract class OrganizationData {
   abstract readonly createdPerYear: () => Loader<YearCount[]>;
   abstract readonly members: () => Loader<Members>;
   abstract readonly highlights: () => Loader<OrganizationHighlights>;
+  /** The repositories whose packages can be read, which its Dependencies tab reads. */
+  abstract readonly dependencies: () => Loader<DependencySources>;
   /**
    * Total 26-week commits for `repo` when already cached, or `undefined` if not yet read
    * (FR-UNIV-05). Never initiates a network request.

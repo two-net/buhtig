@@ -699,6 +699,99 @@ interface HighlightedAnswer {
 }
 
 /** The server's answer about an organization, for its Highlights. */
+/** The repositories of an organization whose packages can be read (FR-DEP-01). */
+export interface DependencySources {
+  /** In the order to read them in, the most-starred first. */
+  repositories: Pick<ListedRepository, 'name' | 'path' | 'visibility'>[];
+  /** How many to read at first, and more at a time. */
+  atOnce: number;
+  /** How many repositories the organization has, of any kind. */
+  of: number;
+  /** Whether it has more than BuhTig reads (FR-ORG-08). */
+  truncated: boolean;
+}
+
+/** A version of a package that a repository depends on, as GitHub's report of it tells. */
+export interface Dependency {
+  /** The type of the package's URL, such as `npm`, `cargo` or `pypi`. */
+  ecosystem: string;
+  name: string;
+  /** A range where the repository names no one version, or `undefined` where it names none. */
+  version: string | undefined;
+  license: string | undefined;
+  /** Whether the repository names it itself, or `undefined` where the report does not tell. */
+  direct: boolean | undefined;
+  /** Whether GitHub's advisories can be looked up for that version. */
+  checkable: boolean;
+}
+
+/** What a repository depends on (FR-DEP-02). */
+export interface RepositoryDependencies {
+  /** Whether GitHub has a report of it, and lets the viewer see it. */
+  available: boolean;
+  packages: Dependency[];
+}
+
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
+
+/** A version of a package, by its ecosystem and name. */
+export interface PackageVersion {
+  ecosystem: string;
+  name: string;
+  version: string;
+}
+
+/** A security advisory that affects a version of a package (FR-DEP-06). */
+export interface Advisory extends PackageVersion {
+  id: string;
+  severity: Severity;
+  summary: string | undefined;
+  /** Its page on GitHub. */
+  url: string | undefined;
+  /** The first version without the flaw, where the advisory names one alone. */
+  patched: string | undefined;
+}
+
+/** What is known of the security of the packages read. */
+export interface Advisories {
+  /** The names of the repositories whose packages were looked up. */
+  repositories: string[];
+  advisories: Advisory[];
+  /** The versions of theirs that could have been looked up, but were not this time. */
+  unchecked: PackageVersion[];
+}
+
+interface DependencySourcesAnswer {
+  repositories: { name: string; visibility: string }[];
+  at_once: number;
+  of: number;
+  truncated: boolean;
+}
+
+interface RepositoryDependenciesAnswer {
+  available: boolean;
+  packages: {
+    ecosystem: string;
+    name: string;
+    version: string | null;
+    license: string | null;
+    direct: boolean | null;
+    checkable: boolean;
+  }[];
+}
+
+interface AdvisoriesAnswer {
+  repositories: string[];
+  advisories: (PackageVersion & {
+    id: string | null;
+    severity: string;
+    summary: string | null;
+    url: string | null;
+    patched: string | null;
+  })[];
+  unchecked: PackageVersion[];
+}
+
 interface OrganizationHighlightsAnswer {
   from: string;
   to: string;
@@ -1185,12 +1278,93 @@ export class Resources {
     ).pipe(
       map(activity),
       tap((result) => {
-        const commits26w = result.weeks
-          .slice(-26)
-          .reduce((sum, week) => sum + week.commits, 0);
+        const commits26w = result.weeks.slice(-26).reduce((sum, week) => sum + week.commits, 0);
         this.activityCache.set(`${org.toLowerCase()}/${repo.toLowerCase()}`, commits26w);
       }),
     );
+  }
+
+  /**
+   * The repositories of the organization `org` whose packages can be read (FR-DEP-01), which
+   * fails as `organizationStats` does. Any that the server gives a name no repository can have
+   * is left out.
+   */
+  dependencySources(org: string): Observable<DependencySources> {
+    return this.http.get<DependencySourcesAnswer>(`${organizationUrl(org)}/dependencies`).pipe(
+      map((answer) => ({
+        repositories: answer.repositories.flatMap(({ name, visibility }) => {
+          const path = canonicalPath(`${org}/${name}`, 'repository');
+          return path === undefined
+            ? []
+            : [
+                {
+                  name,
+                  path,
+                  visibility:
+                    visibility === 'private' || visibility === 'internal' ? visibility : 'public',
+                } as const,
+              ];
+        }),
+        atOnce: answer.at_once,
+        of: answer.of,
+        truncated: answer.truncated === true,
+      })),
+    );
+  }
+
+  /**
+   * What the repository `repo` of the organization `org` depends on (FR-DEP-02), or `undefined`
+   * when a visitor asks and no one who signed in has read it lately (FR-DEP-04). It fails with
+   * `Computing` while GitHub makes its report (FR-REPO-10).
+   */
+  repositoryDependencies(
+    org: string,
+    repo: string,
+  ): Observable<RepositoryDependencies | undefined> {
+    return this.computed<RepositoryDependenciesAnswer | null>(
+      `${organizationUrl(org)}/repositories/${encodeURIComponent(repo)}/dependencies`,
+    ).pipe(
+      map((answer) =>
+        answer === null
+          ? undefined
+          : {
+              available: answer.available === true,
+              packages: answer.packages.map((dependency) => ({
+                ecosystem: dependency.ecosystem,
+                name: dependency.name,
+                version: dependency.version ?? undefined,
+                license: dependency.license ?? undefined,
+                direct: dependency.direct ?? undefined,
+                checkable: dependency.checkable === true,
+              })),
+            },
+      ),
+    );
+  }
+
+  /**
+   * The security advisories of the packages of the first `repositories` of the organization
+   * `org`'s that have been read (FR-DEP-06).
+   */
+  advisories(org: string, repositories: number): Observable<Advisories> {
+    return this.http
+      .get<AdvisoriesAnswer>(`${organizationUrl(org)}/advisories`, { params: { repositories } })
+      .pipe(
+        map(({ repositories, advisories, unchecked }) => ({
+          repositories,
+          advisories: advisories.map(({ ecosystem, name, version, ...advisory }) => ({
+            ecosystem,
+            name,
+            version,
+            id: advisory.id ?? '',
+            severity: SEVERITIES.find((severity) => severity === advisory.severity) ?? 'unknown',
+            summary: advisory.summary || undefined,
+            url: link(advisory.url, ['https:']),
+            patched: advisory.patched || undefined,
+          })),
+          unchecked,
+        })),
+      );
   }
 
   /**
@@ -1243,6 +1417,9 @@ export class Resources {
     );
   }
 }
+
+/** The severities that GitHub gives advisories, the most severe first. */
+export const SEVERITIES: readonly Severity[] = ['critical', 'high', 'medium', 'low', 'unknown'];
 
 /** When a repository's commits were made, as the server's `answer` tells it (FR-HIGH-05). */
 function hoursOf(answer: HoursAnswer): Hours {

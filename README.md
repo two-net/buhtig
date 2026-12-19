@@ -150,6 +150,16 @@ a 1080 × 1920 image for a story, drawn in your browser and naming no one. It as
 nothing that Highlights don't, and its code loads apart from the home page's. In December the
 home page offers one to everyone.
 
+An organization's Dependencies tab, at `/orgs/{org}/insights/dependencies`, is an inventory of the
+packages its repositories are built from: versions, licenses, whether a repository names the
+package itself, known vulnerabilities from GitHub's reviewed advisories, and which repositories use
+it. It covers the 25 most-starred active repositories at first and 25 more at a time, and always
+says how many of how many. Filter it by name, ecosystem, license, direct or vulnerable, and
+download it all as CSV or SPDX 2.3, written in your browser. "None found" is said only of versions
+that were looked up, and means that GitHub lists nothing, not that the package is safe: version
+ranges can't be checked, and malware, which GitHub lists apart, isn't included. Visitors see what
+signed-in users have read lately.
+
 Dashboards also call out streaks and milestones, from what they read anyway, so that they cost
 no request to GitHub. A repository's commit activity tells its current run of weeks with
 commits, which the week in progress doesn't break until it ends, and a record week while it is
@@ -300,9 +310,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
 
 - `cargo test` in `src/BuhTig`. The tests start their own PostgreSQL cluster from the
   PostgreSQL 15+ binaries on `PATH` (or `pg_config --bindir`). They never call GitHub:
-  tests that need it get a stand-in, `github::stub` (NFR-MNT-03). The only test that calls
-  the real GitHub is `#[ignore]`d:
-  `cargo test reads_a_public_repository_from_github -- --ignored` runs it.
+  tests that need it get a stand-in, `github::stub` (NFR-MNT-03). The only two tests
+  that call the real GitHub, for a public repository and for a dependency report, are
+  `#[ignore]`d: `cargo test _from_github -- --ignored` runs them.
 - `npm test` and `npm run test:scripts` in `src/BuhTig.Angular`.
 - **On each release,** add its database to `src/BuhTig/tests/fixtures/schemas`, as the
   README there says, so that the next release is tested upgrading from it.
@@ -327,7 +337,10 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   over which browsers open at most 6 connections to a host, and a dashboard asks for about
   10 things at once, so have the proxy speak HTTP/2 to browsers.
 - **GitHub:** BuhTig only reads from GitHub, through `api.github.com` over HTTPS, and
-  signs users in through `github.com`. It checks GitHub's certificate against the root
+  signs users in through `github.com`. The Dependencies tab also downloads the reports that
+  GitHub makes for it from GitHub's storage on Azure, at hosts ending in
+  `.blob.core.windows.net`, without any credential: if you restrict outbound traffic, allow
+  those too, or the tab can read no repository. It checks GitHub's certificate against the root
   certificates built into it, not the host's.
   Requests go through `github.proxy_url` if it is set, and never through a proxy named in
   the environment, so a proxy that inspects TLS does not work. Visitors' requests carry
@@ -417,7 +430,14 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   dashboard. Its Highlights compare the commits of at most 25 of its repositories, the
   most starred of those pushed to in the last 52 weeks that are neither archived nor
   forks, from the same cache as the sparklines: at most 25 more requests per `cache.ttl`,
-  which count as one load too. A repository's contributors past one page, and its
+  which count as one load too. Its Dependencies tab asks GitHub for reports for signed-in
+  users only: for each repository, one request to start a report, one or more until it is
+  ready, and its download, which can take up to a minute. A report is kept for up to 24 hours,
+  not `cache.ttl`, while nothing is pushed to the repository, unless someone refreshes the
+  dashboard. It then looks the packages up in GitHub's advisories, up to 100 to a request, at
+  most 150 requests per `cache.ttl`. GitHub doesn't say which of a token's permissions the
+  reports of private repositories need; when it refuses one, the tab says that there is no
+  report. A repository's contributors past one page, and its
   releases past 100, are counted with one more request each. A comparison reads what its
   two sides' dashboards read for their figures, commit activity and languages, or last
   pushes, from the same cache, and a visitor's counts as one load of each.

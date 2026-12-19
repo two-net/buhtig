@@ -52,7 +52,7 @@ use crate::entity::cache_entry::{self, Scope};
 use crate::github::{self, Credential, List, Path, Query, Reply};
 use crate::milestones::{self, Figure, Passed};
 use crate::visitors::{Held, Visitor, Visitors};
-use crate::{accounts, repositories, session, tokens};
+use crate::{accounts, crypto, repositories, session, tokens};
 
 /// FR-DATA-07: a dashboard may be refreshed at most once a minute.
 const REFRESH_INTERVAL: TimeDelta = TimeDelta::minutes(1);
@@ -60,6 +60,15 @@ const REFRESH_INTERVAL: TimeDelta = TimeDelta::minutes(1);
 /// The most entries read by key in one query, or of repositories in one batch, so that
 /// neither a query nor what it brings back grows with the cache.
 const KEYS_AT_ONCE: usize = 500;
+
+/// How long a dependency report lasts of a repository that has not been pushed to since
+/// (FR-DEP-03), since it costs GitHub, and the viewer's rate limit, more than other data.
+/// GitHub may still learn more of the same dependencies meanwhile, such as a license.
+const UNCHANGED_REPORT: TimeDelta = TimeDelta::hours(24);
+
+/// How long before a report a push must have been for the report to tell of it, as GitHub
+/// takes a while to read what was pushed.
+const REPORT_SETTLES: TimeDelta = TimeDelta::hours(1);
 
 /// The time now, which tests set.
 type Clock = dyn Fn() -> DateTimeUtc + Sync;
@@ -298,6 +307,22 @@ enum Fetch<'a> {
         path: &'a Path,
         shape: Shape,
     },
+    /// A list as [`Fetch::List`], at a path too long to be in its key, as one that names
+    /// many packages is: PostgreSQL cannot index a value of more than about 2,700 bytes.
+    LongList {
+        path: &'a Path,
+        limit: usize,
+        fields: &'a [&'a str],
+    },
+    /// A repository's dependency report ([`github::Client::sbom`]), of which only what
+    /// `shape` keeps is stored and served.
+    Report {
+        path: &'a Path,
+        shape: Shape,
+        /// When the repository was last pushed to, if that is known: its report lasts
+        /// longer once it has told of that ([`UNCHANGED_REPORT`]).
+        pushed: Option<DateTimeUtc>,
+    },
     /// The `data` of a GraphQL query, of which only what `shape` keeps is stored and
     /// served. Only for a user's own data, in their own scope ([`Cache::own_graphql`]).
     Graphql {
@@ -329,7 +354,8 @@ impl Fetch<'_> {
     /// after it if only those members of each item are kept, or
     /// `/orgs/org/public_members count` for how many items a list has, or
     /// `/repos/owner/repo/stats/contributors shape=weeks-52` for what a [`Shape`] keeps of a
-    /// resource, or `graphql activity shape=activity-public-1` for what one keeps of a
+    /// resource, or `/advisories sha256=… limit=1000 fields=ghsa_id` for a list by the digest
+    /// of its whole path, or `graphql activity shape=activity-public-1` for what one keeps of a
     /// GraphQL query. A path has no spaces, since they are percent-encoded, and starts with
     /// `/`, so the kinds of key cannot meet.
     ///
@@ -344,7 +370,24 @@ impl Fetch<'_> {
             Fetch::One(path) => path.to_string(),
             Fetch::Optional(path) => format!("{path} optional"),
             Fetch::Count(path) => format!("{path} count"),
-            Fetch::Shaped { path, shape } => format!("{path} shape={}", shape.name),
+            Fetch::Shaped { path, shape } | Fetch::Report { path, shape, .. } => {
+                format!("{path} shape={}", shape.name)
+            }
+            Fetch::LongList {
+                path,
+                limit,
+                fields,
+            } => {
+                let digest: String = crypto::sha256(path.to_string().as_bytes())
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                format!(
+                    "/{} sha256={digest} limit={limit} fields={}",
+                    path.segments().join("/"),
+                    fields.join(",")
+                )
+            }
             Fetch::List {
                 path,
                 limit,
@@ -362,9 +405,10 @@ impl Fetch<'_> {
     fn holds(&self, data: &Value) -> bool {
         match self {
             Fetch::One(_) | Fetch::Shaped { .. } => true,
+            Fetch::Report { .. } => data.is_object(),
             Fetch::Graphql { .. } => data.is_object(),
             Fetch::Optional(_) => data.get("found").is_some_and(Value::is_boolean),
-            Fetch::List { .. } => {
+            Fetch::List { .. } | Fetch::LongList { .. } => {
                 data.get("items").is_some_and(Value::is_array)
                     && data.get("truncated").is_some_and(Value::is_boolean)
             }
@@ -380,7 +424,11 @@ impl Fetch<'_> {
             Fetch::One(path) => (milestones::Read::One, path),
             Fetch::List { path, .. } => (milestones::Read::List, path),
             Fetch::Count(path) => (milestones::Read::Count, path),
-            Fetch::Optional(_) | Fetch::Shaped { .. } | Fetch::Graphql { .. } => {
+            Fetch::Optional(_)
+            | Fetch::Shaped { .. }
+            | Fetch::LongList { .. }
+            | Fetch::Report { .. }
+            | Fetch::Graphql { .. } => {
                 return Vec::new();
             }
         };
@@ -405,7 +453,9 @@ impl Fetch<'_> {
                 }),
                 reply => Ok(reply?.map(|data| optional_value(Some(data)))),
             },
-            Fetch::List { path, limit, .. } => Ok(github
+            // Never conditional, so it has no use for `etag`. Boxed, as a GraphQL query's is.
+            Fetch::Report { path, .. } => Box::pin(github.sbom(credential, path)).await,
+            Fetch::List { path, limit, .. } | Fetch::LongList { path, limit, .. } => Ok(github
                 .get_list(credential, path, *limit, etag)
                 .await?
                 .map(list_value)),
@@ -425,11 +475,14 @@ impl Fetch<'_> {
     /// Leaves only the members of each item of a list that it keeps, if it names them, or
     /// what its [`Shape`] keeps.
     fn trim(&self, data: &mut Value) {
-        if let Fetch::Shaped { shape, .. } | Fetch::Graphql { shape, .. } = self {
+        if let Fetch::Shaped { shape, .. }
+        | Fetch::Report { shape, .. }
+        | Fetch::Graphql { shape, .. } = self
+        {
             *data = (shape.keep)(data.take());
             return;
         }
-        let Fetch::List { fields, .. } = self else {
+        let (Fetch::List { fields, .. } | Fetch::LongList { fields, .. }) = self else {
             return;
         };
         if fields.is_empty() {
@@ -635,6 +688,93 @@ impl Cache {
             &ChronoUtc::now,
         )
         .await
+    }
+
+    /// Up to `limit` items of a list, as [`Cache::get_list_of`], at a path that may be too
+    /// long for a key of its own, as one that names many packages is.
+    pub async fn get_long_list_of(
+        &self,
+        viewer: &Viewer,
+        dashboard: &str,
+        path: &Path,
+        limit: usize,
+        fields: &[&str],
+    ) -> Result<Outcome<List>, Error> {
+        let fetch = Fetch::LongList {
+            path,
+            limit,
+            fields,
+        };
+        as_list(
+            self.lookup(viewer, dashboard, fetch, &ChronoUtc::now)
+                .await?,
+        )
+    }
+
+    /// What `shape` keeps of the dependency report at `path` (FR-DEP-02), for a dashboard,
+    /// as [`Cache::get_shaped`] reads: [`Outcome::Computing`] until GitHub has made it. Of a
+    /// repository last `pushed` to well before its report was fetched, the report is fresh
+    /// for a day rather than for `cache.ttl` (FR-DEP-03), unless the dashboard is refreshed.
+    pub async fn get_report(
+        &self,
+        viewer: &Viewer,
+        dashboard: &str,
+        path: &Path,
+        shape: Shape,
+        pushed: Option<DateTimeUtc>,
+    ) -> Result<Outcome<Value>, Error> {
+        let fetch = Fetch::Report {
+            path,
+            shape,
+            pushed,
+        };
+        self.lookup(viewer, dashboard, fetch, &ChronoUtc::now).await
+    }
+
+    /// What the viewer's own scope holds of the dependency reports at `paths`, in their
+    /// order, however old, without asking GitHub: the shared cache, or a token user's
+    /// private one (FR-DATA-04). `stale` is `None`, as [`Cache::stored_shared`]'s is.
+    pub async fn stored_reports(
+        &self,
+        viewer: &Viewer,
+        paths: &[Path],
+        shape: Shape,
+    ) -> Result<Vec<Option<Cached<Value>>>, Error> {
+        let fetches: Vec<Fetch> = paths
+            .iter()
+            .map(|path| Fetch::Report {
+                path,
+                shape,
+                pushed: None,
+            })
+            .collect();
+        self.stored_values(viewer.scope(), &fetches)
+            .await
+            .map_err(Error::Database)
+    }
+
+    /// The list that [`Cache::get_long_list_of`] reads, as the viewer's own scope holds it,
+    /// as [`Cache::stored_reports`] reads.
+    pub async fn stored_long_list_of(
+        &self,
+        viewer: &Viewer,
+        path: &Path,
+        limit: usize,
+        fields: &[&str],
+    ) -> Result<Option<Cached<List>>, Error> {
+        let fetch = Fetch::LongList {
+            path,
+            limit,
+            fields,
+        };
+        let mut stored = self
+            .stored_values(viewer.scope(), &[fetch])
+            .await
+            .map_err(Error::Database)?;
+        Ok(stored
+            .pop()
+            .flatten()
+            .and_then(|cached| read_as(cached, value_list)))
     }
 
     /// The data that `query` gives with `variables`, of which only what `shape` keeps is
@@ -1089,13 +1229,23 @@ impl Cache {
         &self,
         fetches: &[Fetch<'_>],
     ) -> Result<Vec<Option<Cached<Value>>>, DbErr> {
+        self.stored_values(Scope::Shared, fetches).await
+    }
+
+    /// What `scope` holds for each of `fetches`, as [`Cache::stored_shared_values`] reads the
+    /// shared cache.
+    async fn stored_values(
+        &self,
+        scope: Scope,
+        fetches: &[Fetch<'_>],
+    ) -> Result<Vec<Option<Cached<Value>>>, DbErr> {
         use cache_entry::Column;
 
         let keys: Vec<String> = fetches.iter().map(Fetch::key).collect();
         let mut entries = HashMap::new();
         for chunk in keys.chunks(KEYS_AT_ONCE) {
             let found = cache_entry::Entity::find()
-                .filter(Column::Scope.eq(Scope::Shared.key()))
+                .filter(Column::Scope.eq(scope.key()))
                 .filter(Column::ResourceKey.is_in(chunk.iter().map(String::as_str)))
                 .all(&self.db)
                 .await?;
@@ -1112,7 +1262,10 @@ impl Cache {
                 entries
                     .remove(&key)
                     // As a safeguard, as in `shared_value`.
-                    .filter(|entry| fetch.holds(&entry.data) && !marks_private(&entry.data))
+                    .filter(|entry| {
+                        fetch.holds(&entry.data)
+                            && (scope != Scope::Shared || !marks_private(&entry.data))
+                    })
                     .map(|entry| cached(entry, None))
             })
             .collect())
@@ -1302,7 +1455,7 @@ impl Cache {
                     // Read again: another fetch may have landed since the read above.
                     let stored = self.stored(scope, &key, fetch).await?;
                     let landing = match stored {
-                        Some(entry) if self.is_fresh(&entry, scope, dashboard, clock()) => {
+                        Some(entry) if self.is_fresh(&entry, scope, fetch, dashboard, clock()) => {
                             Landing {
                                 result: Ok(Outcome::Data(cached(entry, None))),
                                 token: None,
@@ -1370,20 +1523,26 @@ impl Cache {
         clock: &Clock,
     ) -> Result<Option<cache_entry::Model>, Error> {
         let stored = self.stored(scope, key, fetch).await?;
-        Ok(stored.filter(|entry| self.is_fresh(entry, scope, dashboard, clock())))
+        Ok(stored.filter(|entry| self.is_fresh(entry, scope, fetch, dashboard, clock())))
     }
 
     fn is_fresh(
         &self,
         entry: &cache_entry::Model,
         scope: Scope,
+        fetch: Fetch<'_>,
         dashboard: &str,
         now: DateTimeUtc,
     ) -> bool {
         let refreshed = self.refreshes().get(&(scope, mark(dashboard))).copied();
+        let unchanged = matches!(
+            fetch,
+            Fetch::Report { pushed: Some(pushed), .. }
+                if expiry(pushed, REPORT_SETTLES) <= entry.fetched_at
+        );
         // Against the current TTL too, so that a shorter one applies to what is stored.
-        entry.expires_at > now
-            && expiry(entry.fetched_at, self.ttl) > now
+        let lasts = entry.expires_at > now && expiry(entry.fetched_at, self.ttl) > now;
+        (lasts || unchanged && expiry(entry.fetched_at, UNCHANGED_REPORT) > now)
             && refreshed.is_none_or(|refreshed| entry.fetched_at >= refreshed)
     }
 
@@ -2102,6 +2261,22 @@ mod tests {
             .await
         }
 
+        /// [`Cache::get_report`] at `now`, of which [`WHOLE`] keeps all.
+        async fn get_report_at(
+            &self,
+            viewer: &Viewer,
+            path: &Path,
+            pushed: Option<DateTimeUtc>,
+            now: DateTimeUtc,
+        ) -> Result<Outcome<Value>, Error> {
+            let fetch = Fetch::Report {
+                path,
+                shape: WHOLE,
+                pushed,
+            };
+            self.lookup(viewer, "/org", fetch, &move || now).await
+        }
+
         /// [`Cache::fresh_shared`] at `now`.
         async fn fresh_shared_at(
             &self,
@@ -2113,6 +2288,12 @@ mod tests {
             cached.map(|cached| cached.data)
         }
     }
+
+    /// Keeps all of a report.
+    const WHOLE: Shape = Shape {
+        name: "whole",
+        keep: |data| data,
+    };
 
     fn config(ttl_minutes: u64) -> CacheConfig {
         CacheConfig {
@@ -3142,6 +3323,111 @@ mod tests {
             cache.refresh_at(&signed_in("sign-in-bob"), DASHBOARD, at(2)),
             Ok(())
         );
+    }
+
+    /// GitHub, which makes a report at once, of `{"packages":[]}`.
+    fn reports(request: &Request<Bytes>) -> Result<Response<Bytes>, github::Error> {
+        const FILE: &str = "https://account.blob.core.windows.net/1";
+        match request.uri().path() {
+            path if path.ends_with("/generate-report") => {
+                answer(201, &[], r#"{"sbom_url":"https://api.github.com/report"}"#)
+            }
+            "/report" => answer(302, &[("location", FILE)], ""),
+            _ => answer(200, &[], r#"{"packages":[]}"#),
+        }
+    }
+
+    /// The requests that one report takes.
+    const A_REPORT: usize = 3;
+
+    #[tokio::test]
+    async fn a_report_lasts_a_day_unless_its_repository_is_pushed_to() {
+        const HOUR: i64 = 60;
+        let setup = setup().await;
+        setup.answer(reports);
+        let cache = &setup.cache;
+        let viewer = signed_in("sign-in-bob");
+        let sbom = path(&["repos", "org", "repo", "dependency-graph", "sbom"]);
+        let reports = async |pushed, now| {
+            let report = cache.get_report_at(&viewer, &sbom, pushed, now).await;
+            let at = data(report).fetched_at;
+            (at, setup.stub.requests().len() / A_REPORT)
+        };
+        let long_ago = Some(at(-2 * HOUR));
+        assert_eq!(reports(long_ago, at(0)).await, (at(0), 1));
+        // Past the TTL of 15 minutes, but for the push that it already tells of.
+        assert_eq!(reports(long_ago, at(23 * HOUR)).await, (at(0), 1));
+        // It may not tell yet of a push shortly before it, nor of one whose time is unknown.
+        let day = 24 * HOUR;
+        assert_eq!(reports(long_ago, at(day)).await, (at(day), 2));
+        let shortly_before = Some(at(day - 30));
+        assert_eq!(reports(shortly_before, at(day + 10)).await, (at(day), 2));
+        assert_eq!(
+            reports(shortly_before, at(day + 16)).await,
+            (at(day + 16), 3)
+        );
+        assert_eq!(reports(None, at(day + 40)).await, (at(day + 40), 4));
+        // A push since.
+        let since = Some(at(day + 50));
+        assert_eq!(reports(since, at(day + 60)).await, (at(day + 60), 5));
+
+        // Refreshing the dashboard asks for it again, however unchanged (FR-DATA-07).
+        assert_eq!(reports(long_ago, at(day + 100)).await, (at(day + 60), 5));
+        assert_eq!(cache.refresh_at(&viewer, "/org", at(day + 101)), Ok(()));
+        assert_eq!(reports(long_ago, at(day + 102)).await, (at(day + 102), 6));
+    }
+
+    #[tokio::test]
+    async fn a_token_users_reports_and_advisories_are_theirs_alone() {
+        let setup = setup().await;
+        let cache = &setup.cache;
+        let sbom = path(&["repos", "org", "repo", "dependency-graph", "sbom"]);
+        setup.answer(reports);
+        let report = cache
+            .get_report(&setup.alice(), "/org", &sbom, WHOLE, None)
+            .await;
+        data(report);
+        setup.answer(|_| answer(200, &[], r#"[{"ghsa_id":"GHSA-1","description":"long"}]"#));
+        // Longer than PostgreSQL can index.
+        let affects = vec!["a-package@1.0.0"; 1000].join(",");
+        let advisories = path(&["advisories"]).query("affects", &affects);
+        let fields = ["ghsa_id"];
+        let list = cache
+            .get_long_list_of(&setup.alice(), "/org", &advisories, 10, &fields)
+            .await;
+        let expected = List {
+            items: vec![json!({"ghsa_id": "GHSA-1"})],
+            truncated: false,
+        };
+        assert_eq!(data(list).data, expected);
+
+        for row in setup.rows().await {
+            assert_eq!(row.scope, format!("user:{}", setup.alice));
+            assert!(row.resource_key.len() < 200, "{}", row.resource_key);
+        }
+        let sent = setup.stub.requests().len();
+        let paths = [sbom];
+        for (viewer, holds) in [
+            (setup.alice(), true),
+            (setup.bob(), false),
+            (signed_in("sign-in-carol"), false),
+            (visitor(), false),
+        ] {
+            let reports = cache.stored_reports(&viewer, &paths, WHOLE).await.unwrap();
+            assert_eq!(reports[0].is_some(), holds, "{viewer:?}");
+            let list = cache
+                .stored_long_list_of(&viewer, &advisories, 10, &fields)
+                .await
+                .unwrap();
+            assert_eq!(list.is_some(), holds, "{viewer:?}");
+        }
+        assert_eq!(setup.stub.requests().len(), sent, "GitHub was not asked");
+        // Other packages are another list.
+        let other = path(&["advisories"]).query("affects", "b@1.0.0");
+        let none = cache
+            .stored_long_list_of(&setup.alice(), &other, 10, &fields)
+            .await;
+        assert!(none.unwrap().is_none());
     }
 
     #[tokio::test]

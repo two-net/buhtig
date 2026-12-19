@@ -34,6 +34,7 @@ use crate::cache::Cache;
 use crate::card::badge::{self, Badges};
 use crate::card::{self, Cards};
 use crate::config::AccessMode;
+use crate::dependencies;
 use crate::dna::{self, Dna};
 use crate::explore::{self, Explore};
 use crate::health::{self, Health};
@@ -221,6 +222,18 @@ pub fn router(
         .route(
             "/-/api/organizations/{org}/highlights",
             get(organizations::highlights).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/organizations/{org}/dependencies",
+            get(dependencies::repositories).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/organizations/{org}/repositories/{repo}/dependencies",
+            get(dependencies::packages).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/organizations/{org}/advisories",
+            get(dependencies::advisories).with_state(cache.clone()),
         )
         .route(
             "/-/api/organizations/{org}/refresh",

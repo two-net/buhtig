@@ -17,7 +17,8 @@ import { DashboardStyles } from '../styles/styles';
 import { TipHost } from '../tip/tip';
 import { OrganizationReview } from '../review/review';
 import { BACK_TO_HIGHLIGHTS, REVIEW_FAILED } from '../highlights/messages';
-import { LOADING } from '../widget/messages';
+import { FAILED, LOADING } from '../widget/messages';
+import { OrganizationDependenciesTab } from '../organization/dependencies';
 import { OrganizationHead } from '../organization/head';
 import { OrganizationHighlightsTab } from '../organization/highlights';
 import { OrganizationOverview } from '../organization/overview';
@@ -59,6 +60,7 @@ import { UserAccount } from './user-account';
     Header,
     NotFoundOrPrivate,
     Notices,
+    OrganizationDependenciesTab,
     OrganizationHead,
     OrganizationHighlightsTab,
     OrganizationOverview,
@@ -130,6 +132,7 @@ export class OrganizationDashboard implements OrganizationData {
   readonly createdPerYear = this.part((org) => this.resources.createdPerYear(org));
   readonly members = this.part((org) => this.resources.members(org));
   readonly highlights = this.part((org) => this.resources.organizationHighlights(org));
+  readonly dependencies = this.part((org) => this.resources.dependencySources(org));
 
   cachedActivity(repo: string): number | undefined {
     return this.resources.cachedOrganizationActivity(this.login(), repo);
@@ -203,6 +206,7 @@ export class OrganizationDashboard implements OrganizationData {
   }
 
   protected readonly BACK_TO_HIGHLIGHTS = BACK_TO_HIGHLIGHTS;
+  protected readonly FAILED = FAILED;
   protected readonly LOADING = LOADING;
   protected readonly REVIEW_FAILED = REVIEW_FAILED;
 

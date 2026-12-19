@@ -382,21 +382,32 @@ pub async fn highlights(
     respond(body)
 }
 
-/// A repository whose commits [`highlights`] compares.
+/// A repository whose commits [`highlights`] may compare, and whose packages the Dependencies
+/// tab may list (FR-DEP-01).
 #[derive(Debug, PartialEq)]
 pub(crate) struct Candidate<'a> {
     /// Its name, without the organization's.
-    name: &'a str,
+    pub(crate) name: &'a str,
     /// `owner/repo`, as GitHub spells it.
     pub(crate) full_name: &'a str,
-    visibility: &'static str,
+    pub(crate) visibility: &'static str,
     stars: u64,
-    pushed: DateTimeUtc,
+    pub(crate) pushed: DateTimeUtc,
 }
 
 /// The repositories of `list` whose commits [`highlights`] compares, in its order, and how
 /// many it could have.
 pub(crate) fn compared(list: &List, now: DateTimeUtc) -> (Vec<Candidate<'_>>, usize) {
+    let mut candidates = candidates(list, now);
+    let of = candidates.len();
+    candidates.truncate(COMPARED);
+    (candidates, of)
+}
+
+/// The repositories of `list` that are neither archived nor forks, and were pushed to in the
+/// last 52 weeks: those with the most stars first, and of those with as many, the latest
+/// pushed to.
+pub(crate) fn candidates(list: &List, now: DateTimeUtc) -> Vec<Candidate<'_>> {
     let since = period_from(week_of(now));
     let flag = |repository: &Value, key| repository.get(key) == Some(&Value::Bool(true));
     let mut candidates: Vec<Candidate> = list
@@ -417,7 +428,6 @@ pub(crate) fn compared(list: &List, now: DateTimeUtc) -> (Vec<Candidate<'_>>, us
             })
         })
         .collect();
-    let of = candidates.len();
     candidates.sort_by(|one, other| {
         other
             .stars
@@ -425,8 +435,7 @@ pub(crate) fn compared(list: &List, now: DateTimeUtc) -> (Vec<Candidate<'_>>, us
             .then(other.pushed.cmp(&one.pushed))
             .then(one.name.cmp(other.name))
     });
-    candidates.truncate(COMPARED);
-    (candidates, of)
+    candidates
 }
 
 /// The commit activity of each of the repositories `names`, as `owner/repo`, in their
@@ -708,7 +717,7 @@ fn members_path(viewer: &Viewer, login: &str) -> github::Path {
 /// reads, those pushed to most recently first, or the status that says why there are none:
 /// those of [`summary`], since it reads the organization first, or 502 if the repositories
 /// cannot be read.
-async fn listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<List, StatusCode> {
+pub(crate) async fn listed(cache: &Cache, viewer: Viewer, org: &str) -> Result<List, StatusCode> {
     read_listed(cache, viewer, org).await.map(|list| list.data)
 }
 

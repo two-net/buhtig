@@ -26,12 +26,13 @@ export const BUDGET = 300_000;
 /**
  * The modules whose chunks load only when the user asks for what they do, never ahead of
  * need, by the names that esbuild gives their chunks: the code that makes videos and GIFs of
- * cards (FR-SHARE-21), which a click loads, and a profile's pages (FR-PROF-01) and Explore's
- * (FR-EXPL-01), which load as they are opened, since the app preloads the dashboards' code alone
- * (NFR-PERF-04). The home page's weight does not follow a lazy import of one, nor what that
+ * cards (FR-SHARE-21), which a click loads, and a profile's pages (FR-PROF-01), Explore's
+ * (FR-EXPL-01), and an organization's Dependencies (FR-DEP-01) and Universe tabs, which load as
+ * they are opened, since the app preloads the dashboards' code alone (NFR-PERF-04), without what
+ * they `@defer`. The home page's weight does not follow a lazy import of one, nor what that
  * alone imports; one imported at once still counts.
  */
-export const ON_DEMAND = ['animated', 'profile', 'explore'];
+export const ON_DEMAND = ['animated', 'profile', 'explore', 'dependencies', 'universe'];
 
 /** Whether `path` is the chunk of a module in `names`, such as `animated-AbCd1234.js`. */
 export function isOnDemand(path, names = ON_DEMAND) {

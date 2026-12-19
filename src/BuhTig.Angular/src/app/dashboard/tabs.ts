@@ -36,6 +36,7 @@ export type OrganizationTab =
   | 'review'
   | 'repositories'
   | 'people'
+  | 'dependencies'
   | 'universe';
 
 /** Where each of a repository's tabs is, below `/{owner}/{repo}`, as on GitHub. */
@@ -53,13 +54,14 @@ const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
 
 /**
  * Where each of an organization's tabs but its overview is, below `/orgs/{org}`, as on GitHub:
- * Highlights at the path of its Insights.
+ * Highlights at the path of its Insights, and Dependencies at that of its insights into them.
  */
 const ORGANIZATION_PATHS: Record<Exclude<OrganizationTab, 'overview'>, string> = {
   highlights: 'insights',
   review: 'insights/review',
   repositories: 'repositories',
   people: 'people',
+  dependencies: 'insights/dependencies',
   universe: 'universe',
 };
 
@@ -90,6 +92,7 @@ export const ORGANIZATION_TABS: TabInfo<OrganizationTab>[] = [
   { tab: 'highlights', label: 'Highlights', icon: 'sparkle', key: 'h' },
   { tab: 'repositories', label: 'Repositories', icon: 'repo', key: 'r' },
   { tab: 'people', label: 'People', icon: 'people', key: 'p' },
+  { tab: 'dependencies', label: 'Dependencies', icon: 'package', key: 'd' },
   { tab: 'universe', label: 'Universe', icon: 'universe', key: 'u' },
 ];
 

@@ -2,10 +2,12 @@ import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { Injectable, inject, signal, untracked } from '@angular/core';
 import { Observable, of, throwError } from 'rxjs';
 import {
+  Advisories,
   Commit,
   CommitActivity,
   Committers,
   Contributors,
+  DependencySources,
   Highlights,
   Hours,
   IssuesAndPullRequests,
@@ -18,6 +20,7 @@ import {
   OrganizationStats,
   Refreshed,
   Releases,
+  RepositoryDependencies,
   Resources,
   Stats,
   Summary,
@@ -26,6 +29,7 @@ import {
 } from '../dashboard/resources';
 import { Clock } from '../format/clock';
 import { Resource } from '../search/parse';
+import { sampleAdvisories } from './packages';
 import { SampleRepository, World, isSampleOrganization, sampleWorld } from './world';
 
 /**
@@ -104,6 +108,25 @@ export class DemoResources implements Pick<Resources, keyof Resources> {
 
   createdPerYear(org: string): Observable<YearCount[]> {
     return this.whole(org, ({ createdPerYear }) => createdPerYear);
+  }
+
+  dependencySources(org: string): Observable<DependencySources> {
+    return this.whole(org, ({ dependencies }) => dependencies);
+  }
+
+  repositoryDependencies(org: string, repo: string): Observable<RepositoryDependencies> {
+    return this.part(org, repo, ({ dependencies }) => dependencies);
+  }
+
+  advisories(org: string, repositories: number): Observable<Advisories> {
+    return this.whole(org, (world) =>
+      sampleAdvisories(
+        world.dependencies.repositories.slice(0, repositories).map(({ name }) => ({
+          name,
+          packages: world.repository(name)?.dependencies.packages ?? [],
+        })),
+      ),
+    );
   }
 
   members(org: string): Observable<Members> {

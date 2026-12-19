@@ -73,7 +73,10 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         ),
         ("/orgs/acme/repositories/extra?q=api", "/acme"),
         ("/orgs/acme/insights/activity", "/orgs/acme/insights"),
-        ("/orgs/acme/insights/dependencies", "/acme"),
+        (
+            "/orgs/acme/insights/Dependencies/",
+            "/orgs/acme/insights/dependencies",
+        ),
         ("/orgs/acme/Insights/Review", "/orgs/acme/insights/review"),
         ("/acme/", "/acme"),
     ] {
@@ -104,6 +107,7 @@ fn pages_beneath_a_dashboard_redirect_to_its_matching_tab() {
         "/orgs/acme/repositories",
         "/orgs/acme/people",
         "/orgs/acme/universe",
+        "/orgs/acme/insights/dependencies",
         "/owner/repo?tab=x",
         "/owner/repo/issues?q=bug",
         "/orgs/acme/repositories?q=api&language=C%23&sort=stars&page=2",

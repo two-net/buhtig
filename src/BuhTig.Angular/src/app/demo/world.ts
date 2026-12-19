@@ -4,6 +4,7 @@ import {
   Committers,
   Contributor,
   Contributors,
+  DependencySources,
   HighlightedRepository,
   Highlights,
   Hours,
@@ -20,6 +21,7 @@ import {
   OrganizationStats,
   Releases,
   Repository,
+  RepositoryDependencies,
   Stats,
   TopRepository,
   Week,
@@ -27,6 +29,7 @@ import {
 } from '../dashboard/resources';
 import { DEMO_ORGANIZATION } from '../dashboard/tabs';
 import { busiestWeek, longestStreak, weekStart } from '../streaks/streaks';
+import { sampleDependencies } from './packages';
 
 // The demo's world (FR-DEMO-03): a made-up organization and its repositories and people, made
 // in the browser from the fixed lists below, the same each time but for its dates, which are
@@ -139,6 +142,7 @@ export interface SampleRepository {
   highlights: Highlights;
   committers: Committers;
   hours: Hours;
+  dependencies: RepositoryDependencies;
 }
 
 /** All that the demo's dashboards show, as of a time. */
@@ -153,6 +157,7 @@ export interface World {
   createdPerYear: YearCount[];
   members: Members;
   highlights: OrganizationHighlights;
+  dependencies: DependencySources;
   /** The repository named `name`, without the organization's, whatever its letter case. */
   repository(name: string): SampleRepository | undefined;
 }
@@ -230,10 +235,27 @@ function makeWorld(now: number): World {
         .map((login) => ({ login, avatarUrl: undefined, url: undefined })),
     },
     highlights: organizationHighlights(all, starts),
+    dependencies: dependencySources(listed, now),
     repository: (name) => {
       const spec = specOf(name);
       return spec && repositories.get(spec.name);
     },
+  };
+}
+
+/** The repositories whose packages the demo reads, which are those that the server would. */
+function dependencySources(listed: ListedRepository[], now: number): DependencySources {
+  return {
+    repositories: listed
+      .filter(
+        ({ archived, fork, pushedAt }) =>
+          !archived && !fork && pushedAt !== undefined && now - pushedAt.getTime() < WEEKS * WEEK,
+      )
+      .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
+      .map(({ name, path, visibility }) => ({ name, path, visibility })),
+    atOnce: 25,
+    of: listed.length,
+    truncated: false,
   };
 }
 
@@ -326,6 +348,7 @@ function makeRepository(spec: Spec, now: number, starts: number[], logins: strin
     highlights: highlightsOf(weeks, total, weekdays, releases),
     committers: committersOf(people.logins, total, random('committers')),
     hours: hoursOf(spec, people.contributors.contributors, random('hours')),
+    dependencies: sampleDependencies(spec.language, random('dependencies')),
   } satisfies SampleRepository;
 }
 

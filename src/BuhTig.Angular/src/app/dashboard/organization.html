@@ -81,6 +81,15 @@
             @case ('people') {
               <app-organization-people />
             }
+            @case ('dependencies') {
+              @defer (on immediate) {
+                <app-organization-dependencies-tab />
+              } @placeholder {
+                <p class="sr" role="status">{{ LOADING }}</p>
+              } @error {
+                <p class="pad" role="alert">{{ FAILED }}</p>
+              }
+            }
             @case ('universe') {
               @defer (on immediate) {
                 <app-organization-universe-tab />

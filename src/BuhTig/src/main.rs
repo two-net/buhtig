@@ -8,6 +8,7 @@ mod config;
 mod cookies;
 mod crypto;
 mod db;
+mod dependencies;
 mod dna;
 mod entity;
 mod explore;
