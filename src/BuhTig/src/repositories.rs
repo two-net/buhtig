@@ -800,14 +800,14 @@ pub fn is_repository_name(name: &str) -> bool {
 }
 
 /// A repository, for what is read under it, such as its stat cards' figures.
-struct Under {
-    viewer: Viewer,
+pub(crate) struct Under {
+    pub(crate) viewer: Viewer,
     /// The dashboard's path, with the names as the URL has them.
-    dashboard: String,
+    pub(crate) dashboard: String,
     /// `owner/repo`, as GitHub spells it.
-    name: String,
+    pub(crate) name: String,
     /// The repository, as GitHub gave it.
-    data: Value,
+    pub(crate) data: Value,
     /// The round numbers that its stars and forks passed (FR-STRK-08).
     passed: Passed,
 }
@@ -862,7 +862,7 @@ pub(crate) fn open_pulls(name: &str) -> github::Path {
 
 /// The repository `owner/repo`, read for the viewer as [`summary`] reads it, for what is
 /// read under it, or the status that says why it cannot be: those of [`summary`].
-async fn under(
+pub(crate) async fn under(
     cache: &Cache,
     viewer: Viewer,
     owner: &str,

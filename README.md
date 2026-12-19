@@ -155,7 +155,8 @@ packages its repositories are built from: versions, licenses, whether a reposito
 package itself, known vulnerabilities from GitHub's reviewed advisories, and which repositories use
 it. It covers the 25 most-starred active repositories at first and 25 more at a time, and always
 says how many of how many. Filter it by name, ecosystem, license, direct or vulnerable, and
-download it all as CSV or SPDX 2.3, written in your browser. "None found" is said only of versions
+download it all as CSV or SPDX 2.3, written in your browser. A repository has the same tab of its
+own, at `/{owner}/{repo}/network/dependencies`, for any repository you can see. "None found" is said only of versions
 that were looked up, and means that GitHub lists nothing, not that the package is safe: version
 ranges can't be checked, and malware, which GitHub lists apart, isn't included. Visitors see what
 signed-in users have read lately.
@@ -337,10 +338,10 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   over which browsers open at most 6 connections to a host, and a dashboard asks for about
   10 things at once, so have the proxy speak HTTP/2 to browsers.
 - **GitHub:** BuhTig only reads from GitHub, through `api.github.com` over HTTPS, and
-  signs users in through `github.com`. The Dependencies tab also downloads the reports that
+  signs users in through `github.com`. The Dependencies tabs also download the reports that
   GitHub makes for it from GitHub's storage on Azure, at hosts ending in
   `.blob.core.windows.net`, without any credential: if you restrict outbound traffic, allow
-  those too, or the tab can read no repository. It checks GitHub's certificate against the root
+  those too, or those tabs can read nothing new. It checks GitHub's certificate against the root
   certificates built into it, not the host's.
   Requests go through `github.proxy_url` if it is set, and never through a proxy named in
   the environment, so a proxy that inspects TLS does not work. Visitors' requests carry
@@ -434,7 +435,7 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   users only: for each repository, one request to start a report, one or more until it is
   ready, and its download, which can take up to a minute. A report is kept for up to 24 hours,
   not `cache.ttl`, while nothing is pushed to the repository, unless someone refreshes the
-  dashboard. It then looks the packages up in GitHub's advisories, up to 100 to a request, at
+  dashboard, and a repository's own Dependencies tab shares it. The tab then looks the packages up in GitHub's advisories, up to 100 to a request, at
   most 150 requests per `cache.ttl`. GitHub doesn't say which of a token's permissions the
   reports of private repositories need; when it refuses one, the tab says that there is no
   report. A repository's contributors past one page, and its
@@ -469,8 +470,9 @@ Debug builds read the UI from `src/BuhTig.Angular/dist` as they serve it. Run
   and nothing of how BuhTig works.
 - **URLs:** dashboards live at `/{owner}/{repo}` and `/{org}`, as on GitHub, and their tabs
   at the paths of the matching pages on GitHub: `/{owner}/{repo}/activity`, `/pulse`,
-  `/issues`, `/pulls`, `/graphs/contributors` and `/releases`, and `/orgs/{org}/insights`,
-  `/orgs/{org}/repositories` and `/orgs/{org}/people`. So replacing `github.com` with
+  `/issues`, `/pulls`, `/graphs/contributors`, `/releases` and `/network/dependencies`, and
+  `/orgs/{org}/insights`, `/orgs/{org}/repositories`, `/orgs/{org}/people` and
+  `/orgs/{org}/insights/dependencies`. So replacing `github.com` with
   BuhTig's host in a GitHub link opens the matching tab: deeper paths redirect to the tab
   that shows the same, such as `/{owner}/{repo}/pull/42` to `/pulls`, `/commits` to
   `/activity` and `/pulse/monthly` to `/pulse`, or else to the dashboard. A

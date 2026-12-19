@@ -923,7 +923,7 @@ fn years(list: &List, now: DateTimeUtc) -> Value {
 }
 
 /// The time of `data`'s member `key`, if it tells one.
-fn time(data: &Value, key: &str) -> Option<DateTimeUtc> {
+pub(crate) fn time(data: &Value, key: &str) -> Option<DateTimeUtc> {
     text(data, key)?.parse().ok()
 }
 

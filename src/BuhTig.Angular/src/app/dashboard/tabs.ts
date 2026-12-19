@@ -27,7 +27,8 @@ export type RepositoryTab =
   | 'issues'
   | 'pulls'
   | 'contributors'
-  | 'releases';
+  | 'releases'
+  | 'dependencies';
 
 /** The tabs of an organization's dashboard, and the year in review of its Highlights. */
 export type OrganizationTab =
@@ -50,6 +51,7 @@ const REPOSITORY_PATHS: Record<RepositoryTab, string> = {
   pulls: 'pulls',
   contributors: 'graphs/contributors',
   releases: 'releases',
+  dependencies: 'network/dependencies',
 };
 
 /**
@@ -85,6 +87,7 @@ export const REPOSITORY_TABS: TabInfo<RepositoryTab>[] = [
   { tab: 'pulls', label: 'Pull requests', icon: 'pr', key: 'p' },
   { tab: 'contributors', label: 'Contributors', icon: 'people', key: 'c' },
   { tab: 'releases', label: 'Releases', icon: 'tag', key: 'r' },
+  { tab: 'dependencies', label: 'Dependencies', icon: 'package', key: 'd' },
 ];
 
 export const ORGANIZATION_TABS: TabInfo<OrganizationTab>[] = [

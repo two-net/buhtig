@@ -84,6 +84,9 @@ describe('repositoryMatcher (FR-NAV-01, FR-NAV-02)', () => {
       '/acme/widget/pulse/review/x',
       '/acme/widget/fingerprint/x',
       '/acme/widget/Fingerprint',
+      '/acme/widget/network',
+      '/acme/widget/network/dependents',
+      '/acme/widget/dependencies',
     ]) {
       expect(match(repositoryMatcher, path), path).toBeNull();
     }
@@ -167,6 +170,7 @@ describe("a dashboard's tabs", () => {
       'Pull requests',
       'Contributors',
       'Releases',
+      'Dependencies',
     ]);
     expect(ORGANIZATION_TABS.map(({ label }) => label)).toEqual([
       'Overview',
@@ -187,6 +191,7 @@ describe("a dashboard's tabs", () => {
       '/acme/widget/pulls',
       '/acme/widget/graphs/contributors',
       '/acme/widget/releases',
+      '/acme/widget/network/dependencies',
     ]);
   });
 

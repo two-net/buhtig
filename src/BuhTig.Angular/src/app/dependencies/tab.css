@@ -1,0 +1,29 @@
+:host {
+  display: grid;
+  gap: 16px;
+}
+.about {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border-muted);
+}
+.progress:focus {
+  outline: none;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.actions:empty {
+  display: none;
+}
+.stat dt {
+  white-space: normal;
+}
+.stat .sub {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: normal;
+}

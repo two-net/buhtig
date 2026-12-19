@@ -1,0 +1,56 @@
+:host {
+  display: grid;
+  gap: 16px;
+}
+.about-checks {
+  margin-bottom: 16px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.only {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.tbl-wrap {
+  margin-top: 12px;
+}
+.tbl td,
+.tbl tbody th {
+  border-bottom-color: var(--border-muted);
+  vertical-align: top;
+}
+.name {
+  display: block;
+  min-width: 12ch;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sub {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.flaws {
+  min-width: 24ch;
+}
+.label.danger {
+  border-color: var(--fg-danger);
+  color: var(--fg-danger);
+}
+.plain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plain li {
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  white-space: nowrap;
+}

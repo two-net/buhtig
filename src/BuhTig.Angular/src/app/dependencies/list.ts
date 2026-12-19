@@ -6,8 +6,9 @@ import {
   SEVERITIES,
 } from '../dashboard/resources';
 
-// The packages that an organization's repositories depend on, put together from what each
-// repository does (FR-DEP-05), and found, filtered and counted, apart from what shows them.
+// The packages that a repository, or an organization's repositories, depend on, put together
+// from what each repository does (FR-DEP-05), and found, filtered and counted, apart from what
+// shows them.
 
 /** How many packages the list shows at once. */
 export const PAGE_SIZE = 25;
@@ -292,6 +293,16 @@ export function licensesOf(rows: readonly PackageRow[]): LicenseCount[] {
   }));
   const none = rows.filter(({ licenses }) => licenses.length === 0).length;
   return none > 0 ? [...counts, { license: NO_LICENSE, packages: none }] : counts;
+}
+
+/** How many of `rows` have a known vulnerability. */
+export function vulnerableIn(rows: readonly PackageRow[]): number {
+  return rows.filter(({ advisories }) => advisories.length > 0).length;
+}
+
+/** How many versions of `rows` were not checked. */
+export function uncheckedIn(rows: readonly PackageRow[]): number {
+  return rows.reduce((total, { unchecked }) => total + unchecked, 0);
 }
 
 function counted(names: string[]): [string, number][] {

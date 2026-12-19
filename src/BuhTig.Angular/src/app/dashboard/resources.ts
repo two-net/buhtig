@@ -1323,22 +1323,16 @@ export class Resources {
   ): Observable<RepositoryDependencies | undefined> {
     return this.computed<RepositoryDependenciesAnswer | null>(
       `${organizationUrl(org)}/repositories/${encodeURIComponent(repo)}/dependencies`,
-    ).pipe(
-      map((answer) =>
-        answer === null
-          ? undefined
-          : {
-              available: answer.available === true,
-              packages: answer.packages.map((dependency) => ({
-                ecosystem: dependency.ecosystem,
-                name: dependency.name,
-                version: dependency.version ?? undefined,
-                license: dependency.license ?? undefined,
-                direct: dependency.direct ?? undefined,
-                checkable: dependency.checkable === true,
-              })),
-            },
-      ),
+    ).pipe(map(dependenciesOf));
+  }
+
+  /**
+   * What the repository `owner/repo` depends on, for its own dashboard (FR-DEP-09), as
+   * `repositoryDependencies` tells it, but of any repository that the viewer may see.
+   */
+  dependencies(owner: string, repo: string): Observable<RepositoryDependencies | undefined> {
+    return this.part<RepositoryDependenciesAnswer | null>(owner, repo, 'dependencies').pipe(
+      map(dependenciesOf),
     );
   }
 
@@ -1349,22 +1343,12 @@ export class Resources {
   advisories(org: string, repositories: number): Observable<Advisories> {
     return this.http
       .get<AdvisoriesAnswer>(`${organizationUrl(org)}/advisories`, { params: { repositories } })
-      .pipe(
-        map(({ repositories, advisories, unchecked }) => ({
-          repositories,
-          advisories: advisories.map(({ ecosystem, name, version, ...advisory }) => ({
-            ecosystem,
-            name,
-            version,
-            id: advisory.id ?? '',
-            severity: SEVERITIES.find((severity) => severity === advisory.severity) ?? 'unknown',
-            summary: advisory.summary || undefined,
-            url: link(advisory.url, ['https:']),
-            patched: advisory.patched || undefined,
-          })),
-          unchecked,
-        })),
-      );
+      .pipe(map(advisoriesOf));
+  }
+
+  /** The security advisories of the packages of the repository `owner/repo`, once read. */
+  repositoryAdvisories(owner: string, repo: string): Observable<Advisories> {
+    return this.part<AdvisoriesAnswer>(owner, repo, 'advisories').pipe(map(advisoriesOf));
   }
 
   /**
@@ -1416,6 +1400,42 @@ export class Resources {
       }),
     );
   }
+}
+
+/** What a repository depends on, as the server's `answer` tells, which a visitor may get none of. */
+function dependenciesOf(
+  answer: RepositoryDependenciesAnswer | null,
+): RepositoryDependencies | undefined {
+  return answer === null
+    ? undefined
+    : {
+        available: answer.available === true,
+        packages: answer.packages.map((dependency) => ({
+          ecosystem: dependency.ecosystem,
+          name: dependency.name,
+          version: dependency.version ?? undefined,
+          license: dependency.license ?? undefined,
+          direct: dependency.direct ?? undefined,
+          checkable: dependency.checkable === true,
+        })),
+      };
+}
+
+function advisoriesOf({ repositories, advisories, unchecked }: AdvisoriesAnswer): Advisories {
+  return {
+    repositories,
+    advisories: advisories.map(({ ecosystem, name, version, ...advisory }) => ({
+      ecosystem,
+      name,
+      version,
+      id: advisory.id ?? '',
+      severity: SEVERITIES.find((severity) => severity === advisory.severity) ?? 'unknown',
+      summary: advisory.summary || undefined,
+      url: link(advisory.url, ['https:']),
+      patched: advisory.patched || undefined,
+    })),
+    unchecked,
+  };
 }
 
 /** The severities that GitHub gives advisories, the most severe first. */

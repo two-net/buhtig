@@ -17,9 +17,10 @@ import { TipHost } from '../tip/tip';
 import { RepositoryReview } from '../review/review';
 import { RepositoryFingerprint } from '../fingerprint/fingerprint';
 import { BACK_TO_HIGHLIGHTS, REVIEW_FAILED } from '../highlights/messages';
-import { LOADING } from '../widget/messages';
+import { FAILED, LOADING } from '../widget/messages';
 import { RepositoryActivityTab } from '../repository/activity-tab';
 import { RepositoryContributorsTab } from '../repository/contributors';
+import { RepositoryDependenciesTab } from '../repository/dependencies';
 import { RepositoryHead } from '../repository/head';
 import { RepositoryHighlightsTab } from '../repository/highlights';
 import { RepositoryIssuesTab } from '../repository/issues';
@@ -40,8 +41,8 @@ import { FINGERPRINT_FAILED } from './messages';
 /**
  * A repository's dashboard, at `/{owner}/{repo}` and its tabs below (FR-NAV-01): the header with
  * the search box filled in with the repository (UI-03), and its tabs, Overview, Activity,
- * Highlights, Issues, Pull requests, Contributors and Releases, each with how many items it has.
- * Then the repository's head (FR-REPO-01), when its data was fetched (FR-DATA-06), and the tab's
+ * Highlights, Issues, Pull requests, Contributors, Releases and Dependencies, each with how many
+ * items it has, where that is known from the start. Then the repository's head (FR-REPO-01), when its data was fetched (FR-DATA-06), and the tab's
  * widgets.
  * Each part of the repository loads once, as the first tab that shows it asks for it, so that
  * moving between tabs is instant.
@@ -62,6 +63,7 @@ import { FINGERPRINT_FAILED } from './messages';
     Notices,
     RepositoryActivityTab,
     RepositoryContributorsTab,
+    RepositoryDependenciesTab,
     RepositoryHead,
     RepositoryHighlightsTab,
     RepositoryIssuesTab,
@@ -124,6 +126,7 @@ export class RepositoryDashboard implements RepositoryData {
   readonly releases = this.part((owner, repo) => this.resources.releases(owner, repo));
   readonly highlights = this.part((owner, repo) => this.resources.highlights(owner, repo));
   readonly committers = this.part((owner, repo) => this.resources.committers(owner, repo));
+  readonly dependencies = this.part((owner, repo) => this.resources.dependencies(owner, repo));
   private readonly hoursPart = this.part((owner, repo) => this.resources.hours(owner, repo));
   private readonly heldHoursPart = this.part((owner, repo) =>
     this.resources.heldHours(owner, repo),
@@ -208,6 +211,7 @@ export class RepositoryDashboard implements RepositoryData {
   }
 
   protected readonly BACK_TO_HIGHLIGHTS = BACK_TO_HIGHLIGHTS;
+  protected readonly FAILED = FAILED;
   protected readonly LOADING = LOADING;
   protected readonly REVIEW_FAILED = REVIEW_FAILED;
   protected readonly FINGERPRINT_FAILED = FINGERPRINT_FAILED;

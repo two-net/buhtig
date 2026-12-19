@@ -118,6 +118,16 @@ export class DemoResources implements Pick<Resources, keyof Resources> {
     return this.part(org, repo, ({ dependencies }) => dependencies);
   }
 
+  dependencies(owner: string, repo: string): Observable<RepositoryDependencies> {
+    return this.part(owner, repo, ({ dependencies }) => dependencies);
+  }
+
+  repositoryAdvisories(owner: string, repo: string): Observable<Advisories> {
+    return this.part(owner, repo, ({ listed, dependencies }) =>
+      sampleAdvisories([{ name: listed.name, packages: dependencies.packages }]),
+    );
+  }
+
   advisories(org: string, repositories: number): Observable<Advisories> {
     return this.whole(org, (world) =>
       sampleAdvisories(

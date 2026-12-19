@@ -1,31 +1,49 @@
 import { exactNumber } from '../format/format';
-import { PackageRow, VersionRow } from './dependencies-list';
-import {
-  ANY_VERSION,
-  SEVERITY,
-  directness,
-  ecosystemName,
-  versionCheck,
-} from './dependencies-messages';
+import { PackageRow, VersionRow } from './list';
+import { ANY_VERSION, SEVERITY, directness, ecosystemName, versionCheck } from './messages';
 
-// The files that the Dependencies tab downloads (FR-DEP-08), written in the browser from what it
+// The files that the Dependencies tabs download (FR-DEP-08), written in the browser from what it
 // has read, so that the server is asked for nothing.
 
-/** What a file covers, which it says. */
-export interface Coverage {
-  /** The organization's login. */
-  org: string;
-  /** How many repositories were read, and how many are active. */
-  read: number;
-  active: number;
-}
+/** What a file covers, which it says: some of an organization's repositories, or one. */
+export type Coverage =
+  | {
+      /** The organization's login. */
+      org: string;
+      /** How many repositories were read, and how many are active. */
+      read: number;
+      active: number;
+    }
+  | {
+      /** `owner/repo`. */
+      repository: string;
+    };
 
 /** How long a file's URL is kept, for the browser to have saved it by then. */
 const KEEP_MS = 60_000;
 
 /** The name of a file of `coverage`, which says what it covers, as a CSV has nowhere else to. */
-export function fileName({ org, read, active }: Coverage, extension: string): string {
-  return `${org}-dependencies-${read}-of-${active}-repositories.${extension}`;
+export function fileName(coverage: Coverage, extension: string): string {
+  const name = slug(coverage);
+  return 'repository' in coverage
+    ? `${name}.${extension}`
+    : `${name}-${coverage.read}-of-${coverage.active}-repositories.${extension}`;
+}
+
+/** What names the packages of `coverage` in a file's name and a URL. */
+function slug(coverage: Coverage): string {
+  const of = 'repository' in coverage ? coverage.repository.replace('/', '-') : coverage.org;
+  return `${of}-dependencies`;
+}
+
+/** What `coverage` is, in a sentence. Like the rest of the document, it is not translated. */
+function covered(coverage: Coverage): string {
+  const what =
+    'repository' in coverage
+      ? `the repository ${coverage.repository}, as GitHub's dependency graph tells it`
+      : `${exactNumber(coverage.read, 'en')} of ${exactNumber(coverage.active, 'en')} active ` +
+        `repositories of ${coverage.org}, as GitHub's dependency graph tells them`;
+  return `Covers ${what}.`;
 }
 
 /** Gives `text` to the browser to save as the file `name`. */
@@ -145,17 +163,16 @@ export function spdxOf(
     spdxVersion: 'SPDX-2.3',
     dataLicense: 'CC0-1.0',
     SPDXID: 'SPDXRef-DOCUMENT',
-    name: `${coverage.org} dependencies`,
-    documentNamespace: `https://spdx.org/spdxdocs/${encodeURIComponent(coverage.org)}-dependencies-${id}`,
+    name: `${'repository' in coverage ? coverage.repository : coverage.org} dependencies`,
+    documentNamespace: `https://spdx.org/spdxdocs/${encodeURIComponent(slug(coverage))}-${id}`,
     creationInfo: {
       // SPDX's times have no fractions of a second.
       created: now.toISOString().replace(/\.\d+Z$/, 'Z'),
       creators: ['Tool: BuhTig'],
     },
     comment:
-      `Covers ${exactNumber(coverage.read, 'en')} of ${exactNumber(coverage.active, 'en')} active ` +
-      `repositories of ${coverage.org}, as GitHub's dependency graph tells them. Advisories are ` +
-      "GitHub's reviewed ones, without malware. A package without any is not known to be safe.",
+      `${covered(coverage)} Advisories are GitHub's reviewed ones, without malware. ` +
+      'A package without any is not known to be safe.',
     packages: [
       ...described.map(({ id, name }) => ({
         SPDXID: id,

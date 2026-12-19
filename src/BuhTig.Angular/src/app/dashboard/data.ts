@@ -19,6 +19,7 @@ import {
   OrganizationStats,
   Releases,
   Repository,
+  RepositoryDependencies,
   Stats,
   TopRepository,
   YearCount,
@@ -49,6 +50,8 @@ export abstract class RepositoryData {
    * asks GitHub for nothing (FR-ARCH-05); once `hours` is asked for in the dashboard, that.
    */
   abstract readonly heldHours: () => Loader<Hours | undefined>;
+  /** The packages that it depends on, `undefined` for a visitor when no one has read them. */
+  abstract readonly dependencies: () => Loader<RepositoryDependencies | undefined>;
 }
 
 /** What an organization's dashboard knows of it, for its tabs, as `RepositoryData` does. */

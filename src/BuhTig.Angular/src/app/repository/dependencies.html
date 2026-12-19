@@ -1,0 +1,62 @@
+<app-widget
+  [heading]="DEPENDENCIES"
+  [empty]="nothing()"
+  emptyIcon="package"
+  [summary]="rows().length > 0 ? OF_REPOSITORY : undefined"
+  [flush]="rows().length > 0"
+>
+  <ng-template [appLoaded]="report" let-found>
+    @if (found) {
+      <dl class="stats hl-tiles four">
+        <div class="stat">
+          <dt><app-icon name="package" />{{ PACKAGES }}</dt>
+          <dd class="val">{{ exactNumber(rows().length) }}</dd>
+          <dd class="sub">{{ ACROSS_VERSIONS }}</dd>
+        </div>
+        <div class="stat">
+          <dt><app-icon name="link" />{{ DIRECT_DEPENDENCIES }}</dt>
+          <dd class="val">{{ direct() > 0 || indirect() > 0 ? exactNumber(direct()) : '–' }}</dd>
+          <dd class="sub">{{ notDirect(indirect(), rows().length - direct() - indirect()) }}</dd>
+        </div>
+        <div class="stat">
+          <dt><app-icon name="alert" />{{ VULNERABLE }}</dt>
+          <dd class="val">{{ checks().known ? exactNumber(vulnerable()) : '–' }}</dd>
+          <dd class="sub">{{ checks().checking ? CHECKING : FROM_ADVISORIES }}</dd>
+        </div>
+        <div class="stat">
+          <dt><app-icon name="question" />{{ NOT_CHECKED_VERSIONS }}</dt>
+          <dd class="val">{{ checks().checking ? '–' : exactNumber(unchecked()) }}</dd>
+          <dd class="sub">{{ checks().checking ? CHECKING : RANGES }}</dd>
+        </div>
+      </dl>
+      <div class="about">
+        <p #progress class="progress" tabindex="-1" role="status">{{ status() }}</p>
+        <div class="actions">
+          <app-package-downloads
+            [rows]="rows()"
+            [covers]="{ repository: data.name() }"
+            [ready]="!checks().checking"
+          />
+        </div>
+        <p class="count-note">{{ ABOUT_DOWNLOADS }}</p>
+        @if (checks().failed) {
+          <div class="notice warn">
+            <app-icon name="alert" />
+            <p class="grow">{{ COULD_NOT_CHECK }}</p>
+            <button type="button" class="btn sm" (click)="checkAgain()">{{ TRY_AGAIN }}</button>
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="notice sign-in">
+        <app-icon name="info" />
+        <p class="grow">{{ SIGN_IN_TO_READ_IT }}</p>
+        <a class="btn sm" [href]="signIn()">{{ SIGN_IN }}</a>
+      </div>
+    }
+  </ng-template>
+</app-widget>
+
+@if (rows().length > 0) {
+  <app-package-list [packages]="packages" [checking]="checks().checking" [usedBy]="false" />
+}

@@ -55,6 +55,7 @@ describe('KeyList (FR-KEY-04)', () => {
           ['g p', 'Pull requests'],
           ['g c', 'Contributors'],
           ['g r', 'Releases'],
+          ['g d', 'Dependencies'],
         ],
       ],
       [

@@ -177,6 +177,7 @@ describe('routes', () => {
       ['/vercel/next.js/pulls', 'pulls', 'Pull requests'],
       ['/vercel/next.js/graphs/contributors', 'contributors', 'Contributors'],
       ['/vercel/next.js/releases', 'releases', 'Releases'],
+      ['/vercel/next.js/network/dependencies', 'dependencies', 'Dependencies'],
     ]) {
       await harness.navigateByUrl(path);
       const shownDashboard = dashboard(harness) as RepositoryDashboard;

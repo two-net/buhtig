@@ -550,6 +550,52 @@ describe('Resources', () => {
     expect(computing.error).toBeInstanceOf(Computing);
   });
 
+  describe("a repository's dependencies (FR-DEP-09)", () => {
+    const dependencies = () => outcome(resources.dependencies('acme', 'widget'));
+
+    it('are what the report tells, with what it does not left out', () => {
+      const seen = dependencies();
+      const told = { ecosystem: 'cargo', name: 'serde', checkable: false };
+      http.expectOne(`${WIDGET}/dependencies`).flush({
+        available: true,
+        packages: [{ ...told, version: null, license: null, direct: null }],
+      });
+      expect(seen.value).toEqual({
+        available: true,
+        packages: [{ ...told, version: undefined, license: undefined, direct: undefined }],
+      });
+    });
+
+    it('are none for a visitor when no one has read them, and wait for a report', () => {
+      const unread = dependencies();
+      http
+        .expectOne(`${WIDGET}/dependencies`)
+        .flush(null, { status: 204, statusText: 'No Content' });
+      expect(unread).toEqual({ value: undefined });
+      const waiting = dependencies();
+      http.expectOne(`${WIDGET}/dependencies`).flush(null, { status: 202, statusText: 'Accepted' });
+      expect(waiting.error).toBeInstanceOf(Computing);
+    });
+
+    it('have advisories, linked to over HTTPS alone', () => {
+      const seen = outcome(resources.repositoryAdvisories('acme', 'widget'));
+      const lodash = { ecosystem: 'npm', name: 'lodash', version: '4.17.15', id: 'GHSA-1' };
+      http.expectOne(`${WIDGET}/advisories`).flush({
+        repositories: ['widget'],
+        advisories: [
+          { ...lodash, severity: 'odd', summary: '', url: 'javascript:1', patched: null },
+        ],
+        unchecked: [],
+      });
+      const none = { summary: undefined, url: undefined, patched: undefined };
+      expect(seen.value).toEqual({
+        repositories: ['widget'],
+        advisories: [{ ...lodash, severity: 'unknown', ...none }],
+        unchecked: [],
+      });
+    });
+  });
+
   describe('Highlights (FR-HIGH-08)', () => {
     it('fail with Computing while GitHub computes them, each part apart (FR-REPO-10)', () => {
       const parts: [Observable<unknown>, string][] = [

@@ -9,7 +9,7 @@ import {
   knownOf,
   licensesOf,
   packagesOf,
-} from './dependencies-list';
+} from './list';
 
 const dependency = (name: string, version: string | undefined, more: Partial<Dependency> = {}) => ({
   ecosystem: 'npm',

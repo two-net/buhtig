@@ -1,6 +1,6 @@
 import { Advisory, Dependency } from '../dashboard/resources';
-import { csvOf, documentId, fileName, packageUrl, spdxOf } from './dependencies-export';
-import { ReadRepository, knownOf, packagesOf } from './dependencies-list';
+import { csvOf, documentId, fileName, packageUrl, spdxOf } from './export';
+import { ReadRepository, knownOf, packagesOf } from './list';
 
 const dependency = (
   ecosystem: string,
@@ -62,6 +62,17 @@ const COVERAGE = { org: 'acme', read: 2, active: 1_280 };
 describe('The downloads of the Dependencies tab (FR-DEP-08)', () => {
   it('say how many repositories they cover in their names', () => {
     expect(fileName(COVERAGE, 'csv')).toBe('acme-dependencies-2-of-1280-repositories.csv');
+  });
+
+  it('are named after the one repository that they are of (FR-DEP-09)', () => {
+    const coverage = { repository: 'acme/widget' };
+    expect(fileName(coverage, 'spdx.json')).toBe('acme-widget-dependencies.spdx.json');
+    const document = JSON.parse(spdxOf(ROWS, coverage, new Date(0), 'abc'));
+    expect(document.name).toBe('acme/widget dependencies');
+    expect(document.documentNamespace).toBe(
+      'https://spdx.org/spdxdocs/acme-widget-dependencies-abc',
+    );
+    expect(document.comment).toContain('Covers the repository acme/widget, as');
   });
 
   it('write package URLs as each ecosystem does', () => {

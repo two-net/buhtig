@@ -87,6 +87,15 @@
             @case ('releases') {
               <app-repository-releases-tab />
             }
+            @case ('dependencies') {
+              @defer (on immediate) {
+                <app-repository-dependencies-tab />
+              } @placeholder {
+                <p class="sr" role="status">{{ LOADING }}</p>
+              } @error {
+                <p class="pad" role="alert">{{ FAILED }}</p>
+              }
+            }
             @default {
               <app-repository-overview />
             }

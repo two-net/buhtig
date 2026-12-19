@@ -32,7 +32,7 @@ import {
   shownOf,
   signInToRead,
   truncated,
-} from './dependencies-messages';
+} from '../dependencies/messages';
 
 const sourcesOf = (count: number, more: Partial<DependencySources> = {}): DependencySources => ({
   repositories: Array.from({ length: count }, (_, index) => ({

@@ -58,6 +58,8 @@ describe('DemoResources (FR-DEMO-03)', () => {
       firstValueFrom(resources.members('acme')),
       firstValueFrom(resources.dependencySources('acme')),
       firstValueFrom(resources.repositoryDependencies('acme', 'rocket')),
+      firstValueFrom(resources.dependencies('acme', 'rocket')),
+      firstValueFrom(resources.repositoryAdvisories('acme', 'rocket')),
       firstValueFrom(resources.advisories('acme', 25)),
       firstValueFrom(resources.languages('acme', 'rocket')),
       firstValueFrom(resources.contributors('acme', 'rocket')),

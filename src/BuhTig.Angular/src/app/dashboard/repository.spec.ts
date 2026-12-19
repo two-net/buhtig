@@ -228,6 +228,7 @@ describe('RepositoryDashboard', () => {
       ['Pull requests', '/acme/widget/pulls'],
       ['Contributors', '/acme/widget/graphs/contributors'],
       ['Releases', '/acme/widget/releases'],
+      ['Dependencies', '/acme/widget/network/dependencies'],
     ]);
     expect(tabs().map((tab) => tab.getAttribute('aria-current'))).toEqual([
       null,
@@ -236,6 +237,7 @@ describe('RepositoryDashboard', () => {
       null,
       null,
       'page',
+      null,
       null,
     ]);
   });
@@ -258,6 +260,7 @@ describe('RepositoryDashboard', () => {
       'Pull requests 3',
       'Contributors 345',
       'Releases 42',
+      'Dependencies',
     ]);
   });
 
@@ -295,6 +298,8 @@ describe('RepositoryDashboard', () => {
       '/acme/widget/pulls': ['app-repository-issues-tab', 'issues'],
       '/acme/widget/graphs/contributors': ['app-repository-contributors-tab'],
       '/acme/widget/releases': ['app-repository-releases-tab'],
+      // Its report only as its own tab opens, and what is known of the packages after it.
+      '/acme/widget/network/dependencies': ['app-repository-dependencies-tab', 'dependencies'],
       // What the dashboard reads, and the punch card, as Highlights do (FR-FING-03).
       '/acme/widget/fingerprint': [
         'app-repository-fingerprint',
@@ -513,7 +518,7 @@ describe('RepositoryDashboard', () => {
     await harness.fixture.whenStable();
     expect(page().querySelector('app-failure')).toBeNull();
     expect(page().querySelector('app-repository-head')).not.toBeNull();
-    expect(tabs()).toHaveLength(7);
+    expect(tabs()).toHaveLength(8);
   });
 
   it("says when BuhTig can't reach its database, or visitors may fetch no more", async () => {

@@ -294,6 +294,14 @@ pub fn router(
             get(repositories::hours).with_state(cache.clone()),
         )
         .route(
+            "/-/api/repositories/{owner}/{repo}/dependencies",
+            get(dependencies::repository_packages).with_state(cache.clone()),
+        )
+        .route(
+            "/-/api/repositories/{owner}/{repo}/advisories",
+            get(dependencies::repository_advisories).with_state(cache.clone()),
+        )
+        .route(
             "/-/api/repositories/{owner}/{repo}/refresh",
             post(repositories::refresh).with_state(cache.clone()),
         )

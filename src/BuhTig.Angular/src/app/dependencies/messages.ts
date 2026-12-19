@@ -1,10 +1,10 @@
-// What an organization's Dependencies tab says, kept apart from its logic so that it can be
-// translated (NFR-UX-07).
+// What the Dependencies tabs of a repository and an organization say, kept apart from their logic
+// so that it can be translated (NFR-UX-07).
 
 import { Severity } from '../dashboard/resources';
 import { exactNumber, list } from '../format/format';
-import { LicenseCount, NO_LICENSE, PackageRow, VersionRow } from './dependencies-list';
-import { repositoryCount } from './messages';
+import { repositoryCount } from '../organization/messages';
+import { LicenseCount, NO_LICENSE, PackageRow, VersionRow } from './list';
 
 export const DEPENDENCIES = 'Dependencies';
 export const PACKAGES = 'Packages';
@@ -87,6 +87,40 @@ export function couldNotRead(names: string[]): string {
 export const COULD_NOT_CHECK =
   "BuhTig couldn't check for vulnerabilities, so none of these versions are checked.";
 export const TRY_AGAIN = 'Try again';
+
+/** A repository's own tab (FR-DEP-09). */
+export const OF_REPOSITORY =
+  "The packages that GitHub's dependency graph lists for this repository.";
+export const DIRECT_DEPENDENCIES = 'Direct dependencies';
+export const NO_DEPENDENCIES = "GitHub's dependency graph lists no packages for this repository.";
+export const NO_REPORT =
+  'GitHub gave no dependency report for this repository. Its dependency graph may be off, or not yours to see.';
+export const SIGN_IN_TO_READ_IT =
+  "No one has read this repository's dependencies here lately. Sign in to have BuhTig read them from GitHub.";
+
+/** FR-DEP-02: how many packages others bring in, and of how many the report does not tell. */
+export function notDirect(indirect: number, unstated: number): string {
+  if (indirect === 0 && unstated > 0) {
+    return `${exactNumber(unstated)} not stated`;
+  }
+  const others = `${exactNumber(indirect)} indirect`;
+  return unstated > 0 ? `${others}, ${exactNumber(unstated)} not stated` : others;
+}
+
+/** What is announced as a repository's packages are looked up. */
+export function lookingUp(packages: number): string {
+  return `Looking ${packageCount(packages)} up in GitHub's advisories…`;
+}
+/** What it came to, `vulnerable` being `undefined` when none could be. */
+export function lookedUp(
+  packages: number,
+  vulnerable: number | undefined,
+  unchecked: number,
+): string {
+  const found =
+    vulnerable === undefined ? '' : `, ${exactNumber(vulnerable)} with known vulnerabilities`;
+  return `${packageCount(packages)}${found}.${unchecked > 0 ? ` ${notChecked(unchecked)}.` : ''}`;
+}
 
 /** FR-DEP-07: what the vulnerabilities shown do and don't tell. */
 export const ABOUT_CHECKS =

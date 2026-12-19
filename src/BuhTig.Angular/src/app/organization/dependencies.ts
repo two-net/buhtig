@@ -1,4 +1,3 @@
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -6,118 +5,62 @@ import {
   computed,
   effect,
   inject,
-  linkedSignal,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
-import { Subject, map, of, scan, switchMap, takeUntil } from 'rxjs';
-import { Bar, BarChart } from '../chart/hbars';
-import { ChartTable } from '../chart/table';
+import { Router } from '@angular/router';
+import { Subject, of, scan, switchMap, takeUntil } from 'rxjs';
 import { OrganizationData } from '../dashboard/data';
-import { dashboardLinks } from '../dashboard/links';
 import { DependencySources, RepositoryDependencies, Resources } from '../dashboard/resources';
-import { Clock } from '../format/clock';
-import { exactNumber } from '../format/format';
-import { Icon } from '../icon/icon';
-import { Motion } from '../motion/motion';
-import { signInUrl } from '../session/session';
-import { Load, Loader, emptyWhen, loading } from '../widget/load';
-import { pagesAround } from '../widget/pages';
-import { Loaded, Widget } from '../widget/widget';
-import { Coverage, csvOf, documentId, fileName, save, spdxOf } from './dependencies-export';
+import { Checks, NOT_CHECKED_YET, checking } from '../dependencies/checks';
+import { PackageDownloads } from '../dependencies/downloads';
+import { Coverage } from '../dependencies/export';
 import {
-  Filter,
-  Known,
-  NO_FILTER,
-  NO_LICENSE,
-  PAGE_SIZE,
   PackageRow,
   ReadRepository,
-  affectedBy,
-  ecosystemsOf,
-  filtered,
   knownOf,
-  licensesOf,
   packagesOf,
-} from './dependencies-list';
+  uncheckedIn,
+  vulnerableIn,
+} from '../dependencies/list';
 import {
-  ABOUT_CHECKS,
   ABOUT_DOWNLOADS,
   ACROSS_VERSIONS,
-  ALL_ECOSYSTEMS,
-  ALL_LICENSES,
-  ANY_VERSION,
   CHECKING,
-  COLUMNS,
   COULD_NOT_CHECK,
   DEPENDENCIES,
-  DIRECT_ONLY,
-  DOWNLOAD_CSV,
-  DOWNLOAD_SPDX,
-  FIND_PACKAGE,
   FROM_ADVISORIES,
-  LICENSES,
-  LICENSES_HEADERS,
   NOT_CHECKED_VERSIONS,
-  NOT_STATED,
-  NO_MATCH,
-  NO_PACKAGES,
   NO_SOURCES,
-  OTHER_LICENSES,
   PACKAGES,
   RANGES,
   REPOSITORIES_READ,
-  SEVERITY,
   SIGN_IN,
   TRY_AGAIN,
   VULNERABLE,
-  VULNERABLE_ONLY,
-  affects,
-  checkText,
   couldNotRead,
   coverage,
-  directness,
-  ecosystemName,
-  licenseName,
-  licensesDescription,
-  moreAdvisories,
   noReport,
-  notChecked,
   ofActive,
-  packagesLabel,
   read,
   readMore,
   reading,
-  shownOf,
   signInToRead,
   truncated,
-  versionCount,
-} from './dependencies-messages';
-import { repositoryCount } from './messages';
-
-/** How many licenses the chart shows, before it puts the rest together. */
-const LICENSES_SHOWN = 8;
-
-/** How many versions and repositories a row lists before it folds them. */
-const FEW = 3;
+} from '../dependencies/messages';
+import { PackageList } from '../dependencies/packages';
+import { exactNumber } from '../format/format';
+import { Icon } from '../icon/icon';
+import { signInUrl } from '../session/session';
+import { Load, Loader, emptyWhen, loading } from '../widget/load';
+import { Loaded, Widget } from '../widget/widget';
 
 /** How a repository's packages load, `undefined` once a visitor is told that none are held. */
 type Read = Load<RepositoryDependencies | undefined>;
 
 type Source = DependencySources['repositories'][number];
-
-/** What is known of the vulnerabilities of the packages read, and whether that is all of it. */
-interface Checks {
-  known: Known | undefined;
-  /** Whether they are being looked up, or wait for repositories still being read. */
-  checking: boolean;
-  failed: boolean;
-}
-
-const NOT_CHECKED_YET: Checks = { known: undefined, checking: true, failed: false };
 
 /**
  * An organization's Dependencies tab (§4.27): the packages that its repositories depend on, with
@@ -132,99 +75,16 @@ const NOT_CHECKED_YET: Checks = { known: undefined, checking: true, failed: fals
  */
 @Component({
   selector: 'app-organization-dependencies-tab',
-  imports: [BarChart, Icon, Loaded, NgTemplateOutlet, RouterLink, Widget],
+  imports: [Icon, Loaded, PackageDownloads, PackageList, Widget],
   templateUrl: './dependencies.html',
-  styles: `
-    :host {
-      display: grid;
-      gap: 16px;
-    }
-    .about {
-      padding: 12px 16px 16px;
-      border-top: 1px solid var(--border-muted);
-    }
-    .progress:focus {
-      outline: none;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 12px;
-    }
-    .actions:empty {
-      display: none;
-    }
-    .about-checks {
-      margin-bottom: 16px;
-      color: var(--fg-muted);
-      font-size: 12px;
-    }
-    .only {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      white-space: nowrap;
-    }
-    .tbl-wrap {
-      margin-top: 12px;
-    }
-    .tbl td,
-    .tbl tbody th {
-      border-bottom-color: var(--border-muted);
-      vertical-align: top;
-    }
-    .name {
-      display: block;
-      min-width: 12ch;
-      font-weight: 600;
-      overflow-wrap: anywhere;
-    }
-    .sub {
-      display: block;
-      color: var(--fg-muted);
-      font-size: 12px;
-    }
-    .stat .sub {
-      white-space: normal;
-    }
-    .nowrap {
-      white-space: nowrap;
-    }
-    .flaws {
-      min-width: 24ch;
-    }
-    .label.danger {
-      border-color: var(--fg-danger);
-      color: var(--fg-danger);
-    }
-    .plain {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    .plain li {
-      overflow-wrap: anywhere;
-    }
-    summary {
-      cursor: pointer;
-      white-space: nowrap;
-    }
-  `,
+  styleUrl: '../dependencies/tab.css',
 })
 export class OrganizationDependenciesTab {
   protected readonly data = inject(OrganizationData);
   private readonly resources = inject(Resources);
-  private readonly clock = inject(Clock);
-  private readonly document = inject(DOCUMENT);
-  private readonly motion = inject(Motion);
   private readonly router = inject(Router);
 
   private readonly progress = viewChild<ElementRef<HTMLElement>>('progress');
-  private readonly top = viewChild<ElementRef<HTMLElement>>('top');
-
-  /** Where its links lead: to GitHub's dashboards, or the demo's (FR-DEMO-02). */
-  protected readonly links = dashboardLinks();
 
   protected readonly sources = emptyWhen(
     this.data.dependencies(),
@@ -292,21 +152,8 @@ export class OrganizationDependenciesTab {
         if (repositories.length === 0) {
           return of<Partial<Checks>>({ checking: false, failed: false });
         }
-        return loading(this.resources.advisories(this.data.login(), count)).pipe(
-          map((state): Partial<Checks> => {
-            switch (state.status) {
-              case 'ready':
-                return {
-                  known: knownOf(state.data, repositories),
-                  checking: false,
-                  failed: false,
-                };
-              case 'error':
-                return { checking: false, failed: true };
-              default:
-                return { checking: true, failed: false };
-            }
-          }),
+        return checking(this.resources.advisories(this.data.login(), count), (advisories) =>
+          knownOf(advisories, repositories),
         );
       }),
       scan(
@@ -324,12 +171,8 @@ export class OrganizationDependenciesTab {
   protected readonly rows = computed(() =>
     packagesOf(this.read(), this.checks().known, this.checking()),
   );
-  protected readonly vulnerable = computed(
-    () => this.rows().filter(({ advisories }) => advisories.length > 0).length,
-  );
-  protected readonly unchecked = computed(() =>
-    this.rows().reduce((total, { unchecked }) => total + unchecked, 0),
-  );
+  protected readonly vulnerable = computed(() => vulnerableIn(this.rows()));
+  protected readonly unchecked = computed(() => uncheckedIn(this.rows()));
   /** Whether nothing more is on its way, so that a file holds all that was asked for. */
   protected readonly complete = computed(() => this.settled() && !this.checking());
 
@@ -359,62 +202,12 @@ export class OrganizationDependenciesTab {
       : reading(this.done(), this.reads().size),
   );
 
-  protected readonly licenses = computed(() => licensesOf(this.rows()));
-  protected readonly licensesSummary = computed(() => {
-    const licenses = this.licenses();
-    return licenses.length > 0 ? licensesDescription(licenses, this.rows().length) : '';
-  });
-  protected readonly licensesTable = computed((): ChartTable => ({
-    headers: LICENSES_HEADERS,
-    rows: this.licenses().map(({ license, packages }) => ({
-      label: licenseName(license),
-      value: exactNumber(packages),
-    })),
+  /** What the downloads hold, which they say. */
+  protected readonly covered = computed((): Coverage => ({
+    org: this.data.login(),
+    read: this.read().length,
+    active: this.active().length,
   }));
-  protected readonly licenseBars = computed((): Bar[] => {
-    const stated = this.licenses().filter(({ license }) => license !== NO_LICENSE);
-    const none = this.licenses().filter(({ license }) => license === NO_LICENSE);
-    // As one more bar takes no more room than "Other licenses" would.
-    const shown = stated.length > LICENSES_SHOWN + 1 ? LICENSES_SHOWN : stated.length;
-    const others = stated.slice(shown).reduce((total, { packages }) => total + packages, 0);
-    const color = 'var(--s-other)';
-    return [
-      ...stated
-        .slice(0, shown)
-        .map(({ license, packages }) => ({ label: license, value: packages })),
-      ...(others > 0 ? [{ label: OTHER_LICENSES, value: others, color }] : []),
-      ...none.map(({ packages }) => ({ label: NOT_STATED, value: packages, color })),
-    ];
-  });
-
-  protected readonly ecosystems = computed(() => ecosystemsOf(this.rows()));
-
-  /** What the user filters by. */
-  private readonly chosen = signal<Filter>(NO_FILTER);
-  /** That, without what none of the packages has any more, as after a refresh. */
-  protected readonly filter = computed((): Filter => {
-    const { ecosystem, license, ...filter } = this.chosen();
-    return {
-      ...filter,
-      ecosystem: this.ecosystems().find((one) => one === ecosystem),
-      license: this.licenses().find((one) => one.license === license)?.license,
-    };
-  });
-  private readonly matching = computed(() => filtered(this.rows(), this.filter()));
-  /** The page that the user goes to, from the first again as they filter. */
-  private readonly index = linkedSignal({ source: this.chosen, computation: () => 0 });
-  protected readonly page = computed(() => {
-    const rows = this.matching();
-    const count = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-    const index = Math.min(this.index(), count - 1);
-    return { rows: rows.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE), index, count };
-  });
-  protected readonly pages = computed(() => pagesAround(this.page().index, this.page().count));
-  protected readonly shownNow = computed(() =>
-    this.matching().length > 0
-      ? shownOf(this.matching().length, this.page().index + 1, this.page().count)
-      : '',
-  );
 
   constructor() {
     // Anew for each list of the repositories, as when the dashboard is refreshed.
@@ -455,45 +248,9 @@ export class OrganizationDependenciesTab {
     this.progress()?.nativeElement.focus();
   }
 
-  protected change(change: Partial<Filter>): void {
-    this.chosen.update((filter) => ({ ...filter, ...change }));
-  }
-
-  /** Shows the page at `index`, from the top of the list. */
-  protected go(index: number): void {
-    this.index.set(index);
-    this.top()?.nativeElement.scrollIntoView({
-      block: 'start',
-      behavior: this.motion.full() ? 'smooth' : 'auto',
-    });
-  }
-
-  protected downloadCsv(): void {
-    if (this.complete()) {
-      const name = fileName(this.covered(), 'csv');
-      save(this.document, csvOf(this.rows()), 'text/csv;charset=utf-8', name);
-    }
-  }
-
-  protected downloadSpdx(): void {
-    if (this.complete()) {
-      const covered = this.covered();
-      const made = spdxOf(this.rows(), covered, new Date(this.clock.now()), documentId());
-      save(this.document, made, 'application/json', fileName(covered, 'spdx.json'));
-    }
-  }
-
   /** Where signing in starts, to come back to the tab (FR-AUTH-05). */
   protected signIn(): string {
     return signInUrl(this.router.url);
-  }
-
-  private covered(): Coverage {
-    return {
-      org: this.data.login(),
-      read: this.read().length,
-      active: this.active().length,
-    };
   }
 
   /** Reads the packages of `repositories`, each on its own. */
@@ -514,52 +271,25 @@ export class OrganizationDependenciesTab {
     return [...this.reads()].flatMap(([{ name }, state]) => (such(state) ? [name] : []));
   }
 
-  protected readonly affectedBy = affectedBy;
-  protected readonly affects = affects;
-  protected readonly checkText = checkText;
   protected readonly couldNotRead = couldNotRead;
-  protected readonly directness = directness;
-  protected readonly ecosystemName = ecosystemName;
   protected readonly exactNumber = (value: number) => exactNumber(value);
-  protected readonly licenseName = licenseName;
-  protected readonly moreAdvisories = moreAdvisories;
   protected readonly noReport = noReport;
-  protected readonly notChecked = notChecked;
   protected readonly ofActive = ofActive;
-  protected readonly packagesLabel = packagesLabel;
   protected readonly readMore = readMore;
-  protected readonly repositoryCount = repositoryCount;
   protected readonly signInToRead = signInToRead;
   protected readonly truncated = truncated;
-  protected readonly versionCount = versionCount;
-  protected readonly ABOUT_CHECKS = ABOUT_CHECKS;
   protected readonly ABOUT_DOWNLOADS = ABOUT_DOWNLOADS;
   protected readonly ACROSS_VERSIONS = ACROSS_VERSIONS;
-  protected readonly ALL_ECOSYSTEMS = ALL_ECOSYSTEMS;
-  protected readonly ALL_LICENSES = ALL_LICENSES;
-  protected readonly ANY_VERSION = ANY_VERSION;
   protected readonly CHECKING = CHECKING;
-  protected readonly COLUMNS = COLUMNS;
   protected readonly COULD_NOT_CHECK = COULD_NOT_CHECK;
   protected readonly DEPENDENCIES = DEPENDENCIES;
-  protected readonly DIRECT_ONLY = DIRECT_ONLY;
-  protected readonly DOWNLOAD_CSV = DOWNLOAD_CSV;
-  protected readonly DOWNLOAD_SPDX = DOWNLOAD_SPDX;
-  protected readonly FEW = FEW;
-  protected readonly FIND_PACKAGE = FIND_PACKAGE;
   protected readonly FROM_ADVISORIES = FROM_ADVISORIES;
-  protected readonly LICENSES = LICENSES;
   protected readonly NOT_CHECKED_VERSIONS = NOT_CHECKED_VERSIONS;
-  protected readonly NOT_STATED = NOT_STATED;
-  protected readonly NO_MATCH = NO_MATCH;
-  protected readonly NO_PACKAGES = NO_PACKAGES;
   protected readonly NO_SOURCES = NO_SOURCES;
   protected readonly PACKAGES = PACKAGES;
   protected readonly RANGES = RANGES;
   protected readonly REPOSITORIES_READ = REPOSITORIES_READ;
-  protected readonly SEVERITY: Record<string, string> = SEVERITY;
   protected readonly SIGN_IN = SIGN_IN;
   protected readonly TRY_AGAIN = TRY_AGAIN;
   protected readonly VULNERABLE = VULNERABLE;
-  protected readonly VULNERABLE_ONLY = VULNERABLE_ONLY;
 }

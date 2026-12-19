@@ -1,11 +1,12 @@
-//! What an organization's software is built from (SRS §4.27): the packages that its
-//! repositories depend on, with their versions and licenses, whether each is depended on
-//! directly, and the security advisories known of them.
+//! What software is built from (SRS §4.27): the packages that a repository, or an
+//! organization's repositories, depend on, with their versions and licenses, whether each is
+//! depended on directly, and the security advisories known of them.
 //!
 //! The packages come from GitHub's dependency report of each repository, its software bill
-//! of materials, which GitHub makes on request ([`crate::github::Client::sbom`]). The
-//! repositories are read one by one, so that the tab fills in as their reports come, and one
-//! that fails keeps none of the others back. Reading them costs GitHub more than other tabs,
+//! of materials, which GitHub makes on request ([`crate::github::Client::sbom`]). An
+//! organization's repositories are read one by one, so that its tab fills in as their reports
+//! come, and one that fails keeps none of the others back. A repository's own tab reads the
+//! same report, which is cached once for both. Reading them costs GitHub more than other tabs,
 //! so only signed-in users have BuhTig ask for them (FR-DEP-04): a visitor sees what the
 //! shared cache holds.
 //!
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use sea_orm::entity::prelude::ChronoUtc;
+use sea_orm::entity::prelude::{ChronoUtc, DateTimeUtc};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -29,8 +30,10 @@ use tracing::error;
 use crate::accounts::is_account_name;
 use crate::cache::{self, Cache, Outcome, Shape, Viewer};
 use crate::github::{self, List};
-use crate::organizations::{READS_AT_ONCE, candidates, listed};
-use crate::repositories::{data, is_repository_name, page, path_under, respond, status, text};
+use crate::organizations::{READS_AT_ONCE, candidates, listed, time};
+use crate::repositories::{
+    data, is_repository_name, names, page, path_under, respond, status, text, under,
+};
 
 /// FR-DEP-01: the repositories whose packages are read at first, and more at a time.
 const REPOSITORIES: usize = 25;
@@ -143,16 +146,49 @@ pub async fn packages(
     else {
         return status(StatusCode::NOT_FOUND);
     };
-    let path = report_path(repository.full_name);
-    let report = if may_fetch(&viewer) {
+    let dashboard = format!("/{org}");
+    let pushed = Some(repository.pushed);
+    tell_packages(&cache, &viewer, &dashboard, repository.full_name, pushed).await
+}
+
+/// `/-/api/repositories/{owner}/{repo}/dependencies`: the packages that the repository depends
+/// on, as [`packages`] tells them, for its own dashboard (FR-DEP-09): so of any that the viewer
+/// may see, a fork's, an archived one's and a user's too.
+///
+/// Its statuses are those of [`packages`], and those of [`crate::repositories::summary`], since
+/// it reads the repository first.
+pub async fn repository_packages(
+    State(cache): State<Arc<Cache>>,
+    viewer: Viewer,
+    Path((owner, repo)): Path<(String, String)>,
+) -> Response {
+    let repository = match under(&cache, viewer, &owner, &repo).await {
+        Ok(repository) => repository,
+        Err(code) => return status(code),
+    };
+    tell_packages(
+        &cache,
+        &repository.viewer,
+        &repository.dashboard,
+        &repository.name,
+        time(&repository.data, "pushed_at"),
+    )
+    .await
+}
+
+/// What [`packages`] answers of the repository `name`, as GitHub spells it, last `pushed` to
+/// then, for `dashboard`.
+async fn tell_packages(
+    cache: &Cache,
+    viewer: &Viewer,
+    dashboard: &str,
+    name: &str,
+    pushed: Option<DateTimeUtc>,
+) -> Response {
+    let path = report_path(name);
+    let report = if may_fetch(viewer) {
         let report = cache
-            .get_report(
-                &viewer,
-                &format!("/{org}"),
-                &path,
-                PACKAGES,
-                Some(repository.pushed),
-            )
+            .get_report(viewer, dashboard, &path, PACKAGES, pushed)
             .await;
         if let Err(cache::Error::GitHub(
             github::Error::NotFound
@@ -167,7 +203,7 @@ pub async fn packages(
             Err(code) => return status(code),
         }
     } else {
-        match cache.stored_reports(&viewer, &[path], PACKAGES).await {
+        match cache.stored_reports(viewer, &[path], PACKAGES).await {
             Ok(mut stored) => match stored.pop().flatten() {
                 Some(report) => report,
                 None => return status(StatusCode::NO_CONTENT),
@@ -225,19 +261,47 @@ pub async fn advisories(
     };
     let mut candidates = candidates(&list, ChronoUtc::now());
     candidates.truncate(asked(query.as_deref()));
+    let names: Vec<&str> = candidates.iter().map(|one| one.full_name).collect();
+    tell_advisories(&cache, &viewer, &format!("/{org}"), &names).await
+}
+
+/// `/-/api/repositories/{owner}/{repo}/advisories`: the security advisories known of the
+/// packages of the repository, once [`repository_packages`] has read them, as [`advisories`]
+/// tells them, whose `repositories` then are it alone, or none if they were not read.
+///
+/// Its statuses are those of [`crate::repositories::summary`], and those that [`data`] tells
+/// when GitHub answered nothing at all.
+pub async fn repository_advisories(
+    State(cache): State<Arc<Cache>>,
+    viewer: Viewer,
+    Path((owner, repo)): Path<(String, String)>,
+) -> Response {
+    let repository = match under(&cache, viewer, &owner, &repo).await {
+        Ok(repository) => repository,
+        Err(code) => return status(code),
+    };
+    let (viewer, dashboard) = (&repository.viewer, &repository.dashboard);
+    tell_advisories(&cache, viewer, dashboard, &[&repository.name]).await
+}
+
+/// What [`advisories`] answers of the packages of the repositories `full_names`, as GitHub
+/// spells them `owner/repo`, for `dashboard`.
+async fn tell_advisories(
+    cache: &Arc<Cache>,
+    viewer: &Viewer,
+    dashboard: &str,
+    full_names: &[&str],
+) -> Response {
     let mut packages = BTreeSet::new();
     let mut repositories = Vec::new();
     // A few at a time, so that the reports of many repositories are never all in memory.
-    for candidates in candidates.chunks(REPOSITORIES) {
-        let paths: Vec<github::Path> = candidates
-            .iter()
-            .map(|candidate| report_path(candidate.full_name))
-            .collect();
-        match cache.stored_reports(&viewer, &paths, PACKAGES).await {
+    for full_names in full_names.chunks(REPOSITORIES) {
+        let paths: Vec<github::Path> = full_names.iter().map(|name| report_path(name)).collect();
+        match cache.stored_reports(viewer, &paths, PACKAGES).await {
             Ok(reports) => {
-                for (candidate, report) in candidates.iter().zip(reports) {
-                    if let Some(report) = report {
-                        repositories.push(candidate.name);
+                for (full_name, report) in full_names.iter().zip(reports) {
+                    if let (Some(report), Some((_, name))) = (report, names(full_name)) {
+                        repositories.push(name);
                         packages.extend(packages_in(&report.data).filter_map(Package::read));
                     }
                 }
@@ -245,7 +309,7 @@ pub async fn advisories(
             Err(error) => return unreadable(&error),
         }
     }
-    match check(&cache, &viewer, &format!("/{org}"), &subjects(packages)).await {
+    match check(cache, viewer, dashboard, &subjects(packages)).await {
         Ok(mut body) => {
             body["repositories"] = repositories.into();
             respond(body)
@@ -1138,6 +1202,15 @@ mod tests {
                 answer(201, &[], &json!({ "sbom_url": url }).to_string())
             };
             match url.path() {
+                // An archived one, which the organization's tab leaves out.
+                "/repos/acme/widget" | "/repos/ACME/Widget" => ok(&json!({
+                    "name": "widget", "full_name": "acme/widget", "pushed_at": pushed,
+                    "archived": true, "visibility": "public",
+                })
+                .to_string()),
+                "/repos/acme/hidden" => {
+                    ok(r#"{"name": "hidden", "full_name": "acme/hidden", "pushed_at": null}"#)
+                }
                 "/orgs/acme" => ok(r#"{"login": "acme", "type": "Organization"}"#),
                 "/orgs/acme/repos" => ok(&list),
                 "/repos/acme/widget/dependency-graph/sbom/generate-report" => start("widget"),
@@ -1286,6 +1359,98 @@ mod tests {
             );
         }
         assert_eq!(asked(&stub), 3);
+    }
+
+    async fn ask_repository(
+        cache: &Arc<Cache>,
+        viewer: Viewer,
+        owner: &str,
+        repo: &str,
+    ) -> (StatusCode, Value) {
+        let path = Path((owner.to_owned(), repo.to_owned()));
+        read_body(repository_packages(State(cache.clone()), viewer, path).await).await
+    }
+
+    async fn ask_repository_advisories(
+        cache: &Arc<Cache>,
+        viewer: Viewer,
+        repo: &str,
+    ) -> (StatusCode, Value) {
+        let path = Path(("acme".to_owned(), repo.to_owned()));
+        read_body(repository_advisories(State(cache.clone()), viewer, path).await).await
+    }
+
+    #[tokio::test]
+    async fn a_repository_and_its_organization_share_its_report_and_advisories() {
+        let stub = github();
+        let cache = cache(&stub).await;
+        let asked = |part: &str| stub.urls().iter().filter(|url| url.contains(part)).count();
+        // A visitor never has BuhTig ask for a report (FR-DEP-04).
+        assert_eq!(
+            ask_repository(&cache, visitor(), "acme", "widget").await,
+            (StatusCode::NO_CONTENT, Value::Null)
+        );
+        assert_eq!(
+            ask_repository_advisories(&cache, signed_in(), "widget").await,
+            (
+                StatusCode::OK,
+                json!({"repositories": [], "advisories": [], "unchecked": []})
+            ),
+            "nothing is read yet, so nothing is told to be without vulnerabilities"
+        );
+        assert_eq!(asked("sbom"), 0);
+
+        // By whatever letter case, it is read once, for both dashboards and for visitors.
+        let (code, body) = ask_repository(&cache, signed_in(), "ACME", "Widget").await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body["packages"].as_array().map(Vec::len), Some(4));
+        for viewer in [signed_in(), visitor()] {
+            assert_eq!(
+                ask_repository(&cache, viewer.clone(), "acme", "widget").await,
+                (StatusCode::OK, body.clone())
+            );
+            assert_eq!(
+                ask_packages(&cache, viewer, "widget").await,
+                (StatusCode::OK, body.clone())
+            );
+        }
+        assert_eq!(asked("sbom"), 1);
+
+        let (code, known) = ask_repository_advisories(&cache, signed_in(), "widget").await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(known["repositories"], json!(["widget"]));
+        assert_eq!(known["advisories"].as_array().map(Vec::len), Some(2));
+        assert_eq!(known["unchecked"], json!([]));
+        let requests = asked("/advisories");
+        assert_eq!(
+            ask_advisories(&cache, visitor()).await,
+            (StatusCode::OK, known)
+        );
+        assert_eq!(asked("/advisories"), requests);
+    }
+
+    #[tokio::test]
+    async fn a_repository_may_have_no_report_or_not_be_there() {
+        let cache = cache(&github()).await;
+        let none = json!({"available": false, "fetched_at": null, "packages": []});
+        for (repo, expected) in [
+            ("hidden", (StatusCode::OK, none)),
+            ("nowhere", (StatusCode::NOT_FOUND, Value::Null)),
+            ("not a name", (StatusCode::BAD_REQUEST, Value::Null)),
+        ] {
+            assert_eq!(
+                ask_repository(&cache, signed_in(), "acme", repo).await,
+                expected,
+                "{repo}"
+            );
+        }
+        for (repo, expected) in [
+            ("nowhere", StatusCode::NOT_FOUND),
+            ("not a name", StatusCode::BAD_REQUEST),
+        ] {
+            let (code, _) = ask_repository_advisories(&cache, signed_in(), repo).await;
+            assert_eq!(code, expected, "{repo}");
+        }
     }
 
     #[tokio::test]

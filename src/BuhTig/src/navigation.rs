@@ -2,8 +2,9 @@
 //! `/{owner}/{repo}` for a repository and `/{org}` for an organization (FR-NAV-01). Each of
 //! its tabs is a page of its own, at the path of GitHub's page about the same: a
 //! repository's `/{owner}/{repo}/activity`, `/pulse`, `/issues`, `/pulls`,
-//! `/graphs/contributors` and `/releases`, and an organization's `/orgs/{org}/insights`,
-//! `/orgs/{org}/repositories` and `/orgs/{org}/people`. Highlights are also told as a story,
+//! `/graphs/contributors`, `/releases` and `/network/dependencies`, and an organization's
+//! `/orgs/{org}/insights`, `/orgs/{org}/repositories`, `/orgs/{org}/people` and
+//! `/orgs/{org}/insights/dependencies`. Highlights are also told as a story,
 //! their year in review, a page of its own below theirs: `/{owner}/{repo}/pulse/review` and
 //! `/orgs/{org}/insights/review` (FR-HIGH-10). A repository's fingerprint, a picture drawn
 //! from its figures, is a page of BuhTig's own below it: `/{owner}/{repo}/fingerprint`
@@ -129,6 +130,8 @@ pub enum Tab {
     Contributors,
     /// A repository's releases.
     Releases,
+    /// The packages that a repository depends on (FR-DEP-09), at GitHub's dependency graph.
+    Dependencies,
     /// A repository's highlights told as a story, one figure at a time: their year in review
     /// (FR-HIGH-10), below them.
     HighlightsReview,
@@ -175,6 +178,7 @@ impl Tab {
             Tab::Pulls => "pulls",
             Tab::Contributors => "graphs/contributors",
             Tab::Releases => "releases",
+            Tab::Dependencies => "network/dependencies",
         };
         format!("{dashboard}/{beneath}")
     }
@@ -333,6 +337,13 @@ fn tab(segments: &[&str]) -> Tab {
     } else if is("fingerprint") {
         // A page of BuhTig's own, which GitHub has none of, and anything beneath it is.
         Tab::Fingerprint
+    } else if is("network")
+        && segments
+            .get(1)
+            .is_some_and(|page| page.eq_ignore_ascii_case("dependencies"))
+    {
+        // Of GitHub's network, the others are of forks, and of what depends on the repository.
+        Tab::Dependencies
     } else {
         Tab::Overview
     }
@@ -450,6 +461,15 @@ mod tests {
                     "/owner/repo/tags/",
                     "/owner/repo/tags/v1",
                     "/owner/repo/Releases",
+                ],
+            ),
+            (
+                "/owner/repo/network/dependencies",
+                &[
+                    "/owner/repo/network/dependencies/",
+                    "/owner/repo/Network/Dependencies",
+                    "/owner/repo/network/dependencies/x",
+                    "/owner/repo.git/network/dependencies",
                 ],
             ),
         ] {
@@ -579,6 +599,7 @@ mod tests {
             "/orgs/acme/people",
             "/orgs/acme/universe",
             "/orgs/acme/insights/dependencies",
+            "/owner/repo/network/dependencies",
             "/orgs/Acme/people",
             "/vercel/next.js",
             "/owner/.github",
@@ -652,6 +673,7 @@ mod tests {
             ("/Acme/Widget/pulls", Tab::Pulls),
             ("/Acme/Widget/graphs/contributors", Tab::Contributors),
             ("/Acme/Widget/releases", Tab::Releases),
+            ("/Acme/Widget/network/dependencies", Tab::Dependencies),
         ] {
             assert_eq!(dashboard_at(path), Some((widget(), tab)), "{path}");
             assert_eq!(tab.path("/Acme/Widget"), path);
@@ -717,6 +739,7 @@ mod tests {
             (Tab::Highlights, None),
             (Tab::OrganizationUniverse, None),
             (Tab::OrganizationDependencies, None),
+            (Tab::Dependencies, None),
         ] {
             assert_eq!(tab.own_code(), code, "{tab:?}");
         }
